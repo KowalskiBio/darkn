@@ -10,6 +10,11 @@ import {
   type SheetGraph,
   type SheetResults,
 } from "../lib/model";
+import {
+  applyTransform,
+  TRANSFORM_LABELS,
+  type ColumnTransform,
+} from "../lib/transforms";
 
 export type ProjectAction =
   | { type: "project/replace"; project: Project }
@@ -40,6 +45,13 @@ export type ProjectAction =
       startRow: number;
       startColumn: number;
       values: Cell[][];
+    }
+  | {
+      /** Append a static transformed copy of an existing column. */
+      type: "column/addDerived";
+      sheetId: string;
+      columnId: string;
+      transform: ColumnTransform;
     }
   | { type: "results/add"; sheet: SheetResults }
   | {
@@ -123,6 +135,29 @@ function addColumn(sheet: SheetData, kind: ColumnKind): SheetData {
     resolvedKind,
     defaultColumnTitle(sheet, resolvedKind),
     Array.from({ length: rowCount(sheet) }, () => null),
+  );
+  return { ...sheet, columns: [...sheet.columns, column] };
+}
+
+/**
+ * Derived columns are a snapshot: values are computed once from the source
+ * column and never re-linked, so later edits to the source do not propagate.
+ */
+function addDerivedColumn(
+  sheet: SheetData,
+  action: { columnId: string; transform: ColumnTransform },
+): SheetData {
+  const source = sheet.columns.find(
+    (column) => column.id === action.columnId,
+  );
+  if (source === undefined) {
+    return sheet;
+  }
+  const kind: ColumnKind = source.kind === "label" ? "y" : source.kind;
+  const column = createColumn(
+    kind,
+    `${source.title} (${TRANSFORM_LABELS[action.transform]})`,
+    applyTransform(source.values, action.transform),
   );
   return { ...sheet, columns: [...sheet.columns, column] };
 }
@@ -259,6 +294,10 @@ export function projectReducer(
     case "data/paste":
       return mapDataSheet(project, action.sheetId, (sheet) =>
         paste(sheet, action),
+      );
+    case "column/addDerived":
+      return mapDataSheet(project, action.sheetId, (sheet) =>
+        addDerivedColumn(sheet, action),
       );
     case "results/add":
       return { ...project, sheets: [...project.sheets, action.sheet] };

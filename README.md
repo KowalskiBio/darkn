@@ -138,6 +138,14 @@ On the desktop, projects are saved as `<name>.json` (autosave lives in
 the platform app-data directory). In server mode, projects are stored in
 `<DARKN_DATA_DIR>/projects/<hash>.json` and listed via `/api/projects`.
 
+## Server deployment
+
+darkn runs both as a desktop app (Tauri) and as a self-hosted web app: a
+headless Rust API server (`crates/darkn-server`, axum — builds without any GUI
+libraries) serving the same frontend plus a long-lived R process. See
+[`deploy/README.md`](deploy/README.md) for a complete rootless deployment
+guide (systemd user unit + nginx + certbot), as used in production.
+
 ## Roadmap
 
 - More post-hoc comparisons (Dunnett, Šidák, Holm–Šídák via emmeans)

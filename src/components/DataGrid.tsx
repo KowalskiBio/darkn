@@ -1,6 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import { formatCell, parseCellInput } from "../lib/format";
-import { rowCount, type Cell, type SheetData } from "../lib/model";
+import {
+  rowCount,
+  type Cell,
+  type Column,
+  type SheetData,
+} from "../lib/model";
+import {
+  TRANSFORMS,
+  TRANSFORM_LABELS,
+  type ColumnTransform,
+} from "../lib/transforms";
 import type { ProjectAction } from "../state/projectReducer";
 
 export function parseClipboard(text: string): Cell[][] {
@@ -80,6 +90,87 @@ interface DataGridProps {
   dispatch: (action: ProjectAction) => void;
 }
 
+const STATIC_COPY_NOTE =
+  "Creates a new column computed once from the current values — a static copy that does not update when the source changes.";
+
+/**
+ * Small per-column dropdown offering log10 / ln / z-score / % of max.
+ * Enabled only for columns containing finite numeric values.
+ */
+function ColumnTransformMenu({
+  sheet,
+  column,
+  dispatch,
+}: {
+  sheet: SheetData;
+  column: Column;
+  dispatch: (action: ProjectAction) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+    const onPointerDown = (event: MouseEvent) => {
+      if (
+        rootRef.current !== null &&
+        event.target instanceof Node &&
+        !rootRef.current.contains(event.target)
+      ) {
+        setOpen(false);
+      }
+    };
+    window.addEventListener("mousedown", onPointerDown);
+    return () => window.removeEventListener("mousedown", onPointerDown);
+  }, [open]);
+
+  const hasNumbers = column.values.some(
+    (value) => typeof value === "number" && Number.isFinite(value),
+  );
+
+  return (
+    <div className="column-menu" ref={rootRef}>
+      <button
+        type="button"
+        className="icon-button column-derive"
+        aria-expanded={open}
+        aria-haspopup="menu"
+        aria-label={`Transform column ${column.title}`}
+        title={hasNumbers ? `Transform ${column.title}… ${STATIC_COPY_NOTE}` : "Transforms need a column with numeric values"}
+        disabled={!hasNumbers}
+        onClick={() => setOpen((current) => !current)}
+      >
+        ƒ
+      </button>
+      {open && (
+        <div className="column-menu-popover" role="menu">
+          {TRANSFORMS.map((transform: ColumnTransform) => (
+            <button
+              key={transform}
+              type="button"
+              role="menuitem"
+              title={STATIC_COPY_NOTE}
+              onClick={() => {
+                dispatch({
+                  type: "column/addDerived",
+                  sheetId: sheet.id,
+                  columnId: column.id,
+                  transform,
+                });
+                setOpen(false);
+              }}
+            >
+              {TRANSFORM_LABELS[transform]}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function DataGrid({ sheet, dispatch }: DataGridProps) {
   const rows = rowCount(sheet);
   const columnCount = sheet.columns.length;
@@ -120,6 +211,11 @@ export function DataGrid({ sheet, dispatch }: DataGridProps) {
                         title: event.target.value,
                       })
                     }
+                  />
+                  <ColumnTransformMenu
+                    sheet={sheet}
+                    column={column}
+                    dispatch={dispatch}
                   />
                   <button
                     type="button"

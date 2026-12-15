@@ -1,0 +1,20 @@
+[Unit]
+Description=darkn server (Rust axum + static frontend + R statistics)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/home/kowalski/darkn
+ExecStart=/home/kowalski/darkn/darkn-server
+Restart=always
+RestartSec=5
+Environment=RUST_BACKTRACE=1
+Environment=PATH=/home/kowalski/.local/share/mamba/envs/darkn/bin:/usr/local/bin:/usr/bin:/bin
+Environment=DARKN_PORT=8420
+Environment=DARKN_DIST_DIR=/home/kowalski/darkn/frontend-dist
+Environment=DARKN_DATA_DIR=/home/kowalski/darkn/data
+Environment=DARKN_R_SCRIPT=/home/kowalski/darkn/r/darkn.R
+
+[Install]
+WantedBy=default.target

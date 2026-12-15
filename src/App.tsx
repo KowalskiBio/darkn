@@ -10,9 +10,12 @@ import { AnalysisDialog } from "./components/AnalysisDialog";
 import { DataSheetView } from "./components/DataSheetView";
 import { GraphDialog } from "./components/GraphDialog";
 import { GraphView } from "./components/GraphView";
+import { ImportDialog } from "./components/ImportDialog";
 import { Modal } from "./components/Modal";
 import { ResultsView } from "./components/ResultsView";
+import { SamplesGallery } from "./components/SamplesGallery";
 import { Sidebar } from "./components/Sidebar";
+import { createDemoProject } from "./lib/sampleData";
 import {
   createDataTable,
   createProject as createLocalProject,
@@ -20,6 +23,7 @@ import {
   type AnalysisSourceSnapshot,
   type Project,
   type Sheet,
+  type SheetData,
   type SheetGraph,
   type SheetResults,
   type TableKind,
@@ -66,6 +70,8 @@ const AUTOSAVE_DEBOUNCE_MS = 800;
 type DialogState =
   | { type: "analysis"; tableId: string }
   | { type: "graph"; tableId: string }
+  | { type: "import" }
+  | { type: "samples" }
   | null;
 
 interface RefreshTask {
@@ -841,6 +847,33 @@ export default function App() {
     setNotice(`Created “${sheet.title}”.`);
   }
 
+  function onImportCreated(sheet: SheetData) {
+    dispatchTracked({ type: "sheet/add", table: sheet });
+    openSheet(sheet);
+    setDialog(null);
+    setNotice(`Imported “${sheet.title}”.`);
+  }
+
+  function onSampleChosen(sheet: SheetData, name: string) {
+    dispatchTracked({ type: "sheet/add", table: sheet });
+    openSheet(sheet);
+    setDialog(null);
+    setNotice(`Added sample dataset “${name}”.`);
+  }
+
+  function onLoadDemoProject() {
+    if (
+      !window.confirm(
+        "Load the demo project? It replaces the current project (you can undo right after, but unsaved work will be lost if you close).",
+      )
+    ) {
+      return;
+    }
+    replaceProject(createDemoProject());
+    setDialog(null);
+    setNotice("Loaded the sample demo project.");
+  }
+
   function restoreRecovery() {
     if (recovery === null) {
       return;
@@ -896,6 +929,21 @@ export default function App() {
           <option value="xy">XY</option>
           <option value="multiVariable">Multi-variable</option>
         </select>
+        <span className="toolbar-separator" />
+        <button
+          type="button"
+          onClick={() => setDialog({ type: "import" })}
+          title="Import a CSV/TSV file or pasted text as a new table"
+        >
+          Import
+        </button>
+        <button
+          type="button"
+          onClick={() => setDialog({ type: "samples" })}
+          title="Insert a bundled sample dataset"
+        >
+          Samples
+        </button>
         <span className="toolbar-separator" />
         <button
           type="button"
@@ -1155,6 +1203,19 @@ export default function App() {
             onCreated={onGraphCreated}
           />
         )}
+      {dialog?.type === "import" && (
+        <ImportDialog
+          onClose={() => setDialog(null)}
+          onCreated={onImportCreated}
+        />
+      )}
+      {dialog?.type === "samples" && (
+        <SamplesGallery
+          onClose={() => setDialog(null)}
+          onInsert={onSampleChosen}
+          onLoadDemo={onLoadDemoProject}
+        />
+      )}
     </div>
   );
 }
