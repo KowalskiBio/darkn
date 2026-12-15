@@ -22,10 +22,15 @@ jobs:
 
   rust:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src-tauri
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
       - name: cargo test (workspace, GUI-free members)
         run: cargo test -p darkn-core -p darkn-server
 
@@ -37,7 +42,9 @@ jobs:
         with:
           use-public-rspm: true
       - name: Install R packages
-        run: Rscript -e 'install.packages(c("jsonlite","lme4","emmeans"), repos="https://packagemanager.posit.co/cran/__linux__/jammy/latest")'
+        run: |
+          DISTRO=$(lsb_release -cs)
+          Rscript -e "install.packages(c('jsonlite','lme4','emmeans'), repos='https://packagemanager.posit.co/cran/__linux__/${DISTRO}/latest')"
       - name: R method tests
         run: Rscript r/test_methods.R
       - name: Protocol e2e
