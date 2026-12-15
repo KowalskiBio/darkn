@@ -6,7 +6,9 @@ import {
   isRecord,
   matrixRows,
   parseCorrMatrix,
+  parseRegressionDiagnostics,
   parseSurvival,
+  type RegressionDiagnostics,
 } from "../lib/rresults";
 
 const STAT_LABELS: Record<string, string> = {
@@ -499,6 +501,505 @@ function ResultValue({
   return <span>{formatCompact(value, sigDigits)}</span>;
 }
 
+/* ------------------------ regression diagnostics ------------------------ */
+
+// Acklam's inverse normal CDF approximation, used only for Q-Q plot
+// positions; no charting dependency is needed.
+const NORMAL_P_LOW = 0.02425;
+const NORMAL_A = [
+  -3.969683028665376e1, 2.209460984245205e2, -2.759285104469687e2,
+  1.38357751867269e2, -3.066479806614716e1, 2.506628277459239,
+];
+const NORMAL_B = [
+  -5.447609879822406e1, 1.615858368580409e2, -1.556989798598866e2,
+  6.680131188771972e1, -1.328068155288572e1,
+];
+const NORMAL_C = [
+  -7.784894002430293e-3, -3.223964580411365e-1, -2.400758277161838,
+  -2.549732539343734, 4.374664141464968, 2.938163982698783,
+];
+const NORMAL_D = [
+  7.784695709041462e-3, 3.224671290700398e-1, 2.445134137142996,
+  3.754408661907416,
+];
+
+function normalQuantile(p: number): number {
+  if (p <= 0) return -Infinity;
+  if (p >= 1) return Infinity;
+  if (p < NORMAL_P_LOW) {
+    const q = Math.sqrt(-2 * Math.log(p));
+    return (
+      (((((NORMAL_C[0] * q + NORMAL_C[1]) * q + NORMAL_C[2]) * q +
+        NORMAL_C[3]) *
+        q +
+        NORMAL_C[4]) *
+        q +
+        NORMAL_C[5]) /
+      ((((NORMAL_D[0] * q + NORMAL_D[1]) * q + NORMAL_D[2]) * q +
+        NORMAL_D[3]) *
+        q +
+        1)
+    );
+  }
+  if (p > 1 - NORMAL_P_LOW) {
+    const q = Math.sqrt(-2 * Math.log(1 - p));
+    return -(
+      (((((NORMAL_C[0] * q + NORMAL_C[1]) * q + NORMAL_C[2]) * q +
+        NORMAL_C[3]) *
+        q +
+        NORMAL_C[4]) *
+        q +
+        NORMAL_C[5]) /
+      ((((NORMAL_D[0] * q + NORMAL_D[1]) * q + NORMAL_D[2]) * q +
+        NORMAL_D[3]) *
+        q +
+        1)
+    );
+  }
+  const q = p - 0.5;
+  const r = q * q;
+  return (
+    ((((((NORMAL_A[0] * r + NORMAL_A[1]) * r + NORMAL_A[2]) * r +
+      NORMAL_A[3]) *
+      r +
+      NORMAL_A[4]) *
+      r +
+      NORMAL_A[5]) *
+      q) /
+    (((((NORMAL_B[0] * r + NORMAL_B[1]) * r + NORMAL_B[2]) * r +
+      NORMAL_B[3]) *
+      r +
+      NORMAL_B[4]) *
+      r +
+      1)
+  );
+}
+
+function sampleQuantile(sorted: number[], p: number): number {
+  if (sorted.length === 0) return Number.NaN;
+  if (sorted.length === 1) return sorted[0];
+  const position = (sorted.length - 1) * p;
+  const lower = Math.floor(position);
+  const upper = Math.ceil(position);
+  const weight = position - lower;
+  return sorted[lower] * (1 - weight) + sorted[upper] * weight;
+}
+
+function valueExtent(values: number[]): [number, number] {
+  let min = Infinity;
+  let max = -Infinity;
+  for (const value of values) {
+    if (!Number.isFinite(value)) continue;
+    if (value < min) min = value;
+    if (value > max) max = value;
+  }
+  if (min === Infinity || max === -Infinity) {
+    return [0, 1];
+  }
+  if (min === max) {
+    const pad = Math.abs(min) * 0.05 || 1;
+    return [min - pad, max + pad];
+  }
+  const pad = (max - min) * 0.06;
+  return [min - pad, max + pad];
+}
+
+function axisTicks(min: number, max: number, count: number): number[] {
+  const ticks: number[] = [];
+  for (let index = 0; index <= count; index += 1) {
+    ticks.push(min + ((max - min) * index) / count);
+  }
+  return ticks;
+}
+
+interface PlotPoint {
+  x: number;
+  y: number;
+}
+
+interface ReferenceLine {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+}
+
+function ScatterPlot({
+  points,
+  xLabel,
+  yLabel,
+  zeroLine = false,
+  referenceLine = null,
+}: {
+  points: PlotPoint[];
+  xLabel: string;
+  yLabel: string;
+  zeroLine?: boolean;
+  referenceLine?: ReferenceLine | null;
+}) {
+  const width = 340;
+  const height = 240;
+  const margin = { top: 12, right: 14, bottom: 42, left: 52 };
+  const plotWidth = width - margin.left - margin.right;
+  const plotHeight = height - margin.top - margin.bottom;
+  const [xMin, xMax] = valueExtent(points.map((point) => point.x));
+  const [yMin, yMax] = valueExtent(points.map((point) => point.y));
+  const sx = (value: number) =>
+    margin.left + ((value - xMin) / (xMax - xMin)) * plotWidth;
+  const sy = (value: number) =>
+    margin.top + plotHeight - ((value - yMin) / (yMax - yMin)) * plotHeight;
+  const xTicks = axisTicks(xMin, xMax, 4);
+  const yTicks = axisTicks(yMin, yMax, 4);
+
+  return (
+    <svg
+      viewBox={`0 0 ${width} ${height}`}
+      width={width}
+      height={height}
+      role="img"
+      aria-label={`${yLabel} versus ${xLabel}`}
+      style={{
+        maxWidth: "100%",
+        height: "auto",
+        border: "1px solid var(--border)",
+        borderRadius: 4,
+        background: "var(--panel)",
+      }}
+    >
+      {xTicks.map((tick, index) => (
+        <g key={`x-${index}`}>
+          <line
+            x1={sx(tick)}
+            x2={sx(tick)}
+            y1={margin.top}
+            y2={margin.top + plotHeight}
+            stroke="var(--border)"
+            strokeWidth={0.5}
+          />
+          <text
+            x={sx(tick)}
+            y={height - 26}
+            textAnchor="middle"
+            fontSize={9}
+            fill="var(--text-muted)"
+          >
+            {formatNumber(tick, 3)}
+          </text>
+        </g>
+      ))}
+      {yTicks.map((tick, index) => (
+        <g key={`y-${index}`}>
+          <line
+            x1={margin.left}
+            x2={margin.left + plotWidth}
+            y1={sy(tick)}
+            y2={sy(tick)}
+            stroke="var(--border)"
+            strokeWidth={0.5}
+          />
+          <text
+            x={margin.left - 6}
+            y={sy(tick) + 3}
+            textAnchor="end"
+            fontSize={9}
+            fill="var(--text-muted)"
+          >
+            {formatNumber(tick, 3)}
+          </text>
+        </g>
+      ))}
+      <line
+        x1={margin.left}
+        x2={margin.left + plotWidth}
+        y1={margin.top + plotHeight}
+        y2={margin.top + plotHeight}
+        stroke="var(--border-strong)"
+      />
+      <line
+        x1={margin.left}
+        x2={margin.left}
+        y1={margin.top}
+        y2={margin.top + plotHeight}
+        stroke="var(--border-strong)"
+      />
+      {zeroLine && yMin < 0 && yMax > 0 && (
+        <line
+          x1={margin.left}
+          x2={margin.left + plotWidth}
+          y1={sy(0)}
+          y2={sy(0)}
+          stroke="var(--text-faint)"
+          strokeDasharray="4 3"
+        />
+      )}
+      {referenceLine !== null && (
+        <line
+          x1={sx(referenceLine.x1)}
+          y1={sy(referenceLine.y1)}
+          x2={sx(referenceLine.x2)}
+          y2={sy(referenceLine.y2)}
+          stroke="var(--text-faint)"
+          strokeDasharray="5 3"
+        />
+      )}
+      {points.map((point, index) => (
+        <circle
+          key={index}
+          cx={sx(point.x)}
+          cy={sy(point.y)}
+          r={2.6}
+          fill="var(--accent)"
+          fillOpacity={0.75}
+        />
+      ))}
+      <text
+        x={margin.left + plotWidth / 2}
+        y={height - 6}
+        textAnchor="middle"
+        fontSize={11}
+        fill="var(--text-muted)"
+      >
+        {xLabel}
+      </text>
+      <text
+        transform={`translate(12 ${margin.top + plotHeight / 2}) rotate(-90)`}
+        textAnchor="middle"
+        fontSize={11}
+        fill="var(--text-muted)"
+      >
+        {yLabel}
+      </text>
+    </svg>
+  );
+}
+
+interface DiagnosticsFlag {
+  row: number;
+  stdResid: number | null;
+  cooksD: number | null;
+  leverage: number | null;
+  reasons: string[];
+}
+
+function diagnosticsFlags(
+  diagnostics: RegressionDiagnostics,
+): DiagnosticsFlag[] {
+  const count = Math.max(
+    diagnostics.stdResids.length,
+    diagnostics.cooksD?.length ?? 0,
+  );
+  const n =
+    diagnostics.residuals.length ||
+    diagnostics.fitted.length ||
+    count;
+  const cooksThreshold = n > 0 ? 4 / n : Infinity;
+  const flags: DiagnosticsFlag[] = [];
+  for (let index = 0; index < count; index += 1) {
+    const stdResid =
+      index < diagnostics.stdResids.length
+        ? diagnostics.stdResids[index]
+        : null;
+    const cooksD =
+      diagnostics.cooksD !== null && index < diagnostics.cooksD.length
+        ? diagnostics.cooksD[index]
+        : null;
+    const leverage =
+      diagnostics.leverage !== null && index < diagnostics.leverage.length
+        ? diagnostics.leverage[index]
+        : null;
+    const stdFlag =
+      typeof stdResid === "number" &&
+      Number.isFinite(stdResid) &&
+      Math.abs(stdResid) > 2;
+    const cooksFlag =
+      typeof cooksD === "number" &&
+      Number.isFinite(cooksD) &&
+      cooksD > cooksThreshold;
+    if (!stdFlag && !cooksFlag) {
+      continue;
+    }
+    const reasons: string[] = [];
+    if (stdFlag) reasons.push("|std residual| > 2");
+    if (cooksFlag) reasons.push("Cook's D > 4/n");
+    flags.push({
+      row: index + 1,
+      stdResid,
+      cooksD,
+      leverage,
+      reasons,
+    });
+  }
+  return flags;
+}
+
+function RegressionDiagnosticsView({
+  value,
+  sigDigits,
+}: {
+  value: unknown;
+  sigDigits: number;
+}) {
+  const diagnostics = parseRegressionDiagnostics(value);
+  if (diagnostics === null) {
+    return null;
+  }
+
+  const residualPoints: PlotPoint[] = [];
+  const pointCount = Math.min(
+    diagnostics.fitted.length,
+    diagnostics.residuals.length,
+  );
+  for (let index = 0; index < pointCount; index += 1) {
+    const fitted = diagnostics.fitted[index];
+    const residual = diagnostics.residuals[index];
+    if (
+      typeof fitted === "number" &&
+      Number.isFinite(fitted) &&
+      typeof residual === "number" &&
+      Number.isFinite(residual)
+    ) {
+      residualPoints.push({ x: fitted, y: residual });
+    }
+  }
+
+  const stdValues: number[] = [];
+  for (const value of diagnostics.stdResids) {
+    if (typeof value === "number" && Number.isFinite(value)) {
+      stdValues.push(value);
+    }
+  }
+  const fallbackResiduals: number[] = [];
+  if (stdValues.length === 0) {
+    for (const value of diagnostics.residuals) {
+      if (typeof value === "number" && Number.isFinite(value)) {
+        fallbackResiduals.push(value);
+      }
+    }
+  }
+  const qqValues = stdValues.length > 0 ? stdValues : fallbackResiduals;
+  const qqLabel =
+    stdValues.length > 0 ? "Standardized residual" : "Residual";
+  const sortedQq = [...qqValues].sort((a, b) => a - b);
+  const qqPoints: PlotPoint[] = sortedQq.map((value, index) => ({
+    x: normalQuantile((index + 0.375) / (sortedQq.length + 0.25)),
+    y: value,
+  }));
+
+  let referenceLine: ReferenceLine | null = null;
+  if (sortedQq.length >= 2) {
+    const theoreticalQ1 = normalQuantile(0.25);
+    const theoreticalQ3 = normalQuantile(0.75);
+    const sampleQ1 = sampleQuantile(sortedQq, 0.25);
+    const sampleQ3 = sampleQuantile(sortedQq, 0.75);
+    if (theoreticalQ3 !== theoreticalQ1) {
+      const slope = (sampleQ3 - sampleQ1) / (theoreticalQ3 - theoreticalQ1);
+      const intercept = sampleQ1 - slope * theoreticalQ1;
+      const firstX = qqPoints[0].x;
+      const lastX = qqPoints[qqPoints.length - 1].x;
+      referenceLine = {
+        x1: firstX,
+        y1: slope * firstX + intercept,
+        x2: lastX,
+        y2: slope * lastX + intercept,
+      };
+    }
+  }
+
+  const flags = diagnosticsFlags(diagnostics);
+  const hasCooks = diagnostics.cooksD !== null;
+  const hasLeverage = diagnostics.leverage !== null;
+  const n = diagnostics.residuals.length || diagnostics.fitted.length;
+
+  return (
+    <section className="result-section regression-diagnostics">
+      <h3>Regression diagnostics</h3>
+      <div
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          gap: 16,
+          alignItems: "flex-start",
+        }}
+      >
+        <figure style={{ margin: 0 }}>
+          <ScatterPlot
+            points={residualPoints}
+            xLabel="Fitted"
+            yLabel="Residual"
+            zeroLine
+          />
+          <figcaption className="muted" style={{ fontSize: 12 }}>
+            Residuals vs fitted
+          </figcaption>
+        </figure>
+        <figure style={{ margin: 0 }}>
+          <ScatterPlot
+            points={qqPoints}
+            xLabel="Theoretical quantile"
+            yLabel={qqLabel}
+            referenceLine={referenceLine}
+          />
+          <figcaption className="muted" style={{ fontSize: 12 }}>
+            Normal Q–Q plot
+          </figcaption>
+        </figure>
+      </div>
+      <h4 style={{ marginBottom: 6 }}>Flagged observations</h4>
+      <p className="muted" style={{ marginTop: 0, fontSize: 12 }}>
+        Flags: |standardized residual| &gt; 2
+        {hasCooks && n > 0
+          ? ` or Cook's D > 4/n (${formatNumber(4 / n, 3)})`
+          : ""}
+        .
+      </p>
+      {flags.length === 0 ? (
+        <p className="muted">No observations were flagged.</p>
+      ) : (
+        <div className="table-scroll">
+          <table className="result-table">
+            <thead>
+              <tr>
+                <th>Row</th>
+                <th>Std. residual</th>
+                {hasCooks && <th>Cook&apos;s D</th>}
+                {hasLeverage && <th>Leverage</th>}
+                <th>Reason</th>
+              </tr>
+            </thead>
+            <tbody>
+              {flags.map((flag) => (
+                <tr key={flag.row}>
+                  <td>{flag.row}</td>
+                  <td>
+                    {flag.stdResid === null
+                      ? "—"
+                      : formatNumber(flag.stdResid, sigDigits)}
+                  </td>
+                  {hasCooks && (
+                    <td>
+                      {flag.cooksD === null
+                        ? "—"
+                        : formatNumber(flag.cooksD, sigDigits)}
+                    </td>
+                  )}
+                  {hasLeverage && (
+                    <td>
+                      {flag.leverage === null
+                        ? "—"
+                        : formatNumber(flag.leverage, sigDigits)}
+                    </td>
+                  )}
+                  <td>{flag.reasons.join("; ")}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
 function ResultBody({
   output,
   sigDigits,
@@ -531,6 +1032,25 @@ function ResultBody({
         {Object.keys(rest).length > 0 && (
           <ResultRecord record={rest} sigDigits={sigDigits} depth={0} />
         )}
+      </>
+    );
+  }
+  if (isRecord(output) && isRecord(output.diagnostics)) {
+    const rest: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(output)) {
+      if (key !== "diagnostics") {
+        rest[key] = value;
+      }
+    }
+    return (
+      <>
+        {Object.keys(rest).length > 0 && (
+          <ResultValue value={rest} sigDigits={sigDigits} depth={0} />
+        )}
+        <RegressionDiagnosticsView
+          value={output.diagnostics}
+          sigDigits={sigDigits}
+        />
       </>
     );
   }

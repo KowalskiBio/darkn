@@ -293,6 +293,17 @@ run_test("linreg", {
   assert_close(res$n, length(x), "n")
   assert_close(res$fitted, unname(fitted(ref)), "fitted")
   assert_close(res$residuals, unname(residuals(ref)), "residuals")
+
+  # Regression diagnostics: compare every field with its base-R reference.
+  diag <- res$diagnostics
+  assert_true(!is.null(diag), "diagnostics present")
+  assert_close(diag$fitted, unname(fitted(ref)), "diagnostics fitted")
+  assert_close(diag$residuals, unname(residuals(ref)), "diagnostics residuals")
+  assert_close(diag$stdResids, unname(rstandard(ref)),
+               "standardized residuals")
+  assert_close(diag$cooksD, unname(cooks.distance(ref)), "Cook's distance")
+  assert_close(diag$leverage, unname(hatvalues(ref)), "leverage")
+  assert_close(diag$fittedOrder, order(unname(fitted(ref))), "fitted order")
   assert_chr(vapply(res$pValues, function(z) as.character(z$name), character(1)),
              c("Intercept", "Slope"), "pValues names")
   assert_close(vapply(res$pValues, function(z) as.numeric(z$p), numeric(1)),
@@ -319,6 +330,14 @@ run_test("nlreg", {
   assert_close(res4$residuals, unname(residuals(fit4)), "fourPL residuals", tol = 1e-4)
   assert_close(res4$r2, 1 - sum(residuals(fit4)^2) / sum((y4 - mean(y4))^2),
                "fourPL r2", tol = 1e-4)
+  assert_true(!is.null(res4$diagnostics), "fourPL diagnostics present")
+  assert_close(res4$diagnostics$fitted, unname(fitted(fit4)),
+               "fourPL diagnostics fitted", tol = 1e-4)
+  assert_close(res4$diagnostics$residuals, unname(residuals(fit4)),
+               "fourPL diagnostics residuals", tol = 1e-4)
+  sigma4 <- sqrt(sum(residuals(fit4)^2) / df.residual(fit4))
+  assert_close(res4$diagnostics$stdResids, unname(residuals(fit4)) / sigma4,
+               "fourPL standardized residuals", tol = 1e-4)
 
   # Exponential approach/decay (SSasymp).
   xe <- c(0, 0.5, 1, 1.5, 2, 3, 4, 5, 6, 8, 10)

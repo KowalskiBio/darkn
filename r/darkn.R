@@ -927,6 +927,20 @@ register_method("linreg", function(params) {
     list(name = sc("Slope"), p = sc(unname(coefs["x", 4L])))
   )
 
+  # Regression diagnostics are additive: older clients can ignore the
+  # `diagnostics` object and keep using the top-level fitted/residuals.
+  fitted_values <- num_vec(fitted(fit))
+  residual_values <- num_vec(residuals(fit))
+  diagnostics <- list(
+    fitted = fitted_values,
+    residuals = residual_values,
+    stdResids = num_vec(stats::rstandard(fit)),
+    cooksD = num_vec(stats::cooks.distance(fit)),
+    leverage = num_vec(stats::hatvalues(fit)),
+    # 1-based indices that order the observations by fitted value.
+    fittedOrder = as.integer(order(fitted_values))
+  )
+
   list(
     intercept = sc(unname(coefs["(Intercept)", 1L])),
     slope = sc(unname(coefs["x", 1L])),
@@ -942,9 +956,10 @@ register_method("linreg", function(params) {
     f = sc(f_value),
     df = sc(as.integer(round(residual_df))),
     n = sc(as.integer(pair$n)),
-    fitted = num_vec(fitted(fit)),
-    residuals = num_vec(residuals(fit)),
-    pValues = p_values
+    fitted = fitted_values,
+    residuals = residual_values,
+    pValues = p_values,
+    diagnostics = diagnostics
   )
 })
 
@@ -1435,6 +1450,26 @@ register_method("nlreg", function(params) {
   sst <- sum((y - mean(y))^2)
   r2 <- if (is.finite(sst) && sst > 0) 1 - sse / sst else NA_real_
 
+  # nls has no universally available studentized-residual method, so use the
+  # usual approximation residual / residual-standard-error. The field is
+  # additive and mirrors linreg's diagnostics object.
+  residual_df <- df.residual(fit)
+  residual_se <- if (is.finite(residual_df) && residual_df > 0) {
+    sqrt(sse / residual_df)
+  } else {
+    NA_real_
+  }
+  std_resids <- if (is.finite(residual_se) && residual_se > 0) {
+    residual_values / residual_se
+  } else {
+    rep(NA_real_, length(residual_values))
+  }
+  diagnostics <- list(
+    fitted = fitted_values,
+    residuals = residual_values,
+    stdResids = num_vec(std_resids)
+  )
+
   list(
     model = sc(model),
     params = param_rows,
@@ -1442,7 +1477,8 @@ register_method("nlreg", function(params) {
     fitted = fitted_values,
     residuals = residual_values,
     converged = sc(converged),
-    iterations = sc(iterations)
+    iterations = sc(iterations),
+    diagnostics = diagnostics
   )
 })
 

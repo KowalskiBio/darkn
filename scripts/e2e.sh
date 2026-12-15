@@ -66,6 +66,100 @@ run wilcoxonSigned '{"a":[5.1,4.9,5.4,5,5.2,6],"b":[4.8,4.7,5.1,5.2,5,5.9],"exac
 run anovaOne '{"groups":[{"name":"Control","values":[5.1,4.9,5.4,5]},{"name":"DrugA","values":[6.1,6.4,5.9,6.2]},{"name":"DrugB","values":[7.1,7.4,6.9,7.2]}],"pAdj":"bh","ciWidth":95}'
 run anovaTwo '{"values":[1,2,2,3,2,3,3,4,5,6,6,7,6,7,7,8],"factorA":["low","low","low","low","low","low","low","low","high","high","high","high","high","high","high","high"],"factorB":["ctrl","ctrl","ctrl","ctrl","trt","trt","trt","trt","ctrl","ctrl","ctrl","ctrl","trt","trt","trt","trt"],"replication":"auto","pAdj":"holm"}'
 run mcnemar '{"matrix":[[40,12],[5,30]],"exact":true}'
+
+# Regression diagnostics + Results-style chaining ----------------------------
+# Run linreg through the protocol, verify every diagnostics array against
+# base R, then feed its residuals into normality and compare the Shapiro p
+# with a direct shapiro.test() on the same residuals.
+diag_tmp=$(mktemp -d)
+printf '{"id":1,"method":"linreg","params":{"x":[1,2,3,4,5,6,7,8],"y":[2.1,4.0,6.2,7.9,10.1,11.8,14.2,15.9],"ciWidth":95}}\n' \
+  | Rscript r/darkn.R > "$diag_tmp/linreg.json" 2>>/tmp/darkn-e2e-stderr.log
+
+if Rscript - "$diag_tmp" <<'RS'
+args <- commandArgs(trailingOnly = TRUE)
+dir <- args[[1L]]
+suppressMessages(library(jsonlite))
+resp <- fromJSON(file.path(dir, "linreg.json"), simplifyVector = FALSE)
+stopifnot(isTRUE(resp$ok))
+d <- resp$result$diagnostics
+x <- c(1, 2, 3, 4, 5, 6, 7, 8)
+y <- c(2.1, 4.0, 6.2, 7.9, 10.1, 11.8, 14.2, 15.9)
+fit <- lm(y ~ x)
+stopifnot(
+  length(d$fitted) == length(x),
+  length(d$residuals) == length(x),
+  length(d$stdResids) == length(x),
+  length(d$cooksD) == length(x),
+  length(d$leverage) == length(x),
+  length(d$fittedOrder) == length(x)
+)
+close <- function(actual, expected, label, tol = 1e-9) {
+  a <- as.numeric(unlist(actual))
+  e <- as.numeric(expected)
+  if (length(a) != length(e) || any(abs(a - e) > tol * pmax(1, abs(e)))) {
+    stop(sprintf("%s mismatch", label))
+  }
+}
+close(d$fitted, unname(fitted(fit)), "fitted")
+close(d$residuals, unname(residuals(fit)), "residuals")
+close(d$stdResids, unname(rstandard(fit)), "stdResids")
+close(d$cooksD, unname(cooks.distance(fit)), "cooksD")
+close(d$leverage, unname(hatvalues(fit)), "leverage")
+stopifnot(identical(as.integer(unlist(d$fittedOrder)),
+                    order(unname(fitted(fit)))))
+# Build the chained normality request from the linreg residuals array.
+req <- list(
+  id = 1,
+  method = "normality",
+  params = list(values = as.numeric(unlist(d$residuals)))
+)
+writeLines(
+  jsonlite::toJSON(req, auto_unbox = TRUE, digits = NA),
+  file.path(dir, "normality-request.json")
+)
+expected <- shapiro.test(as.numeric(unlist(d$residuals)))$p.value
+writeLines(format(expected, digits = 17),
+           file.path(dir, "expected-p.txt"))
+RS
+then
+  echo "PASS  linreg diagnostics"
+  pass=$((pass+1))
+else
+  echo "FAIL  linreg diagnostics"
+  fail=$((fail+1))
+fi
+
+if [ -f "$diag_tmp/normality-request.json" ]; then
+  Rscript r/darkn.R < "$diag_tmp/normality-request.json" \
+    > "$diag_tmp/normality.json" 2>>/tmp/darkn-e2e-stderr.log
+  if Rscript - "$diag_tmp" <<'RS'
+args <- commandArgs(trailingOnly = TRUE)
+dir <- args[[1L]]
+suppressMessages(library(jsonlite))
+resp <- fromJSON(file.path(dir, "normality.json"), simplifyVector = FALSE)
+stopifnot(isTRUE(resp$ok))
+expected <- as.numeric(readLines(file.path(dir, "expected-p.txt"), warn = FALSE))
+actual <- as.numeric(resp$result$p)
+if (length(actual) != 1L ||
+    abs(actual - expected) > 1e-12 * max(1, abs(expected))) {
+  stop(sprintf("chained normality p mismatch: %.17g != %.17g",
+               actual, expected))
+}
+cat(sprintf("      Shapiro p = %.6g (direct R reference)\n", actual))
+RS
+  then
+    echo "PASS  normality chain on linreg residuals"
+    pass=$((pass+1))
+  else
+    echo "FAIL  normality chain on linreg residuals"
+    fail=$((fail+1))
+  fi
+else
+  echo "FAIL  normality chain on linreg residuals (no request produced)"
+  fail=$((fail+1))
+fi
+rm -rf "$diag_tmp"
+
 echo "----"
 echo "passed: $pass   failed: $fail"
 [ "$fail" -eq 0 ]

@@ -62,9 +62,9 @@ describe("quoted-field parsing", () => {
   });
 
   it("allows an explicit delimiter override", () => {
-    const parsed = parseDelimitedText("a;b,c\n1;2,3", ",");
+    const parsed = parseDelimitedText("1;2,3\n4;5,6", ",");
     expect(parsed.delimiter).toBe(",");
-    expect(parsed.rows).toEqual([["a;b", "c"], ["1;2", "3"]]);
+    expect(parsed.rows).toEqual([["1;2", "3"], ["4;5", "6"]]);
   });
 });
 

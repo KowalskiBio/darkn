@@ -430,6 +430,50 @@ export function parseAnova(value: unknown): AnovaResult {
 
 /* ------------------------------ regression ------------------------------ */
 
+export interface RegressionDiagnostics {
+  fitted: (number | null)[];
+  residuals: (number | null)[];
+  stdResids: (number | null)[];
+  cooksD: (number | null)[] | null;
+  leverage: (number | null)[] | null;
+  /** 1-based observation indices ordered by fitted value (R `order`). */
+  fittedOrder: (number | null)[] | null;
+}
+
+/**
+ * Parse the optional `diagnostics` object shared by linreg and nlreg.
+ * Returns null when the payload predates diagnostics or has no arrays.
+ */
+export function parseRegressionDiagnostics(
+  value: unknown,
+): RegressionDiagnostics | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const fitted = numberList(value.fitted);
+  const residuals = numberList(value.residuals);
+  const stdResids = numberList(value.stdResids);
+  if (
+    fitted.length === 0 &&
+    residuals.length === 0 &&
+    stdResids.length === 0
+  ) {
+    return null;
+  }
+  return {
+    fitted,
+    residuals,
+    stdResids,
+    cooksD: value.cooksD === undefined ? null : numberList(value.cooksD),
+    leverage:
+      value.leverage === undefined ? null : numberList(value.leverage),
+    fittedOrder:
+      value.fittedOrder === undefined
+        ? null
+        : numberList(value.fittedOrder),
+  };
+}
+
 export interface LinregResult {
   intercept: number | null;
   slope: number | null;
@@ -440,6 +484,7 @@ export interface LinregResult {
   ciHigh: number | null;
   fitted: (number | null)[] | null;
   residuals: (number | null)[] | null;
+  diagnostics: RegressionDiagnostics | null;
 }
 
 export function parseLinreg(value: unknown): LinregResult {
@@ -457,6 +502,7 @@ export function parseLinreg(value: unknown): LinregResult {
     ciHigh: firstNumber(record.ciHigh),
     fitted,
     residuals,
+    diagnostics: parseRegressionDiagnostics(record.diagnostics),
   };
 }
 

@@ -6,6 +6,7 @@ import {
   type Cell,
   type Column,
   type SheetData,
+  type SheetResults,
 } from "./model";
 
 export type MethodId =
@@ -578,6 +579,232 @@ export interface AnalysisRequest {
   method: MethodId;
   params: Record<string, unknown>;
   warnings: string[];
+}
+
+/** A numeric vector stored inside a Results sheet's output. */
+export interface ResultArrayField {
+  /** Dot/bracket path from the output root, e.g. `residuals`. */
+  path: string;
+  /** Human-readable path shown in role pickers. */
+  label: string;
+  /** Values in output order; null marks an R NA. */
+  values: (number | null)[];
+}
+
+export type ChainableMethodId = "normality" | "ttestOne" | "correlate";
+
+export function isChainableMethod(id: string): id is ChainableMethodId {
+  return id === "normality" || id === "ttestOne" || id === "correlate";
+}
+
+export interface ChainedAnalysisSelection {
+  /** `ResultArrayField.path` for the primary role. */
+  primary: string | null;
+  /** `ResultArrayField.path` for the secondary role (correlate only). */
+  secondary: string | null;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function numericArray(value: unknown[]): (number | null)[] | null {
+  let hasNumber = false;
+  const out: (number | null)[] = [];
+  for (const entry of value) {
+    if (entry === null) {
+      out.push(null);
+      continue;
+    }
+    if (typeof entry !== "number" || !Number.isFinite(entry)) {
+      return null;
+    }
+    hasNumber = true;
+    out.push(entry);
+  }
+  return hasNumber ? out : null;
+}
+
+/**
+ * Find numeric arrays in a Results payload so they can be chained into a
+ * follow-up analysis. Walks nested records/arrays (e.g. survival curves and
+ * the diagnostics object) but never treats arrays of records as numeric.
+ */
+export function numericArrayFields(output: unknown): ResultArrayField[] {
+  const fields: ResultArrayField[] = [];
+  const seen = new Set<string>();
+
+  const walk = (value: unknown, path: string, depth: number) => {
+    if (depth > 4) {
+      return;
+    }
+    if (Array.isArray(value)) {
+      const numeric = numericArray(value);
+      if (numeric !== null) {
+        if (path !== "" && !seen.has(path)) {
+          seen.add(path);
+          fields.push({ path, label: path, values: numeric });
+        }
+        return;
+      }
+      value.forEach((entry, index) => {
+        if (Array.isArray(entry) || isRecord(entry)) {
+          walk(entry, `${path}[${index}]`, depth + 1);
+        }
+      });
+      return;
+    }
+    if (isRecord(value)) {
+      for (const [key, entry] of Object.entries(value)) {
+        const childPath = path === "" ? key : `${path}.${key}`;
+        walk(entry, childPath, depth + 1);
+      }
+    }
+  };
+
+  walk(output, "", 0);
+  return fields;
+}
+
+export function resultFieldByPath(
+  fields: ResultArrayField[],
+  path: string | null,
+): ResultArrayField | undefined {
+  if (path === null) {
+    return undefined;
+  }
+  return fields.find((field) => field.path === path);
+}
+
+function finiteFieldValues(field: ResultArrayField): number[] {
+  const values: number[] = [];
+  for (const value of field.values) {
+    if (value !== null && Number.isFinite(value)) {
+      values.push(value);
+    }
+  }
+  return values;
+}
+
+/** Complete pairs from two result arrays, preserving their output order. */
+export function pairedFieldValues(
+  first: ResultArrayField,
+  second: ResultArrayField,
+): { x: number[]; y: number[]; excluded: number } {
+  const x: number[] = [];
+  const y: number[] = [];
+  const length = Math.min(first.values.length, second.values.length);
+  let excluded = Math.abs(first.values.length - second.values.length);
+  for (let index = 0; index < length; index += 1) {
+    const a = first.values[index];
+    const b = second.values[index];
+    if (
+      a !== null &&
+      b !== null &&
+      Number.isFinite(a) &&
+      Number.isFinite(b)
+    ) {
+      x.push(a);
+      y.push(b);
+    } else {
+      excluded += 1;
+    }
+  }
+  return { x, y, excluded };
+}
+
+/**
+ * Build a request for a Results-sheet source. Only methods whose R inputs are
+ * plain numeric vectors can be chained; no new R methods are required.
+ */
+export function buildChainedAnalysisRequest(
+  def: MethodDef,
+  source: SheetResults,
+  selection: ChainedAnalysisSelection,
+  options: AnalysisOptions,
+): AnalysisRequest {
+  if (!isChainableMethod(def.id)) {
+    throw new Error(`${def.label} cannot be run from a Results sheet.`);
+  }
+  const fields = numericArrayFields(source.output);
+  const warnings: string[] = [];
+  const primary = resultFieldByPath(fields, selection.primary);
+
+  if (def.id === "normality" || def.id === "ttestOne") {
+    if (primary === undefined) {
+      throw new Error("Choose a numeric result array.");
+    }
+    const values = finiteFieldValues(primary);
+    const missing = primary.values.length - values.length;
+    if (missing > 0) {
+      warnings.push(
+        `${missing} missing value${missing === 1 ? "" : "s"} excluded.`,
+      );
+    }
+    if (def.id === "normality") {
+      if (values.length < 3) {
+        throw new Error(
+          "Shapiro-Wilk requires at least 3 non-missing values.",
+        );
+      }
+      if (values.length > 5000) {
+        throw new Error(
+          "Shapiro-Wilk supports at most 5000 non-missing values.",
+        );
+      }
+      return {
+        method: def.id,
+        params: { x: values, values },
+        warnings,
+      };
+    }
+    if (values.length < 2) {
+      throw new Error(
+        "A one-sample t-test requires at least 2 non-missing values.",
+      );
+    }
+    const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
+    const variance =
+      values.reduce((sum, value) => sum + (value - mean) ** 2, 0) /
+      (values.length - 1);
+    if (!(variance > 0) || !Number.isFinite(variance)) {
+      throw new Error("The selected result array has zero variance.");
+    }
+    return {
+      method: def.id,
+      params: {
+        x: values,
+        values,
+        mu: options.mu,
+        tails: options.tails,
+        ciWidth: options.ciWidth,
+        ...exactOption(options),
+      },
+      warnings,
+    };
+  }
+
+  const secondary = resultFieldByPath(fields, selection.secondary);
+  if (primary === undefined || secondary === undefined) {
+    throw new Error("Choose two numeric result arrays for correlation.");
+  }
+  if (primary.path === secondary.path) {
+    throw new Error("Choose two different result arrays for correlation.");
+  }
+  const { x, y, excluded } = pairedFieldValues(primary, secondary);
+  if (excluded > 0) {
+    warnings.push(
+      `${excluded} row${excluded === 1 ? "" : "s"} with missing values excluded.`,
+    );
+  }
+  if (x.length < 3) {
+    throw new Error("Correlation requires at least 3 complete pairs.");
+  }
+  return {
+    method: def.id,
+    params: { x, y, method: options.correlationMethod },
+    warnings,
+  };
 }
 
 function requireColumn(

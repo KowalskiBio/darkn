@@ -4,11 +4,17 @@ import {
   EMPTY_SELECTION,
   METHODS,
   buildAnalysisRequest,
+  buildChainedAnalysisRequest,
+  isChainableMethod,
   methodById,
+  numericArrayFields,
+  pairedFieldValues,
   type AnalysisOptions,
   type AnalysisRequest,
   type AnalysisSelection,
+  type ChainedAnalysisSelection,
   type MethodDef,
+  type ResultArrayField,
 } from "../lib/analysis";
 import { createId, type SheetData, type SheetResults } from "../lib/model";
 import { errorMessage, rInvoke } from "../lib/tauri";
@@ -17,8 +23,138 @@ import { Modal } from "./Modal";
 
 interface AnalysisDialogProps {
   table: SheetData;
+  /**
+   * Results sheets available as chaining sources. The App shell should pass
+   * `results={resultsSheets(project)}`; the prop is optional so existing
+   * callers keep compiling.
+   */
+  results?: SheetResults[];
   onClose: () => void;
   onCreated: (sheet: SheetResults, warnings: string[]) => void;
+}
+
+type SourceMode = "columns" | "results";
+
+const EMPTY_RESULTS: SheetResults[] = [];
+
+function finiteCount(field: ResultArrayField): number {
+  let count = 0;
+  for (const value of field.values) {
+    if (value !== null && Number.isFinite(value)) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+function hasNonZeroVariance(field: ResultArrayField): boolean {
+  const values: number[] = [];
+  for (const value of field.values) {
+    if (value !== null && Number.isFinite(value)) {
+      values.push(value);
+    }
+  }
+  if (values.length < 2) {
+    return false;
+  }
+  const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
+  return values.some((value) => value !== mean);
+}
+
+/** Numeric arrays that satisfy a one-array method's R-side requirements. */
+function fieldsForMethod(
+  methodId: string,
+  fields: ResultArrayField[],
+): ResultArrayField[] {
+  switch (methodId) {
+    case "normality":
+      return fields.filter((field) => {
+        const n = finiteCount(field);
+        return n >= 3 && n <= 5000;
+      });
+    case "ttestOne":
+      return fields.filter(
+        (field) => finiteCount(field) >= 2 && hasNonZeroVariance(field),
+      );
+    case "correlate":
+      return fields.filter((field) => finiteCount(field) >= 3);
+    default:
+      return [];
+  }
+}
+
+/** Fields that can be paired with at least one other field for correlate. */
+function pairableCorrelateFields(
+  fields: ResultArrayField[],
+): ResultArrayField[] {
+  const eligible = fieldsForMethod("correlate", fields);
+  return eligible.filter((first) =>
+    eligible.some(
+      (second) =>
+        second.path !== first.path &&
+        pairedFieldValues(first, second).x.length >= 3,
+    ),
+  );
+}
+
+function preferredField(
+  fields: ResultArrayField[],
+  names: string[],
+): ResultArrayField | undefined {
+  for (const name of names) {
+    const exact = fields.find((field) => field.path === name);
+    if (exact !== undefined) {
+      return exact;
+    }
+  }
+  for (const name of names) {
+    const nested = fields.find(
+      (field) => field.path === `diagnostics.${name}`,
+    );
+    if (nested !== undefined) {
+      return nested;
+    }
+  }
+  return undefined;
+}
+
+function compatibleResultsFor(
+  def: MethodDef,
+  results: SheetResults[],
+  fieldsByResult: Map<string, ResultArrayField[]>,
+): SheetResults[] {
+  return results.filter((sheet) => {
+    const fields = fieldsByResult.get(sheet.id) ?? [];
+    if (def.id === "correlate") {
+      return pairableCorrelateFields(fields).length >= 2;
+    }
+    return fieldsForMethod(def.id, fields).length > 0;
+  });
+}
+
+function defaultChainSelection(
+  def: MethodDef,
+  fields: ResultArrayField[],
+): ChainedAnalysisSelection {
+  if (def.id === "correlate") {
+    const pairable = pairableCorrelateFields(fields);
+    const fitted = preferredField(pairable, ["fitted"]);
+    const x = fitted ?? pairable[0];
+    const preferredResiduals = preferredField(pairable, ["residuals"]);
+    const y =
+      preferredResiduals !== undefined &&
+      preferredResiduals.path !== x?.path
+        ? preferredResiduals
+        : pairable.find((field) => field.path !== x?.path);
+    return {
+      primary: x?.path ?? null,
+      secondary: y?.path ?? null,
+    };
+  }
+  const eligible = fieldsForMethod(def.id, fields);
+  const preferred =
+    preferredField(eligible, ["residuals", "fitted"]) ?? eligible[0];
+  return { primary: preferred?.path ?? null, secondary: null };
 }
 
 function initialSelection(
@@ -130,11 +266,20 @@ function initialSelection(
 
 export function AnalysisDialog({
   table,
+  results: resultsProp,
   onClose,
   onCreated,
 }: AnalysisDialogProps) {
+  const results = resultsProp ?? EMPTY_RESULTS;
   const [methodId, setMethodId] = useState<string>("describe");
   const def = methodById(methodId) ?? METHODS[0];
+  const [sourceMode, setSourceMode] = useState<SourceMode>("columns");
+  const [resultSourceId, setResultSourceId] = useState<string | null>(null);
+  const [chainSelection, setChainSelection] =
+    useState<ChainedAnalysisSelection>({
+      primary: null,
+      secondary: null,
+    });
   const [selection, setSelection] = useState<AnalysisSelection>(() =>
     initialSelection(def, table),
   );
@@ -144,30 +289,186 @@ export function AnalysisDialog({
 
   const columns = table.columns;
 
+  const availableMethods = useMemo(
+    () =>
+      sourceMode === "results"
+        ? METHODS.filter((method) => isChainableMethod(method.id))
+        : METHODS,
+    [sourceMode],
+  );
+
   const groupedMethods = useMemo(() => {
     const groups = new Map<string, MethodDef[]>();
-    for (const method of METHODS) {
+    for (const method of availableMethods) {
       const existing = groups.get(method.category) ?? [];
       existing.push(method);
       groups.set(method.category, existing);
     }
     return Array.from(groups.entries());
-  }, []);
+  }, [availableMethods]);
+
+  const fieldsByResult = useMemo(() => {
+    const map = new Map<string, ResultArrayField[]>();
+    for (const sheet of results) {
+      map.set(sheet.id, numericArrayFields(sheet.output));
+    }
+    return map;
+  }, [results]);
+
+  const compatibleResults = useMemo(
+    () =>
+      sourceMode === "results"
+        ? compatibleResultsFor(def, results, fieldsByResult)
+        : [],
+    [sourceMode, def, results, fieldsByResult],
+  );
+
+  const selectedResult =
+    results.find((sheet) => sheet.id === resultSourceId) ?? null;
+  const selectedFields =
+    selectedResult !== null
+      ? (fieldsByResult.get(selectedResult.id) ?? [])
+      : [];
+  const eligibleFields =
+    def.id === "correlate"
+      ? pairableCorrelateFields(selectedFields)
+      : fieldsForMethod(def.id, selectedFields);
+  const primaryField =
+    eligibleFields.find(
+      (field) => field.path === chainSelection.primary,
+    ) ?? null;
+  const secondaryFieldsFor = (
+    primaryPath: string | null,
+  ): ResultArrayField[] => {
+    const first = eligibleFields.find(
+      (field) => field.path === primaryPath,
+    );
+    if (first === undefined) {
+      return [];
+    }
+    return eligibleFields.filter(
+      (field) =>
+        field.path !== first.path &&
+        pairedFieldValues(first, field).x.length >= 3,
+    );
+  };
+  const secondaryFields =
+    def.id === "correlate" && primaryField !== null
+      ? secondaryFieldsFor(primaryField.path)
+      : eligibleFields;
+  const linearityFields =
+    def.id === "correlate"
+      ? pairableCorrelateFields(selectedFields)
+      : [];
+  const canApplyLinearity =
+    preferredField(linearityFields, ["fitted"]) !== undefined &&
+    preferredField(linearityFields, ["residuals"]) !== undefined;
+
+  const applyResultDefaults = (
+    target: MethodDef,
+    sheet: SheetResults | undefined,
+  ) => {
+    if (sheet === undefined) {
+      setChainSelection({ primary: null, secondary: null });
+      return;
+    }
+    setChainSelection(
+      defaultChainSelection(target, fieldsByResult.get(sheet.id) ?? []),
+    );
+  };
+
+  const changeSourceMode = (mode: SourceMode) => {
+    setSourceMode(mode);
+    setError(null);
+    if (mode === "columns") {
+      return;
+    }
+    const nextDef = isChainableMethod(def.id)
+      ? def
+      : (methodById("normality") ?? METHODS[0]);
+    if (nextDef.id !== def.id) {
+      setMethodId(nextDef.id);
+    }
+    const compatible = compatibleResultsFor(nextDef, results, fieldsByResult);
+    const first = compatible[0];
+    setResultSourceId(first?.id ?? null);
+    applyResultDefaults(nextDef, first);
+  };
 
   const changeMethod = (nextId: string) => {
     setMethodId(nextId);
     const nextDef = methodById(nextId);
     if (nextDef !== undefined) {
-      setSelection(initialSelection(nextDef, table));
+      if (sourceMode === "results") {
+        const compatible = compatibleResultsFor(
+          nextDef,
+          results,
+          fieldsByResult,
+        );
+        const current = compatible.find(
+          (sheet) => sheet.id === resultSourceId,
+        );
+        const chosen = current ?? compatible[0];
+        setResultSourceId(chosen?.id ?? null);
+        applyResultDefaults(nextDef, chosen);
+      } else {
+        setSelection(initialSelection(nextDef, table));
+      }
     }
     setError(null);
+  };
+
+  const changeResultSource = (id: string) => {
+    setResultSourceId(id);
+    applyResultDefaults(
+      def,
+      results.find((sheet) => sheet.id === id),
+    );
+    setError(null);
+  };
+
+  const applyLinearityCheck = () => {
+    const pairable = pairableCorrelateFields(selectedFields);
+    const fitted = preferredField(pairable, ["fitted"]);
+    const residuals = preferredField(pairable, ["residuals"]);
+    if (
+      fitted !== undefined &&
+      residuals !== undefined &&
+      fitted.path !== residuals.path
+    ) {
+      setChainSelection({
+        primary: fitted.path,
+        secondary: residuals.path,
+      });
+    }
   };
 
   const run = async () => {
     setError(null);
     let request: AnalysisRequest;
+    let sourceTitle: string;
+    let tableId: string;
+    let chained: boolean;
     try {
-      request = buildAnalysisRequest(def, table, selection, options);
+      if (sourceMode === "results") {
+        if (selectedResult === null) {
+          throw new Error("Choose a Results sheet to chain from.");
+        }
+        request = buildChainedAnalysisRequest(
+          def,
+          selectedResult,
+          chainSelection,
+          options,
+        );
+        sourceTitle = selectedResult.title;
+        tableId = selectedResult.analysis.tableId;
+        chained = true;
+      } else {
+        request = buildAnalysisRequest(def, table, selection, options);
+        sourceTitle = table.title;
+        tableId = table.id;
+        chained = false;
+      }
     } catch (caught) {
       setError(errorMessage(caught));
       return;
@@ -178,11 +479,13 @@ export function AnalysisDialog({
       const sheet: SheetResults = {
         type: "Results",
         id: createId(),
-        title: `${def.label} of ${table.title}`,
+        title: `${def.label} of ${sourceTitle}`,
         analysis: {
           method: request.method,
-          tableId: table.id,
+          tableId,
           params: request.params,
+          // Chained results are bound to arrays, not to Data-sheet columns.
+          source: chained ? null : undefined,
         },
         output,
       };
@@ -197,6 +500,26 @@ export function AnalysisDialog({
   return (
     <Modal title={`Analysis — ${table.title}`} onClose={onClose} width={560}>
       <div className="form-grid">
+        <label className="field">
+          <span className="field-label">Source</span>
+          <select
+            value={sourceMode}
+            onChange={(event) =>
+              changeSourceMode(
+                event.target.value === "results" ? "results" : "columns",
+              )
+            }
+          >
+            <option value="columns">Data columns</option>
+            <option value="results">From results…</option>
+          </select>
+          <span className="field-hint">
+            {sourceMode === "results"
+              ? "Chain a follow-up analysis from numeric arrays in a Results sheet."
+              : "Use columns from this Data sheet."}
+          </span>
+        </label>
+
         <label className="field">
           <span className="field-label">Method</span>
           <select
@@ -217,7 +540,119 @@ export function AnalysisDialog({
 
         <p className="method-description">{def.description}</p>
 
-        {def.mode === "one" && (
+        {sourceMode === "results" && (
+          <>
+            <label className="field">
+              <span className="field-label">Results sheet</span>
+              <select
+                value={resultSourceId ?? ""}
+                onChange={(event) => changeResultSource(event.target.value)}
+                disabled={compatibleResults.length === 0}
+              >
+                {compatibleResults.length === 0 && (
+                  <option value="">No compatible Results sheets</option>
+                )}
+                {compatibleResults.map((sheet) => (
+                  <option key={sheet.id} value={sheet.id}>
+                    {sheet.title}
+                  </option>
+                ))}
+              </select>
+              <span className="field-hint">
+                {compatibleResults.length === 0
+                  ? "Run an analysis that produces numeric arrays (for example linear regression) first."
+                  : "Only Results sheets with arrays suitable for this method are listed."}
+              </span>
+            </label>
+
+            {selectedResult !== null && def.mode === "one" && (
+              <label className="field">
+                <span className="field-label">{def.roleLabels[0]}</span>
+                <select
+                  value={chainSelection.primary ?? ""}
+                  onChange={(event) =>
+                    setChainSelection({
+                      primary:
+                        event.target.value === ""
+                          ? null
+                          : event.target.value,
+                      secondary: null,
+                    })
+                  }
+                >
+                  {eligibleFields.length === 0 && (
+                    <option value="">No numeric arrays</option>
+                  )}
+                  {eligibleFields.map((field) => (
+                    <option key={field.path} value={field.path}>
+                      {field.label} ({finiteCount(field)} values)
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+
+            {selectedResult !== null && def.id === "correlate" && (
+              <>
+                <label className="field">
+                  <span className="field-label">X array</span>
+                  <select
+                    value={chainSelection.primary ?? ""}
+                    onChange={(event) => {
+                      const primary =
+                        event.target.value === ""
+                          ? null
+                          : event.target.value;
+                      const nextSecondary =
+                        secondaryFieldsFor(primary)[0]?.path ?? null;
+                      setChainSelection({
+                        primary,
+                        secondary: nextSecondary,
+                      });
+                    }}
+                  >
+                    {eligibleFields.map((field) => (
+                      <option key={field.path} value={field.path}>
+                        {field.label} ({finiteCount(field)} values)
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="field">
+                  <span className="field-label">Y array</span>
+                  <select
+                    value={chainSelection.secondary ?? ""}
+                    onChange={(event) =>
+                      setChainSelection({
+                        ...chainSelection,
+                        secondary:
+                          event.target.value === ""
+                            ? null
+                            : event.target.value,
+                      })
+                    }
+                  >
+                    {secondaryFields.map((field) => (
+                      <option key={field.path} value={field.path}>
+                        {field.label} ({finiteCount(field)} values)
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button
+                  type="button"
+                  onClick={applyLinearityCheck}
+                  disabled={!canApplyLinearity}
+                  title="Use fitted values as X and residuals as Y"
+                >
+                  Use fitted vs residuals (linearity check)
+                </button>
+              </>
+            )}
+          </>
+        )}
+
+        {sourceMode === "columns" && def.mode === "one" && (
           <ColumnSelect
             label={def.roleLabels[0]}
             columns={columns}
@@ -226,7 +661,7 @@ export function AnalysisDialog({
           />
         )}
 
-        {def.mode === "two" && (
+        {sourceMode === "columns" && def.mode === "two" && (
           <>
             <ColumnSelect
               label={def.roleLabels[0]}
@@ -246,7 +681,7 @@ export function AnalysisDialog({
           </>
         )}
 
-        {def.mode === "three" && (
+        {sourceMode === "columns" && def.mode === "three" && (
           <>
             <ColumnSelect
               label={def.roleLabels[0]}
@@ -285,7 +720,7 @@ export function AnalysisDialog({
           </>
         )}
 
-        {def.mode === "many" && (
+        {sourceMode === "columns" && def.mode === "many" && (
           <ColumnChecklist
             label={def.roleLabels[0]}
             columns={columns}
@@ -294,7 +729,7 @@ export function AnalysisDialog({
           />
         )}
 
-        {def.mode === "repeated" && (
+        {sourceMode === "columns" && def.mode === "repeated" && (
           <>
             <ColumnChecklist
               label={def.roleLabels[0]}
@@ -311,7 +746,7 @@ export function AnalysisDialog({
           </>
         )}
 
-        {def.mode === "survival" && (
+        {sourceMode === "columns" && def.mode === "survival" && (
           <>
             <ColumnSelect
               label={def.roleLabels[0]}

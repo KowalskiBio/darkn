@@ -80,7 +80,12 @@ export function ImportDialog({ onClose, onCreated }: ImportDialogProps) {
     : 0;
   const kinds: ColumnKind[] = Array.from(
     { length: columnCount },
-    (_, index) => overrides[index] ?? baseKinds[index] ?? "y",
+    (_, index) => {
+      const raw = overrides[index] ?? baseKinds[index] ?? "y";
+      // Column tables have no X role; keep the preview honest with the
+      // normalization buildDataSheet applies.
+      return tableKind === "column" && raw === "x" ? "y" : raw;
+    },
   );
 
   const loadFile = async (file: File) => {

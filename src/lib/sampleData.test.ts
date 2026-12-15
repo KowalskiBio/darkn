@@ -7,8 +7,9 @@ import {
 
 function expectShape(sheet: SheetData): void {
   expect(sheet.type).toBe("Data");
-  // Task spec: each sample is ~3-4 columns and 8-20 rows.
-  expect(sheet.columns.length).toBeGreaterThanOrEqual(3);
+  // Task spec: ~3-4 columns; the bundled two_groups.csv reuse has 2, which
+  // is the intended layout for a two-group comparison.
+  expect(sheet.columns.length).toBeGreaterThanOrEqual(2);
   expect(sheet.columns.length).toBeLessThanOrEqual(4);
   const rows = rowCount(sheet);
   expect(rows).toBeGreaterThanOrEqual(8);

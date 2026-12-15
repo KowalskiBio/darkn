@@ -730,7 +730,11 @@ export default function App() {
     dispatchTracked({ type: "sheet/delete", sheetId: sheet.id });
     closeTab(sheet.id);
     setDialog((current) =>
-      current !== null && current.tableId === sheet.id ? null : current,
+      current !== null &&
+      "tableId" in current &&
+      current.tableId === sheet.id
+        ? null
+        : current,
     );
   }
 
@@ -901,7 +905,7 @@ export default function App() {
   }
 
   const dialogTable =
-    dialog !== null
+    dialog !== null && "tableId" in dialog
       ? project.sheets.find(
           (sheet) => sheet.id === dialog.tableId && sheet.type === "Data",
         )
