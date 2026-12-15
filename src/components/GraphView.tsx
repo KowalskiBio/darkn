@@ -352,7 +352,7 @@ export function GraphView({
 
       <div
         className={`graph-layout ${panelVisible ? "" : "graph-layout-full"}`.trim()}
-      >)
+      >
         <div className="graph-main">
           {result.ok ? (
             <div className="plot-container">
