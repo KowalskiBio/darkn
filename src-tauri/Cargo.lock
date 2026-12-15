@@ -757,9 +757,8 @@ dependencies = [
 name = "darkn"
 version = "0.1.0"
 dependencies = [
- "axum",
  "base64 0.22.1",
- "chrono",
+ "darkn-core",
  "rfd",
  "serde",
  "serde_json",
@@ -767,13 +766,36 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tauri-plugin-opener",
- "thiserror 2.0.21",
- "tokio",
- "tower-http",
  "tracing",
  "tracing-appender",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "darkn-core"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
  "uuid",
+]
+
+[[package]]
+name = "darkn-server"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "darkn-core",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower-http",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]

@@ -1,5 +1,5 @@
 #!/usr/bin/env Rscript
-# Tessera R runner: newline-delimited JSON-RPC over stdio.
+# darkn R runner: newline-delimited JSON-RPC over stdio.
 #
 # Request:  {"id": N, "method": "...", "params": {...}}
 # Response: {"id": N, "ok": true, "result": ...}
@@ -532,8 +532,9 @@ register_method("wilcoxonSigned", function(params) {
 })
 
 # Companion Wilcoxon test for the t-test methods. Passing the optional
-# `exact` flag (any Prism-style workflow that reports the nonparametric
-# variant alongside the t-test) adds a `nonparametric` object to the result.
+# `exact` flag (a classic journal-style workflow that reports the
+# nonparametric variant alongside the t-test) adds a `nonparametric` object
+# to the result.
 companion_wilcoxon <- function(kind, call, exact, tails) {
   test <- tryCatch(
     suppressWarnings(call),

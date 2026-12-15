@@ -366,10 +366,10 @@ export function serializeProject(project: Project): WireProject {
 
 /* ------------------------------ autosave ------------------------------- */
 
-export const AUTOSAVE_DIRECTORY = "tessera";
+export const AUTOSAVE_DIRECTORY = "darkn";
 export const AUTOSAVE_FILE_NAME = "autosave.json";
 
-/** `<appDataDir>/tessera/autosave.json`. */
+/** `<appDataDir>/darkn/autosave.json`. */
 export async function autosaveFilePath(): Promise<string> {
   const base = await appDataDir();
   return join(base, AUTOSAVE_DIRECTORY, AUTOSAVE_FILE_NAME);
@@ -380,7 +380,7 @@ export async function autosaveModifiedMs(path: string): Promise<number> {
   return invoke<number>("file_modified_ms", { path });
 }
 
-/** Delete a file inside the app-data tessera directory. */
+/** Delete a file inside the app-data darkn directory. */
 export async function deleteFile(path: string): Promise<void> {
   await invoke<void>("delete_file", { path });
 }

@@ -1,6 +1,6 @@
 mod commands;
-mod document;
-mod rbridge;
+
+pub use darkn_core::{document, rbridge};
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -10,13 +10,13 @@ use tracing_subscriber::EnvFilter;
 
 use rbridge::RBridge;
 
-/// Resolve `r/tessera.R`: bundled resource first, then the repo layout used
-/// during development (`<repo>/r/tessera.R`).
+/// Resolve `r/darkn.R`: bundled resource first, then the repo layout used
+/// during development (`<repo>/r/darkn.R`).
 fn resolve_r_script(app: &tauri::AppHandle) -> PathBuf {
     if let Ok(resource_dir) = app.path().resource_dir() {
         for candidate in [
-            resource_dir.join("r/tessera.R"),
-            resource_dir.join("tessera.R"),
+            resource_dir.join("r/darkn.R"),
+            resource_dir.join("darkn.R"),
         ] {
             if candidate.exists() {
                 return candidate;
@@ -24,7 +24,7 @@ fn resolve_r_script(app: &tauri::AppHandle) -> PathBuf {
         }
     }
 
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../r/tessera.R")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../r/darkn.R")
 }
 
 /// Log to a rolling file in the platform app-log directory. The non-blocking

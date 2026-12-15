@@ -14,12 +14,12 @@ use tauri::{Manager, State};
 use crate::document::Project;
 use crate::rbridge::RBridge;
 
-/// Directory that owns the autosave file (`<appDataDir>/tessera`). Destructive
+/// Directory that owns the autosave file (`<appDataDir>/darkn`). Destructive
 /// commands are restricted to this directory so a compromised renderer cannot
 /// delete arbitrary files.
 fn autosave_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     let base = app.path().app_data_dir().map_err(|err| err.to_string())?;
-    Ok(base.join("tessera"))
+    Ok(base.join("darkn"))
 }
 
 /// Reject a candidate path that is not inside `base`. Both paths must already
@@ -89,14 +89,14 @@ pub fn create_project(name: String) -> Project {
     Project::new(name)
 }
 
-/// Delete a file inside `<appDataDir>/tessera` (used to discard autosaves).
+/// Delete a file inside `<appDataDir>/darkn` (used to discard autosaves).
 #[tauri::command]
 pub fn delete_file(app: tauri::AppHandle, path: String) -> Result<(), String> {
     let path = resolve_inside_autosave_dir(&app, &path)?;
     fs::remove_file(path).map_err(|err| err.to_string())
 }
 
-/// Last-modified time for a file inside `<appDataDir>/tessera`.
+/// Last-modified time for a file inside `<appDataDir>/darkn`.
 #[tauri::command]
 pub fn file_modified_ms(app: tauri::AppHandle, path: String) -> Result<u64, String> {
     let path = resolve_inside_autosave_dir(&app, &path)?;
@@ -184,14 +184,14 @@ mod tests {
     #[test]
     fn rejects_paths_outside_autosave_dir() {
         let root = std::env::temp_dir().join(format!(
-            "tessera-autosave-guard-{}-{}",
+            "darkn-autosave-guard-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map(|duration| duration.as_nanos())
                 .unwrap_or(0)
         ));
-        let base = root.join("tessera");
+        let base = root.join("darkn");
         std::fs::create_dir_all(&base).expect("create autosave dir");
         let inside = base.join("autosave.json");
         std::fs::write(&inside, b"{}").expect("write autosave");

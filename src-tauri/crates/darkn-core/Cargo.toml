@@ -1,0 +1,21 @@
+[package]
+name = "darkn-core"
+version = "0.1.0"
+edition = "2024"
+description = "darkn document model and R bridge — no GUI dependencies"
+
+# Pure Rust core shared by the Tauri desktop app and the HTTP server.
+# Deliberately free of tauri/axum so the server builds on headless systems
+# without webkitgtk.
+
+[lib]
+name = "darkn_core"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["sync", "time"] }
+tracing = "0.1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+uuid = { version = "1", features = ["v4"] }

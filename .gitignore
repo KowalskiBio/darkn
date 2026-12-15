@@ -12,6 +12,15 @@ dist
 dist-ssr
 *.local
 
+# Rust build artifacts
+src-tauri/target
+
+# Server data directory
+darkn-data
+
+# Local working notes (not for the repository)
+MORNING.md
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

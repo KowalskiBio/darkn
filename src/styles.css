@@ -751,6 +751,20 @@ button:focus-visible {
   overflow-y: auto;
 }
 
+.project-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.project-picker-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  text-align: left;
+}
+
 .modal-footer {
   display: flex;
   justify-content: flex-end;

@@ -1,10 +1,9 @@
 //! Standalone HTTP server for darkn (browser deployment).
 //!
-//! Reuses the exact same R bridge and document model as the Tauri desktop
-//! app by compiling those modules directly into this binary via `#[path]`
-//! includes, so `lib.rs`/`commands.rs` stay untouched. The JSON shapes mirror
-//! the Tauri command surface so the frontend needs only a thin fetch-based
-//! fallback.
+//! Depends on `darkn-core` (the same document model and R bridge the Tauri
+//! desktop app uses) via a path dependency, so the desktop app's
+//! `lib.rs`/`commands.rs` stay untouched. The JSON shapes mirror the Tauri
+//! command surface so the frontend needs only a thin fetch-based fallback.
 //!
 //! Configuration (environment variables):
 //! - `DARKN_PORT`       — TCP port, default `8420` (binds `127.0.0.1` only)
@@ -14,14 +13,6 @@
 //!
 //! Saved projects live under `<dataDir>/projects/<hash>.json`; the client
 //! path is always ignored.
-
-#[path = "../rbridge.rs"]
-#[allow(dead_code)]
-mod rbridge;
-
-#[path = "../document.rs"]
-#[allow(dead_code)]
-mod document;
 
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
@@ -34,8 +25,8 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use document::Project;
-use rbridge::RBridge;
+use darkn_core::document::Project;
+use darkn_core::rbridge::RBridge;
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -143,14 +134,18 @@ struct SaveBody {
     project: Project,
 }
 
-async fn save_project(State(state): State<SharedState>, Json(body): Json<SaveBody>) -> Response {
+async fn save_project(State(state): State<SharedState>, body: Bytes) -> Response {
+    let payload: SaveBody = match parse_body(&body) {
+        Ok(payload) => payload,
+        Err(response) => return response,
+    };
     let dir = state.data_dir.join("projects");
     if let Err(err) = std::fs::create_dir_all(&dir) {
         return error_response(io_error_message("cannot create projects directory", &err));
     }
 
-    let file_name = project_file_name(&body.project);
-    let json = match serde_json::to_string_pretty(&body.project) {
+    let file_name = project_file_name(&payload.project);
+    let json = match serde_json::to_string_pretty(&payload.project) {
         Ok(json) => json,
         Err(err) => return error_response(format!("cannot serialize project: {err}")),
     };
@@ -169,13 +164,17 @@ struct LoadBody {
     name: String,
 }
 
-async fn load_project(State(state): State<SharedState>, Json(body): Json<LoadBody>) -> Response {
+async fn load_project(State(state): State<SharedState>, body: Bytes) -> Response {
+    let payload: LoadBody = match parse_body(&body) {
+        Ok(payload) => payload,
+        Err(response) => return response,
+    };
     let dir = state.data_dir.join("projects");
     if let Err(err) = std::fs::create_dir_all(&dir) {
         return error_response(io_error_message("cannot create projects directory", &err));
     }
 
-    let Some(name) = sanitize_project_name(&body.name) else {
+    let Some(name) = sanitize_project_name(&payload.name) else {
         return error_response("invalid project name".to_owned());
     };
 
@@ -275,8 +274,12 @@ struct CreateBody {
 }
 
 /// Same default document shape as the `create_project` Tauri command.
-async fn create_project(State(_state): State<SharedState>, Json(body): Json<CreateBody>) -> Response {
-    ok_result(serde_json::to_value(Project::new(body.name)).unwrap_or_else(|_| json!(null)))
+async fn create_project(State(_state): State<SharedState>, body: Bytes) -> Response {
+    let payload: CreateBody = match parse_body(&body) {
+        Ok(payload) => payload,
+        Err(response) => return response,
+    };
+    ok_result(serde_json::to_value(Project::new(payload.name)).unwrap_or_else(|_| json!(null)))
 }
 
 /// List saved projects, newest first.
@@ -346,14 +349,15 @@ fn resolve_dist_dir() -> PathBuf {
 }
 
 /// R runner script: `DARKN_R_SCRIPT`, else the repository layout (`r/`
-/// next to the current or parent directory), else the build-machine layout.
+/// next to the current or parent directory), else the build-machine layout
+/// (workspace crate dir → repo root is three levels up).
 fn resolve_r_script() -> PathBuf {
     if let Some(path) = env_path("DARKN_R_SCRIPT") {
         return path;
     }
     let manifest_candidate =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../r/tessera.R");
-    for candidate in ["r/tessera.R", "../r/tessera.R"] {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../r/darkn.R");
+    for candidate in ["r/darkn.R", "../r/darkn.R"] {
         if Path::new(candidate).exists() {
             return PathBuf::from(candidate);
         }

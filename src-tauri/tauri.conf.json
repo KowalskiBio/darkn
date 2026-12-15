@@ -25,7 +25,7 @@
     "active": true,
     "targets": "all",
     "resources": {
-      "../r/tessera.R": "r/tessera.R"
+      "../r/darkn.R": "r/darkn.R"
     },
     "icon": [
       "icons/32x32.png",

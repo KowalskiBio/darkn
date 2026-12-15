@@ -10,6 +10,7 @@ import { AnalysisDialog } from "./components/AnalysisDialog";
 import { DataSheetView } from "./components/DataSheetView";
 import { GraphDialog } from "./components/GraphDialog";
 import { GraphView } from "./components/GraphView";
+import { Modal } from "./components/Modal";
 import { ResultsView } from "./components/ResultsView";
 import { Sidebar } from "./components/Sidebar";
 import {
@@ -31,10 +32,13 @@ import {
 import {
   createProject as createBackendProject,
   errorMessage,
+  isTauriRuntime,
+  listProjects,
   loadProject,
   ping,
   rInvoke,
   saveProject,
+  type ServerProjectInfo,
 } from "./lib/tauri";
 import { createDebouncedScheduler } from "./state/autosave";
 import { createHistoryManager } from "./state/history";
@@ -55,7 +59,7 @@ import {
 } from "./state/refresh";
 import "./styles.css";
 
-const PROJECT_FILE_NAME = "tessera-project.json";
+const PROJECT_FILE_NAME = "darkn-project.json";
 const RECOMPUTE_DEBOUNCE_MS = 500;
 const AUTOSAVE_DEBOUNCE_MS = 800;
 
@@ -151,6 +155,9 @@ export default function App() {
     canRedo: false,
   });
   const [recovery, setRecovery] = useState<RecoveryState | null>(null);
+  const [projectChoices, setProjectChoices] = useState<
+    ServerProjectInfo[] | null
+  >(null);
 
   const historyRef = useRef<ReturnType<
     typeof createHistoryManager
@@ -405,7 +412,12 @@ export default function App() {
         history.commit(previous, action);
         syncHistoryFlags();
       }
-      handleDataTransition(previous, next);
+      // Graph spec edits are pure metadata. They cannot affect Data lineage,
+      // Results staleness, or the refresh queue, so skip data reconciliation
+      // entirely rather than merely observing that no Data sheet changed.
+      if (action.type !== "graph/updateSpec") {
+        handleDataTransition(previous, next);
+      }
     },
     [dispatch, handleDataTransition, history, syncHistoryFlags],
   );
@@ -574,6 +586,11 @@ export default function App() {
       (snapshot) => {
         autosaveWriteChainRef.current = autosaveWriteChainRef.current
           .then(async () => {
+            // Autosave recovery is a desktop feature; browser mode saves
+            // explicitly through the server project list.
+            if (!isTauriRuntime()) {
+              return;
+            }
             try {
               autosavePathRef.current ??= await autosaveFilePath();
               await saveProject(autosavePathRef.current, snapshot);
@@ -599,6 +616,10 @@ export default function App() {
   useEffect(() => {
     let cancelled = false;
     const checkAutosave = async () => {
+      if (!isTauriRuntime()) {
+        autosaveReadyRef.current = true;
+        return;
+      }
       try {
         const path = await autosaveFilePath();
         autosavePathRef.current = path;
@@ -725,8 +746,25 @@ export default function App() {
     }
   }
 
+  async function loadNamedProject(name: string) {
+    const loaded = await loadProject(name);
+    replaceProject(loaded);
+    setNotice(`Loaded project from ${name}`);
+  }
+
   async function onSave() {
     try {
+      if (!isTauriRuntime()) {
+        // Browser mode: the server owns naming/storage; send only the
+        // document and surface the returned server-side file name.
+        const serverName = await saveProject(null, projectRef.current);
+        setNotice(
+          serverName !== null
+            ? `Saved project to ${serverName}`
+            : "Saved project on the server.",
+        );
+        return;
+      }
       const path = await defaultProjectPath();
       await saveProject(path, projectRef.current);
       setNotice(`Saved project to ${path}`);
@@ -737,10 +775,32 @@ export default function App() {
 
   async function onLoad() {
     try {
+      if (!isTauriRuntime()) {
+        const projects = await listProjects();
+        if (projects.length === 0) {
+          setNotice("No saved projects found on the server.");
+          return;
+        }
+        if (projects.length === 1) {
+          await loadNamedProject(projects[0].name);
+          return;
+        }
+        setProjectChoices(projects);
+        return;
+      }
       const path = await defaultProjectPath();
       const loaded = await loadProject(path);
       replaceProject(loaded);
       setNotice(`Loaded project from ${path}`);
+    } catch (error: unknown) {
+      setNotice(`Load failed: ${errorMessage(error)}`);
+    }
+  }
+
+  async function onProjectChosen(name: string) {
+    setProjectChoices(null);
+    try {
+      await loadNamedProject(name);
     } catch (error: unknown) {
       setNotice(`Load failed: ${errorMessage(error)}`);
     }
@@ -820,7 +880,7 @@ export default function App() {
   return (
     <div className="app-shell">
       <header className="toolbar">
-        <span className="app-title">tessera</span>
+        <span className="app-title">darkn</span>
         <button type="button" onClick={addTable}>
           + Table
         </button>
@@ -1006,7 +1066,17 @@ export default function App() {
               </div>
             )}
             {activeSheet?.type === "Graph" && (
-              <GraphView sheet={activeSheet} project={project} />
+              <GraphView
+                sheet={activeSheet}
+                project={project}
+                onSpecChange={(spec) =>
+                  dispatchTracked({
+                    type: "graph/updateSpec",
+                    sheetId: activeSheet.id,
+                    spec,
+                  })
+                }
+              />
             )}
           </section>
         </main>
@@ -1038,6 +1108,30 @@ export default function App() {
             Discard
           </button>
         </div>
+      )}
+
+      {projectChoices !== null && (
+        <Modal
+          title="Load project"
+          onClose={() => setProjectChoices(null)}
+          width={420}
+        >
+          <div className="project-picker">
+            {projectChoices.map((choice) => (
+              <button
+                key={choice.name}
+                type="button"
+                className="project-picker-item"
+                onClick={() => void onProjectChosen(choice.name)}
+              >
+                <span>{choice.name}</span>
+                <span className="muted">
+                  {new Date(choice.modifiedMs).toLocaleString()}
+                </span>
+              </button>
+            ))}
+          </div>
+        </Modal>
       )}
 
       {dialog?.type === "analysis" &&

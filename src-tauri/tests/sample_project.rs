@@ -1,21 +1,13 @@
 //! Integration tests for the bundled `samples/sample-project.json` fixture.
 //!
-//! NOTE: `src-tauri/src/lib.rs` declares `mod document;` (private) and has no
-//! `pub use` re-export, so `darkn_lib::document::Project` is not reachable
-//! from an integration test. Per the task constraints we do not modify
-//! `lib.rs`; instead the real model source is compiled into this test crate
-//! via `#[path]` so the fixture is still validated against the actual
-//! `Project`/`Sheet`/`Cell` types. If `pub mod document;` is added later,
-//! replace the `#[path]` module with `use darkn_lib::document::{...};`.
+//! The document model lives in the GUI-independent `darkn-core` workspace
+//! crate, so the test validates the fixture against the real
+//! `Project`/`Sheet`/`Cell` types directly.
 
 use std::path::PathBuf;
 
+use darkn_core::document::{Cell, ColumnKind, Project, Sheet, SheetData, TableKind};
 use serde_json::{json, Value};
-
-#[path = "../src/document.rs"]
-mod document;
-
-use document::{Cell, ColumnKind, Project, Sheet, TableKind};
 
 fn sample_project_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../samples/sample-project.json")
@@ -33,7 +25,7 @@ fn load_sample_project() -> Project {
         .unwrap_or_else(|err| panic!("failed to parse {}: {err}", path.display()))
 }
 
-fn data_sheet(sheet: &Sheet) -> &document::SheetData {
+fn data_sheet(sheet: &Sheet) -> &SheetData {
     match sheet {
         Sheet::Data(data) => data,
         other => panic!("expected a Data sheet, got {other:?}"),

@@ -1,5 +1,5 @@
 #!/usr/bin/env Rscript
-# Functional checks for the Tessera R method registry. Each method is called
+# Functional checks for the darkn R method registry. Each method is called
 # through the same dispatch() entry point used by the JSON-lines runner and
 # compared with the corresponding base R / survival reference implementation.
 
@@ -10,7 +10,7 @@ r_dir <- if (length(file_arg)) {
 } else {
   file.path(getwd(), "r")
 }
-source(file.path(r_dir, "tessera.R"))
+source(file.path(r_dir, "darkn.R"))
 
 passes <- 0L
 failures <- 0L

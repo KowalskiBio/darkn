@@ -1,15 +1,19 @@
+[workspace]
+members = [".", "crates/darkn-core", "crates/darkn-server"]
+default-members = [".", "crates/darkn-server"]
+resolver = "3"
+
 [package]
 name = "darkn"
 version = "0.1.0"
 description = "darkn — lab-oriented scientific graphing & statistics app"
 authors = ["darkn contributors"]
 edition = "2024"
-# Binaries are declared explicitly below; auto-discovery is disabled so
-# `src/bin/serve.rs` is only built once, under its `darkn-server` name.
+# No src/bin/ auto-discovery: the HTTP server is its own workspace crate
+# (crates/darkn-server), so the desktop package has exactly one binary.
 autobins = false
-# With two binaries (`darkn` desktop app and `darkn-server`), plain
-# `cargo run` (used by the Tauri beforeDevCommand) must default to the
-# desktop app instead of erroring with "could not determine which binary".
+# Plain `cargo run` (used by the Tauri beforeDevCommand) must resolve to the
+# desktop app; the workspace also contains the darkn-server binary.
 default-run = "darkn"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
@@ -26,28 +30,20 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 name = "darkn"
 path = "src/main.rs"
 
-[[bin]]
-# Standalone HTTP server for browser deployment (see src/bin/serve.rs).
-name = "darkn-server"
-path = "src/bin/serve.rs"
-
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+# GUI-independent core (document model + R bridge). The only darkn workspace
+# dependency; tauri itself stays in this package.
+darkn-core = { path = "crates/darkn-core" }
 tauri = { version = "2", features = [] }
 tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-thiserror = "2"
-tokio = { version = "1", features = ["sync", "time", "macros", "rt-multi-thread", "net", "signal"] }
-axum = "0.8"
-tower-http = { version = "0.6", features = ["fs"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 tracing-appender = "0.2"
-chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
-uuid = { version = "1", features = ["v4"] }
 base64 = "0.22"
 rfd = "0.15"
 svg2pdf = "0.13"

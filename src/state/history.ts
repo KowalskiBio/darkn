@@ -11,7 +11,7 @@ export function coalesceKeyFor(action: ProjectAction): string | null {
     case "graph/updateSpec":
       // A slider drag produces many spec updates; keep one undo entry for
       // the whole burst, scoped to the graph sheet being edited.
-      return `graph-spec:${action.sheetId}`;
+      return `graph/updateSpec:${action.sheetId}`;
     default:
       return null;
   }

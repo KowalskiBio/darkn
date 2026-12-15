@@ -1,4 +1,4 @@
-//! Bridge to a single long-lived `Rscript r/tessera.R` child process.
+//! Bridge to a single long-lived `Rscript r/darkn.R` child process.
 //!
 //! Protocol: newline-delimited JSON over the child's stdin/stdout.
 //! Requests:  {"id": N, "method": "...", "params": {...}}
