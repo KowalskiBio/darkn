@@ -7,7 +7,10 @@ import {
   resizeLayoutCells,
   rowCount,
   type Cell,
+  type Column,
   type ColumnKind,
+  type DerivedFrom,
+  type DerivedTransform,
   type GraphSpec,
   type Project,
   type Sheet,
@@ -60,11 +63,17 @@ export type ProjectAction =
       values: Cell[][];
     }
   | {
-      /** Append a static transformed copy of an existing column. */
+      /** Append a live-linked transformed copy of an existing column. */
       type: "column/addDerived";
       sheetId: string;
       columnId: string;
       transform: ColumnTransform;
+    }
+  | {
+      /** Keep the stored values but stop updating them from the source. */
+      type: "column/removeDerivedLink";
+      sheetId: string;
+      columnId: string;
     }
   | { type: "results/add"; sheet: SheetResults }
   | {
@@ -251,10 +260,135 @@ function duplicateSheet(project: Project, sheetId: string): Project {
   return { ...project, sheets };
 }
 
+/** Accept both the UI spelling (`zScore`) and persisted spelling (`zscore`). */
+function normalizeColumnTransform(
+  transform: ColumnTransform | string,
+): ColumnTransform | null {
+  switch (transform) {
+    case "log10":
+      return "log10";
+    case "ln":
+      return "ln";
+    case "zScore":
+    case "zscore":
+      return "zScore";
+    case "percentOfMax":
+      return "percentOfMax";
+    default:
+      return null;
+  }
+}
+
+/** Map the UI transform name to the persisted `derivedFrom.transform`. */
+export function derivedTransformFromColumnTransform(
+  transform: ColumnTransform,
+): DerivedTransform {
+  switch (transform) {
+    case "log10":
+      return "log10";
+    case "ln":
+      return "ln";
+    case "zScore":
+      return "zscore";
+    case "percentOfMax":
+      return "percentOfMax";
+  }
+}
+
+/** Map a persisted `derivedFrom.transform` back to the engine's transform. */
+export function columnTransformFromDerivedTransform(
+  transform: DerivedTransform,
+): ColumnTransform {
+  switch (transform) {
+    case "log10":
+      return "log10";
+    case "ln":
+      return "ln";
+    case "zscore":
+      return "zScore";
+    case "percentOfMax":
+      return "percentOfMax";
+  }
+}
+
+function sameCells(a: Cell[], b: Cell[]): boolean {
+  return (
+    a.length === b.length && a.every((value, index) => Object.is(value, b[index]))
+  );
+}
+
 /**
- * Derived columns are a snapshot: values are computed once from the source
- * column and never re-linked, so later edits to the source do not propagate.
+ * Resolve a column's values, following live links recursively so a derived
+ * column can itself be the source of another derived column. Cycles fall back
+ * to the stored snapshot rather than recursing forever.
  */
+function resolveDerivedValues(
+  column: Column,
+  columnsById: Map<string, Column>,
+  cache: Map<string, Cell[]>,
+  visiting: Set<string>,
+): Cell[] {
+  const link = column.derivedFrom;
+  if (link === undefined) {
+    return column.values;
+  }
+  const cached = cache.get(column.id);
+  if (cached !== undefined) {
+    return cached;
+  }
+  if (link.columnId === column.id || visiting.has(column.id)) {
+    return column.values;
+  }
+  const source = columnsById.get(link.columnId);
+  if (source === undefined) {
+    return column.values;
+  }
+  visiting.add(column.id);
+  const sourceValues = resolveDerivedValues(
+    source,
+    columnsById,
+    cache,
+    visiting,
+  );
+  visiting.delete(column.id);
+  const values = applyTransform(
+    sourceValues,
+    columnTransformFromDerivedTransform(link.transform),
+  );
+  cache.set(column.id, values);
+  return values;
+}
+
+/**
+ * Recompute every live-linked column after a source-data mutation. The
+ * derived values stay materialized in `values` (for older readers and static
+ * exports), while `derivedFrom` records the link for subsequent edits.
+ */
+export function recomputeDerivedColumns(sheet: SheetData): SheetData {
+  const columnsById = new Map(
+    sheet.columns.map((column) => [column.id, column]),
+  );
+  const cache = new Map<string, Cell[]>();
+  let changed = false;
+  const columns = sheet.columns.map((column) => {
+    if (column.derivedFrom === undefined) {
+      return column;
+    }
+    const values = resolveDerivedValues(
+      column,
+      columnsById,
+      cache,
+      new Set(),
+    );
+    if (sameCells(values, column.values)) {
+      return column;
+    }
+    changed = true;
+    return { ...column, values };
+  });
+  return changed ? { ...sheet, columns } : sheet;
+}
+
 function addDerivedColumn(
   sheet: SheetData,
   action: { columnId: string; transform: ColumnTransform },
@@ -262,16 +396,27 @@ function addDerivedColumn(
   const source = sheet.columns.find(
     (column) => column.id === action.columnId,
   );
-  if (source === undefined) {
+  const transform = normalizeColumnTransform(action.transform);
+  if (source === undefined || transform === null) {
     return sheet;
   }
   const kind: ColumnKind = source.kind === "label" ? "y" : source.kind;
-  const column = createColumn(
-    kind,
-    `${source.title} (${TRANSFORM_LABELS[action.transform]})`,
-    applyTransform(source.values, action.transform),
-  );
-  return { ...sheet, columns: [...sheet.columns, column] };
+  const derivedFrom: DerivedFrom = {
+    columnId: source.id,
+    transform: derivedTransformFromColumnTransform(transform),
+  };
+  const column: Column = {
+    ...createColumn(
+      kind,
+      `${source.title} (${TRANSFORM_LABELS[transform]})`,
+      applyTransform(source.values, transform),
+    ),
+    derivedFrom,
+  };
+  return recomputeDerivedColumns({
+    ...sheet,
+    columns: [...sheet.columns, column],
+  });
 }
 
 function addRow(sheet: SheetData): SheetData {
@@ -279,17 +424,17 @@ function addRow(sheet: SheetData): SheetData {
     return sheet;
   }
   const nextLength = rowCount(sheet) + 1;
-  return {
+  return recomputeDerivedColumns({
     ...sheet,
     columns: sheet.columns.map((column) => ({
       ...column,
       values: padValues(column.values, nextLength),
     })),
-  };
+  });
 }
 
 function removeRow(sheet: SheetData, rowIndex: number): SheetData {
-  return {
+  return recomputeDerivedColumns({
     ...sheet,
     columns: sheet.columns.map((column) => {
       if (rowIndex < 0 || rowIndex >= column.values.length) {
@@ -299,7 +444,7 @@ function removeRow(sheet: SheetData, rowIndex: number): SheetData {
       values.splice(rowIndex, 1);
       return { ...column, values };
     }),
-  };
+  });
 }
 
 function paste(sheet: SheetData, action: {
@@ -342,7 +487,7 @@ function paste(sheet: SheetData, action: {
     });
   });
 
-  return { ...sheet, columns: nextColumns };
+  return recomputeDerivedColumns({ ...sheet, columns: nextColumns });
 }
 
 export function projectReducer(
@@ -370,17 +515,19 @@ export function projectReducer(
     case "sheet/duplicate":
       return duplicateSheet(project, action.sheetId);
     case "data/setCell":
-      return mapDataSheet(project, action.sheetId, (sheet) => ({
-        ...sheet,
-        columns: sheet.columns.map((column) => {
-          if (column.id !== action.columnId) {
-            return column;
-          }
-          const values = padValues(column.values, action.rowIndex + 1);
-          values[action.rowIndex] = action.value;
-          return { ...column, values };
+      return mapDataSheet(project, action.sheetId, (sheet) =>
+        recomputeDerivedColumns({
+          ...sheet,
+          columns: sheet.columns.map((column) => {
+            if (column.id !== action.columnId) {
+              return column;
+            }
+            const values = padValues(column.values, action.rowIndex + 1);
+            values[action.rowIndex] = action.value;
+            return { ...column, values };
+          }),
         }),
-      }));
+      );
     case "data/setColumnTitle":
       return mapDataSheet(project, action.sheetId, (sheet) => ({
         ...sheet,
@@ -395,12 +542,14 @@ export function projectReducer(
         addColumn(sheet, action.kind),
       );
     case "data/removeColumn":
-      return mapDataSheet(project, action.sheetId, (sheet) => ({
-        ...sheet,
-        columns: sheet.columns.filter(
-          (column) => column.id !== action.columnId,
-        ),
-      }));
+      return mapDataSheet(project, action.sheetId, (sheet) =>
+        recomputeDerivedColumns({
+          ...sheet,
+          columns: sheet.columns.filter(
+            (column) => column.id !== action.columnId,
+          ),
+        }),
+      );
     case "data/addRow":
       return mapDataSheet(project, action.sheetId, addRow);
     case "data/removeRow":
@@ -415,6 +564,23 @@ export function projectReducer(
       return mapDataSheet(project, action.sheetId, (sheet) =>
         addDerivedColumn(sheet, action),
       );
+    case "column/removeDerivedLink":
+      return mapDataSheet(project, action.sheetId, (sheet) => {
+        let changed = false;
+        const columns = sheet.columns.map((column) => {
+          if (
+            column.id !== action.columnId ||
+            column.derivedFrom === undefined
+          ) {
+            return column;
+          }
+          changed = true;
+          const next = { ...column };
+          delete next.derivedFrom;
+          return next;
+        });
+        return changed ? { ...sheet, columns } : sheet;
+      });
     case "results/add":
       return { ...project, sheets: [...project.sheets, action.sheet] };
     case "results/applyOutput":

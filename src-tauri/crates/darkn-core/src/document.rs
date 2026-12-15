@@ -99,6 +99,24 @@ impl SheetData {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DerivedTransform {
+    Log10,
+    Ln,
+    Zscore,
+    PercentOfMax,
+}
+
+/// Live link from a derived column to the column it is computed from.
+/// The values remain materialized in `Column::values` for compatibility;
+/// the frontend recomputes them when the source changes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DerivedFrom {
+    pub column_id: String,
+    pub transform: DerivedTransform,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Column {
     pub id: String,
@@ -106,6 +124,8 @@ pub struct Column {
     pub kind: ColumnKind,
     #[serde(default)]
     pub values: Vec<Cell>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub derived_from: Option<DerivedFrom>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -198,5 +218,36 @@ mod tests {
         let sheet: Sheet = serde_json::from_value(value.clone()).unwrap();
         assert!(matches!(sheet, Sheet::Layout(_)));
         assert_eq!(serde_json::to_value(sheet).unwrap(), value);
+    }
+
+    #[test]
+    fn column_derived_from_defaults_and_roundtrips() {
+        let plain: Column = serde_json::from_value(json!({
+            "id": "col-1",
+            "title": "Control",
+            "kind": "y",
+            "values": [1.0, 2.0],
+        }))
+        .unwrap();
+        assert!(plain.derived_from.is_none());
+
+        let linked: Column = serde_json::from_value(json!({
+            "id": "col-2",
+            "title": "Control (log10)",
+            "kind": "y",
+            "values": [0.0, 0.301],
+            "derived_from": {
+                "column_id": "col-1",
+                "transform": "log10",
+            },
+        }))
+        .unwrap();
+        let derived = linked.derived_from.as_ref().unwrap();
+        assert_eq!(derived.column_id, "col-1");
+        assert_eq!(derived.transform, DerivedTransform::Log10);
+        assert_eq!(
+            serde_json::to_value(&linked).unwrap()["derived_from"],
+            json!({"column_id": "col-1", "transform": "log10"})
+        );
     }
 }

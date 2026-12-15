@@ -8,6 +8,8 @@ import {
   type ErrorBarMode,
   type ErrorBarSource,
   type FontFamilyId,
+  type GraphAnnotation,
+  type GraphAnnotationAxis,
   type GraphBackground,
   type GraphSpec,
   type GraphStyle,
@@ -2716,6 +2718,185 @@ function applySignificance(
   }
 }
 
+/* ----------------------------- annotations ------------------------------ */
+
+export const DEFAULT_ANNOTATION_COLOR = "#1f2430";
+
+export interface AnnotationPrimitives {
+  /** Text labels for `layout.annotations`. */
+  annotations: Record<string, unknown>[];
+  /** Lines/arrows/rectangles for `layout.shapes`. */
+  shapes: Record<string, unknown>[];
+}
+
+function isFiniteCoordinate(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+function annotationRefs(axis: GraphAnnotationAxis | undefined): {
+  xref: "x" | "paper";
+  yref: "y" | "paper";
+} {
+  return axis === "paper"
+    ? { xref: "paper", yref: "paper" }
+    : { xref: "x", yref: "y" };
+}
+
+function annotationColor(annotation: GraphAnnotation): string {
+  return typeof annotation.color === "string" &&
+    annotation.color.trim() !== ""
+    ? annotation.color
+    : DEFAULT_ANNOTATION_COLOR;
+}
+
+function annotationSize(annotation: GraphAnnotation): number | undefined {
+  return isFiniteCoordinate(annotation.size) && annotation.size > 0
+    ? annotation.size
+    : undefined;
+}
+
+/**
+ * Convert persisted graph annotations into Plotly layout primitives.
+ *
+ * Defensive by design: entries with non-finite anchor coordinates are
+ * skipped, line/arrow entries without a finite end point are skipped, and
+ * unknown `kind` values are ignored. This keeps a malformed annotation from
+ * breaking the whole graph.
+ */
+export function buildAnnotationPrimitives(
+  annotations: readonly GraphAnnotation[] | undefined,
+): AnnotationPrimitives {
+  const result: AnnotationPrimitives = { annotations: [], shapes: [] };
+  if (!Array.isArray(annotations)) {
+    return result;
+  }
+
+  for (const annotation of annotations) {
+    if (annotation === null || typeof annotation !== "object") {
+      continue;
+    }
+    if (
+      !isFiniteCoordinate(annotation.x) ||
+      !isFiniteCoordinate(annotation.y)
+    ) {
+      continue;
+    }
+
+    const refs = annotationRefs(annotation.axis);
+    const color = annotationColor(annotation);
+    const size = annotationSize(annotation);
+
+    switch (annotation.kind) {
+      case "text": {
+        const text =
+          typeof annotation.text === "string" ? annotation.text : "";
+        result.annotations.push({
+          x: annotation.x,
+          y: annotation.y,
+          ...refs,
+          text,
+          showarrow: false,
+          xanchor: "center",
+          yanchor: "middle",
+          font: {
+            color,
+            ...(size !== undefined ? { size } : {}),
+          },
+          captureevents: false,
+        });
+        break;
+      }
+      case "line":
+      case "arrow": {
+        if (
+          !isFiniteCoordinate(annotation.x2) ||
+          !isFiniteCoordinate(annotation.y2)
+        ) {
+          continue;
+        }
+        const shape: Record<string, unknown> = {
+          type: "line",
+          x0: annotation.x,
+          y0: annotation.y,
+          x1: annotation.x2,
+          y1: annotation.y2,
+          ...refs,
+          line: {
+            color,
+            ...(size !== undefined ? { width: size } : {}),
+          },
+          layer: "above",
+        };
+        if (annotation.kind === "arrow") {
+          // Plotly's shape schema has no arrowhead attribute; keep the
+          // semantic marker on the shape (harmless if ignored). The
+          // annotation is still a line from (x, y) to (x2, y2).
+          shape.arrowhead = 2;
+          shape.arrowsize = 1;
+          shape.arrowwidth = size ?? 1;
+        }
+        result.shapes.push(shape);
+        break;
+      }
+      case "rect": {
+        const side = size ?? (annotation.axis === "paper" ? 0.1 : 1);
+        const x1 = isFiniteCoordinate(annotation.x2)
+          ? annotation.x2
+          : annotation.x + side;
+        const y1 = isFiniteCoordinate(annotation.y2)
+          ? annotation.y2
+          : annotation.y + side;
+        result.shapes.push({
+          type: "rect",
+          x0: annotation.x,
+          y0: annotation.y,
+          x1,
+          y1,
+          ...refs,
+          line: {
+            color,
+            ...(size !== undefined ? { width: Math.max(1, size) } : {}),
+          },
+          fillcolor: "rgba(0,0,0,0)",
+          layer: "above",
+        });
+        break;
+      }
+      default:
+        // Unknown/malformed kind: ignore rather than failing the graph.
+        break;
+    }
+  }
+  return result;
+}
+
+/** Append a graph spec's annotations to an already-built plot model. */
+export function applyAnnotations(model: PlotModel, spec: GraphSpec): void {
+  const primitives = buildAnnotationPrimitives(spec.annotations);
+  if (primitives.annotations.length > 0) {
+    model.layout.annotations = [
+      ...((model.layout.annotations as
+        | Record<string, unknown>[]
+        | undefined) ?? []),
+      ...primitives.annotations,
+    ] as Plotly.Layout["annotations"];
+  }
+  if (primitives.shapes.length > 0) {
+    model.layout.shapes = [
+      ...((model.layout.shapes as Record<string, unknown>[] | undefined) ??
+        []),
+      ...primitives.shapes,
+    ] as Plotly.Layout["shapes"];
+  }
+}
+
+export function withAnnotations(
+  spec: GraphSpec,
+  annotations: GraphAnnotation[],
+): GraphSpec {
+  return { ...spec, annotations };
+}
+
 /* -------------------------------- entrypoint ----------------------------- */
 
 export function buildPlotModel(
@@ -2765,5 +2946,6 @@ export function buildPlotModel(
     return result;
   }
   applySignificance(result.model, spec, project, style);
+  applyAnnotations(result.model, spec);
   return result;
 }

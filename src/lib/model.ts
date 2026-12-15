@@ -4,11 +4,26 @@ export type TableKind = "xy" | "column" | "multiVariable";
 export type ColumnKind = "x" | "y" | "label";
 export type Cell = number | string | null;
 
+/** Live transform stored on a derived column (see `Column.derivedFrom`). */
+export type DerivedTransform = "log10" | "ln" | "zscore" | "percentOfMax";
+
+/**
+ * Live link from a derived column to its source column. The derived values
+ * remain stored in `values` for compatibility, but are recomputed whenever
+ * the source column changes.
+ */
+export interface DerivedFrom {
+  columnId: string;
+  transform: DerivedTransform;
+}
+
 export interface Column {
   id: string;
   title: string;
   kind: ColumnKind;
   values: Cell[];
+  /** Present when this column is a live-linked transform of another column. */
+  derivedFrom?: DerivedFrom;
 }
 
 export interface SheetData {
@@ -179,6 +194,28 @@ export interface GraphStyle {
   significance: SignificanceStyle;
 }
 
+export type GraphAnnotationKind = "text" | "line" | "arrow" | "rect";
+export type GraphAnnotationAxis = "xy" | "paper";
+
+/**
+ * A user-placed text label or shape stored on a graph spec. `x`/`y` are the
+ * anchor (or first corner for shapes); line/arrow use `x2`/`y2` as the end
+ * point. `axis: "paper"` interprets coordinates as 0..1 plot fractions.
+ */
+export interface GraphAnnotation {
+  kind: GraphAnnotationKind;
+  x: number;
+  y: number;
+  /** End point for line/arrow; optional second corner for rect. */
+  x2?: number;
+  y2?: number;
+  text?: string;
+  color?: string;
+  /** Text size in px, line width, or rectangle side length. */
+  size?: number;
+  axis?: GraphAnnotationAxis;
+}
+
 export interface GraphSpec {
   graphType: GraphType;
   /** X axis column for scatter/line. */
@@ -197,6 +234,8 @@ export interface GraphSpec {
   style?: GraphStyle;
   /** Paired plot mapping: two Y columns, or one Y split by a 2-level label. */
   pairedMode?: PairedMode;
+  /** User-placed text labels and shapes; absent in older documents. */
+  annotations?: GraphAnnotation[];
 }
 
 export interface SheetGraph {

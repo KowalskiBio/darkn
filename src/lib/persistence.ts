@@ -20,6 +20,11 @@ import {
   type Cell,
   type Column,
   type ColumnKind,
+  type DerivedFrom,
+  type DerivedTransform,
+  type GraphAnnotation,
+  type GraphAnnotationAxis,
+  type GraphAnnotationKind,
   type GraphSpec,
   type GraphType,
   type LayoutCell,
@@ -90,14 +95,115 @@ function parseColumnKind(value: unknown): ColumnKind {
   }
 }
 
+function parseDerivedTransform(value: unknown): DerivedTransform | null {
+  switch (value) {
+    case "log10":
+    case "ln":
+    case "zscore":
+    case "percentOfMax":
+      return value;
+    default:
+      return null;
+  }
+}
+
+function parseDerivedFrom(value: unknown): DerivedFrom | undefined {
+  if (!isRecord(value)) {
+    return undefined;
+  }
+  const columnId =
+    asString(value.columnId) ?? asString(value.column_id) ?? null;
+  const transform = parseDerivedTransform(value.transform);
+  if (columnId === null || columnId === "" || transform === null) {
+    return undefined;
+  }
+  return { columnId, transform };
+}
+
+function parseAnnotationKind(value: unknown): GraphAnnotationKind | null {
+  switch (value) {
+    case "text":
+    case "line":
+    case "arrow":
+    case "rect":
+      return value;
+    default:
+      return null;
+  }
+}
+
+function parseAnnotationAxis(value: unknown): GraphAnnotationAxis | null {
+  return value === "xy" || value === "paper" ? value : null;
+}
+
+function parseGraphAnnotation(value: unknown): GraphAnnotation | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const kind = parseAnnotationKind(value.kind);
+  const x = asNumber(value.x);
+  const y = asNumber(value.y);
+  if (kind === null || x === null || y === null) {
+    return null;
+  }
+  const annotation: GraphAnnotation = { kind, x, y };
+
+  const x2 = asNumber(value.x2);
+  const y2 = asNumber(value.y2);
+  if (kind === "line" || kind === "arrow") {
+    // A line/arrow without a finite end point cannot be rendered.
+    if (x2 === null || y2 === null) {
+      return null;
+    }
+    annotation.x2 = x2;
+    annotation.y2 = y2;
+  } else if (kind === "rect") {
+    if (x2 !== null) {
+      annotation.x2 = x2;
+    }
+    if (y2 !== null) {
+      annotation.y2 = y2;
+    }
+  }
+
+  if (typeof value.text === "string") {
+    annotation.text = value.text;
+  }
+  if (typeof value.color === "string" && value.color.trim() !== "") {
+    annotation.color = value.color;
+  }
+  const size = asNumber(value.size);
+  if (size !== null && size > 0) {
+    annotation.size = size;
+  }
+  const axis = parseAnnotationAxis(value.axis);
+  if (axis !== null) {
+    annotation.axis = axis;
+  }
+  return annotation;
+}
+
+function parseGraphAnnotations(value: unknown): GraphAnnotation[] | undefined {
+  if (!Array.isArray(value)) {
+    return undefined;
+  }
+  return value
+    .map(parseGraphAnnotation)
+    .filter((annotation): annotation is GraphAnnotation => annotation !== null);
+}
+
 function parseColumn(value: unknown): Column {
   const record = isRecord(value) ? value : {};
   const values = asArray(record.values).map(parseCell);
+  const derivedFrom = parseDerivedFrom(
+    record.derivedFrom ?? record.derived_from,
+  );
   return {
     id: asString(record.id) ?? createId(),
     title: asString(record.title) ?? "Column",
     kind: parseColumnKind(record.kind),
     values,
+    ...(derivedFrom !== undefined ? { derivedFrom } : {}),
   };
 }
 
@@ -203,6 +309,7 @@ export function parseGraphSpec(value: unknown): GraphSpec {
       ? value.pairedMode
       : undefined;
   const linkedResultId = optionalString(value.linkedResultId);
+  const annotations = parseGraphAnnotations(value.annotations);
   const style =
     value.style === undefined
       ? undefined
@@ -222,6 +329,7 @@ export function parseGraphSpec(value: unknown): GraphSpec {
     survival: value.survival ?? null,
     ...(style !== undefined ? { style } : {}),
     ...(pairedMode !== undefined ? { pairedMode } : {}),
+    ...(annotations !== undefined ? { annotations } : {}),
   };
 }
 
@@ -301,11 +409,17 @@ export function parseProject(value: unknown): Project {
 
 /* ----------------------------- serialization ---------------------------- */
 
+interface WireDerivedFrom {
+  column_id: string;
+  transform: DerivedTransform;
+}
+
 interface WireColumn {
   id: string;
   title: string;
   kind: ColumnKind;
   values: Cell[];
+  derived_from?: WireDerivedFrom;
 }
 
 interface WireDataSheet {
@@ -369,12 +483,21 @@ function serializeSheet(sheet: Sheet): WireSheet {
         id: sheet.id,
         title: sheet.title,
         kind: sheet.tableKind,
-        columns: sheet.columns.map((column) => ({
-          id: column.id,
-          title: column.title,
-          kind: column.kind,
-          values: column.values,
-        })),
+        columns: sheet.columns.map((column) => {
+          const wire: WireColumn = {
+            id: column.id,
+            title: column.title,
+            kind: column.kind,
+            values: column.values,
+          };
+          if (column.derivedFrom !== undefined) {
+            wire.derived_from = {
+              column_id: column.derivedFrom.columnId,
+              transform: column.derivedFrom.transform,
+            };
+          }
+          return wire;
+        }),
         rows: deriveRows(sheet.columns),
       };
     case "Results":

@@ -4,6 +4,7 @@ import {
   rowCount,
   type Cell,
   type Column,
+  type DerivedTransform,
   type SheetData,
 } from "../lib/model";
 import {
@@ -91,7 +92,29 @@ interface DataGridProps {
 }
 
 const STATIC_COPY_NOTE =
-  "Creates a new column computed once from the current values — a static copy that does not update when the source changes.";
+  "Creates a live-linked column that recomputes from the source column whenever its values change. Use “Remove live link” to keep a static snapshot.";
+
+const DERIVED_TRANSFORM_LABELS: Record<DerivedTransform, string> = {
+  log10: "log10",
+  ln: "ln",
+  zscore: "z-score",
+  percentOfMax: "% of max",
+};
+
+function derivedLinkDescription(
+  column: Column,
+  sheet: SheetData,
+): string {
+  const link = column.derivedFrom;
+  if (link === undefined) {
+    return "";
+  }
+  const source = sheet.columns.find(
+    (candidate) => candidate.id === link.columnId,
+  );
+  const sourceTitle = source?.title ?? "missing source column";
+  return `Live-linked ${DERIVED_TRANSFORM_LABELS[link.transform]} of ${sourceTitle}; updates when the source changes.`;
+}
 
 /**
  * Small per-column dropdown offering log10 / ln / z-score / % of max.
@@ -129,29 +152,66 @@ function ColumnTransformMenu({
   const hasNumbers = column.values.some(
     (value) => typeof value === "number" && Number.isFinite(value),
   );
+  const canOpenMenu = hasNumbers || column.derivedFrom !== undefined;
+  const menuTitle =
+    column.derivedFrom !== undefined
+      ? derivedLinkDescription(column, sheet)
+      : hasNumbers
+        ? `Transform ${column.title}… ${STATIC_COPY_NOTE}`
+        : "Transforms need a column with numeric values";
 
   return (
     <div className="column-menu" ref={rootRef}>
       <button
         type="button"
-        className="icon-button column-derive"
+        className={
+          column.derivedFrom !== undefined
+            ? "icon-button column-derive column-derived-badge"
+            : "icon-button column-derive"
+        }
         aria-expanded={open}
         aria-haspopup="menu"
-        aria-label={`Transform column ${column.title}`}
-        title={hasNumbers ? `Transform ${column.title}… ${STATIC_COPY_NOTE}` : "Transforms need a column with numeric values"}
-        disabled={!hasNumbers}
+        aria-label={
+          column.derivedFrom !== undefined
+            ? `Live-linked column ${column.title}; open transform menu`
+            : `Transform column ${column.title}`
+        }
+        title={menuTitle}
+        disabled={!canOpenMenu}
         onClick={() => setOpen((current) => !current)}
       >
         ƒ
       </button>
       {open && (
         <div className="column-menu-popover" role="menu">
+          {column.derivedFrom !== undefined && (
+            <button
+              type="button"
+              role="menuitem"
+              title="Keep the current values but stop updating this column when the source changes."
+              onClick={() => {
+                dispatch({
+                  type: "column/removeDerivedLink",
+                  sheetId: sheet.id,
+                  columnId: column.id,
+                });
+                setOpen(false);
+              }}
+            >
+              Remove live link
+            </button>
+          )}
           {TRANSFORMS.map((transform: ColumnTransform) => (
             <button
               key={transform}
               type="button"
               role="menuitem"
-              title={STATIC_COPY_NOTE}
+              title={
+                hasNumbers
+                  ? STATIC_COPY_NOTE
+                  : "Transforms need a column with numeric values"
+              }
+              disabled={!hasNumbers}
               onClick={() => {
                 dispatch({
                   type: "column/addDerived",

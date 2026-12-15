@@ -1,12 +1,14 @@
 import { useEffect, useState, type ReactNode } from "react";
 import {
   createDefaultGraphStyle,
+  DEFAULT_ANNOTATION_COLOR,
   findErrorColumn,
   FONT_FAMILIES,
   PALETTES,
   resolveGraphStyle,
   resolvePairedMode,
   resolveYError,
+  withAnnotations,
   withGraphStyle,
   withYError,
   type YErrorMode,
@@ -18,6 +20,9 @@ import {
   type AxisStyle,
   type ErrorBarMode,
   type ErrorBarSource,
+  type GraphAnnotation,
+  type GraphAnnotationAxis,
+  type GraphAnnotationKind,
   type GraphBackground,
   type GraphSpec,
   type GraphStyle,
@@ -265,6 +270,276 @@ const BACKGROUND_OPTIONS: { value: GraphBackground; label: string }[] = [
   { value: "lightGray", label: "Light gray" },
 ];
 
+const ANNOTATION_KIND_OPTIONS: {
+  value: GraphAnnotationKind;
+  label: string;
+}[] = [
+  { value: "text", label: "Text" },
+  { value: "line", label: "Line" },
+  { value: "arrow", label: "Arrow" },
+  { value: "rect", label: "Rectangle" },
+];
+
+const ANNOTATION_AXIS_OPTIONS: {
+  value: GraphAnnotationAxis;
+  label: string;
+}[] = [
+  { value: "xy", label: "Data coordinates (X/Y)" },
+  { value: "paper", label: "Plot fractions (0–1)" },
+];
+
+function annotationSummary(
+  annotation: GraphAnnotation,
+  index: number,
+): string {
+  const kind =
+    ANNOTATION_KIND_OPTIONS.find((option) => option.value === annotation.kind)
+      ?.label ?? "Annotation";
+  const text =
+    typeof annotation.text === "string" ? annotation.text.trim() : "";
+  return text === "" ? `${kind} ${index + 1}` : `${kind}: ${text}`;
+}
+
+interface AnnotationDraftState {
+  kind: GraphAnnotationKind;
+  x: string;
+  y: string;
+  x2: string;
+  y2: string;
+  text: string;
+  color: string;
+  size: string;
+  axis: GraphAnnotationAxis;
+}
+
+function draftNumber(value: number | undefined): string {
+  return typeof value === "number" && Number.isFinite(value)
+    ? String(value)
+    : "";
+}
+
+function draftFromAnnotation(
+  annotation: GraphAnnotation,
+): AnnotationDraftState {
+  const needsEnd =
+    annotation.kind === "line" || annotation.kind === "arrow";
+  return {
+    kind: annotation.kind,
+    x: draftNumber(annotation.x),
+    y: draftNumber(annotation.y),
+    x2: draftNumber(
+      annotation.x2 ?? (needsEnd ? annotation.x + 1 : undefined),
+    ),
+    y2: draftNumber(
+      annotation.y2 ?? (needsEnd ? annotation.y + 1 : undefined),
+    ),
+    text: annotation.text ?? (annotation.kind === "text" ? "Note" : ""),
+    color: annotation.color ?? "",
+    size: draftNumber(annotation.size),
+    axis: annotation.axis === "paper" ? "paper" : "xy",
+  };
+}
+
+function parseDraftNumber(raw: string): number | null {
+  if (raw.trim() === "") {
+    return null;
+  }
+  const value = Number(raw);
+  return Number.isFinite(value) ? value : null;
+}
+
+type AnnotationDraftResult =
+  | { ok: true; annotation: GraphAnnotation }
+  | { ok: false; error: string };
+
+/** Validate the inline add/edit form into a persistable annotation. */
+export function annotationFromDraft(
+  draft: AnnotationDraftState,
+): AnnotationDraftResult {
+  const x = parseDraftNumber(draft.x);
+  const y = parseDraftNumber(draft.y);
+  if (x === null || y === null) {
+    return { ok: false, error: "Enter finite numeric X and Y coordinates." };
+  }
+  const annotation: GraphAnnotation = {
+    kind: draft.kind,
+    x,
+    y,
+    axis: draft.axis,
+  };
+  if (draft.kind === "text") {
+    annotation.text = draft.text;
+  } else if (draft.text.trim() !== "") {
+    annotation.text = draft.text;
+  }
+  if (draft.color.trim() !== "") {
+    annotation.color = draft.color.trim();
+  }
+  if (draft.size.trim() !== "") {
+    const size = parseDraftNumber(draft.size);
+    if (size === null || size <= 0) {
+      return { ok: false, error: "Size must be a positive number." };
+    }
+    annotation.size = size;
+  }
+
+  if (draft.kind === "line" || draft.kind === "arrow") {
+    const x2 = parseDraftNumber(draft.x2);
+    const y2 = parseDraftNumber(draft.y2);
+    if (x2 === null || y2 === null) {
+      return {
+        ok: false,
+        error: "Line and arrow annotations need finite X2 and Y2 end points.",
+      };
+    }
+    annotation.x2 = x2;
+    annotation.y2 = y2;
+  } else if (draft.kind === "rect") {
+    const x2 = parseDraftNumber(draft.x2);
+    const y2 = parseDraftNumber(draft.y2);
+    if (x2 !== null) {
+      annotation.x2 = x2;
+    }
+    if (y2 !== null) {
+      annotation.y2 = y2;
+    }
+  }
+  return { ok: true, annotation };
+}
+
+function DraftNumberField({
+  label,
+  value,
+  onChange,
+  placeholder,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  placeholder?: string;
+}) {
+  return (
+    <label className="style-field">
+      <span className="style-field-label">{label}</span>
+      <input
+        type="number"
+        step="any"
+        value={value}
+        placeholder={placeholder}
+        onChange={(event) => onChange(event.target.value)}
+      />
+    </label>
+  );
+}
+
+export interface AnnotationFormProps {
+  initial: GraphAnnotation;
+  submitLabel?: string;
+  onSubmit: (annotation: GraphAnnotation) => void;
+  onCancel: () => void;
+}
+
+/** Small inline editor shared by StylePanel and GraphView click placement. */
+export function AnnotationForm({
+  initial,
+  submitLabel = "Add annotation",
+  onSubmit,
+  onCancel,
+}: AnnotationFormProps) {
+  const [draft, setDraft] = useState<AnnotationDraftState>(() =>
+    draftFromAnnotation(initial),
+  );
+  const [error, setError] = useState("");
+
+  const patch = (next: Partial<AnnotationDraftState>) => {
+    setDraft((current) => ({ ...current, ...next }));
+    setError("");
+  };
+
+  const submit = () => {
+    const result = annotationFromDraft(draft);
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+    onSubmit(result.annotation);
+  };
+
+  return (
+    <div className="annotation-form">
+      <SelectField
+        label="Kind"
+        value={draft.kind}
+        options={ANNOTATION_KIND_OPTIONS}
+        onChange={(kind) => patch({ kind })}
+      />
+      {draft.kind === "text" && (
+        <TextField
+          label="Text"
+          value={draft.text}
+          placeholder="Note"
+          onChange={(text) => patch({ text })}
+        />
+      )}
+      <div className="style-row-2">
+        <DraftNumberField
+          label="X"
+          value={draft.x}
+          onChange={(x) => patch({ x })}
+        />
+        <DraftNumberField
+          label="Y"
+          value={draft.y}
+          onChange={(y) => patch({ y })}
+        />
+      </div>
+      {draft.kind !== "text" && (
+        <div className="style-row-2">
+          <DraftNumberField
+            label={draft.kind === "rect" ? "X2 (optional)" : "X2"}
+            value={draft.x2}
+            onChange={(x2) => patch({ x2 })}
+          />
+          <DraftNumberField
+            label={draft.kind === "rect" ? "Y2 (optional)" : "Y2"}
+            value={draft.y2}
+            onChange={(y2) => patch({ y2 })}
+          />
+        </div>
+      )}
+      <div className="style-row-2">
+        <TextField
+          label="Color"
+          value={draft.color}
+          placeholder={DEFAULT_ANNOTATION_COLOR}
+          onChange={(color) => patch({ color })}
+        />
+        <DraftNumberField
+          label="Size"
+          value={draft.size}
+          placeholder="Auto"
+          onChange={(size) => patch({ size })}
+        />
+      </div>
+      <SelectField
+        label="Coordinates"
+        value={draft.axis}
+        options={ANNOTATION_AXIS_OPTIONS}
+        onChange={(axis) => patch({ axis })}
+      />
+      {error !== "" && <p className="style-hint">{error}</p>}
+      <div className="style-row-2">
+        <button type="button" onClick={submit}>
+          {submitLabel}
+        </button>
+        <button type="button" className="link-button" onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function StylePanel({
   spec,
   table,
@@ -272,6 +547,9 @@ export function StylePanel({
   onSpecChange,
   className,
 }: StylePanelProps) {
+  const [annotationEditor, setAnnotationEditor] = useState<
+    { mode: "new" } | { mode: "edit"; index: number } | null
+  >(null);
   const style = resolveGraphStyle(spec);
   const pairedMode = resolvePairedMode(spec);
   const graphTypeOptions =
@@ -486,6 +764,35 @@ export function StylePanel({
       const match = findErrorColumn(table, column.title);
       return `${column.title} → ${match?.title ?? "no match"}`;
     });
+
+  const annotations = Array.isArray(spec.annotations) ? spec.annotations : [];
+
+  const saveAnnotation = (annotation: GraphAnnotation) => {
+    if (annotationEditor?.mode === "edit") {
+      const next = annotations.slice();
+      if (annotationEditor.index >= 0 && annotationEditor.index < next.length) {
+        next[annotationEditor.index] = annotation;
+      } else {
+        next.push(annotation);
+      }
+      onSpecChange(withAnnotations(spec, next));
+    } else {
+      onSpecChange(withAnnotations(spec, [...annotations, annotation]));
+    }
+    setAnnotationEditor(null);
+  };
+
+  const removeAnnotation = (index: number) => {
+    onSpecChange(
+      withAnnotations(
+        spec,
+        annotations.filter((_, candidate) => candidate !== index),
+      ),
+    );
+    setAnnotationEditor((current) =>
+      current?.mode === "edit" && current.index === index ? null : current,
+    );
+  };
 
   return (
     <aside className={`style-panel ${className ?? ""}`.trim()}>
@@ -965,6 +1272,79 @@ export function StylePanel({
           t-test pairs, or a t-test matrix). * p&lt;0.05, ** p&lt;0.01, ***
           p&lt;0.001.
         </p>
+      </Section>
+
+      <Section title="Annotations">
+        {annotations.length === 0 ? (
+          <p className="style-hint">
+            Add text labels, lines, arrows, or rectangles. You can also place
+            one by clicking on the graph.
+          </p>
+        ) : (
+          <ul className="style-match-list">
+            {annotations.map((annotation, index) => (
+              <li key={`${annotation.kind}-${index}`}>
+                <span title={annotationSummary(annotation, index)}>
+                  {annotationSummary(annotation, index)}
+                </span>{" "}
+                <button
+                  type="button"
+                  className="link-button"
+                  onClick={() =>
+                    setAnnotationEditor({ mode: "edit", index })
+                  }
+                >
+                  Edit
+                </button>{" "}
+                <button
+                  type="button"
+                  className="link-button"
+                  onClick={() => removeAnnotation(index)}
+                >
+                  Delete
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {annotationEditor === null ? (
+          <button
+            type="button"
+            onClick={() => setAnnotationEditor({ mode: "new" })}
+          >
+            Add annotation
+          </button>
+        ) : (
+          <AnnotationForm
+            key={
+              annotationEditor.mode === "edit"
+                ? `edit-${annotationEditor.index}`
+                : "new"
+            }
+            initial={
+              annotationEditor.mode === "edit"
+                ? (annotations[annotationEditor.index] ?? {
+                    kind: "text",
+                    x: 0,
+                    y: 0,
+                    text: "Note",
+                    axis: "xy",
+                  })
+                : {
+                    kind: "text",
+                    x: 0,
+                    y: 0,
+                    text: "Note",
+                    axis: "xy",
+                  }
+            }
+            submitLabel={
+              annotationEditor.mode === "edit" ? "Save annotation" : "Add"
+            }
+            onSubmit={saveAnnotation}
+            onCancel={() => setAnnotationEditor(null)}
+          />
+        )}
       </Section>
     </aside>
   );

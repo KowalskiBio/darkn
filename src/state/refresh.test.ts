@@ -157,3 +157,70 @@ describe("analysis refresh bindings", () => {
     expect(dataSheetHash(parsed as SheetData)).toBe(before);
   });
 });
+describe("dataSheetHash with derived columns", () => {
+  it("includes the live link and the materialized derived values", () => {
+    const base = tableWithValues();
+    const source = base.columns[0];
+    const derived = {
+      id: "derived",
+      title: "Group 1 (log10)",
+      kind: "y" as const,
+      values: [0, 1, 2, 3],
+      derivedFrom: { columnId: source.id, transform: "log10" as const },
+    };
+    const withLink: SheetData = {
+      ...base,
+      columns: [source, base.columns[1], derived],
+    };
+    const withoutLink: SheetData = {
+      ...base,
+      columns: [
+        source,
+        base.columns[1],
+        { ...derived, derivedFrom: undefined },
+      ],
+    };
+
+    expect(dataSheetHash(withLink)).not.toBe(dataSheetHash(withoutLink));
+    expect(dataSheetHash(withLink)).not.toBe(
+      dataSheetHash({
+        ...withLink,
+        columns: [source, base.columns[1], { ...derived, values: [0, 1, 2, 4] }],
+      }),
+    );
+  });
+
+  it("stays stable across a persistence round-trip", () => {
+    const table = tableWithValues();
+    const withDerived: SheetData = {
+      ...table,
+      columns: [
+        table.columns[0],
+        table.columns[1],
+        {
+          id: "derived",
+          title: "Group 1 (z-score)",
+          kind: "y",
+          values: [-1.16, -0.39, 0.39, 1.16],
+          derivedFrom: { columnId: table.columns[0].id, transform: "zscore" },
+        },
+      ],
+    };
+    const project: Project = {
+      version: 1,
+      id: "project",
+      name: "Roundtrip",
+      created_at: new Date(0).toISOString(),
+      sheets: [withDerived],
+    };
+    const parsed = parseProject(
+      JSON.parse(JSON.stringify(serializeProject(project))),
+    );
+    const parsedTable = parsed.sheets.find(
+      (sheet): sheet is SheetData => sheet.type === "Data",
+    );
+    expect(dataSheetHash(parsedTable as SheetData)).toBe(
+      dataSheetHash(withDerived),
+    );
+  });
+});

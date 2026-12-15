@@ -29,6 +29,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * as stale after a crash/restart.
  */
 export function dataSheetHash(table: SheetData): string {
+  // JSON includes every column's materialized `values` and, for live-linked
+  // derived columns, the `derivedFrom` source/transform metadata. Both are
+  // therefore part of the refresh lineage fingerprint.
   const text = JSON.stringify(table);
   let h1 = 0xdeadbeef ^ text.length;
   let h2 = 0x41c6ce57 ^ text.length;

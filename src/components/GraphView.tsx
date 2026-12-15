@@ -1,13 +1,26 @@
 import { Component, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
+import type * as Plotly from "plotly.js";
 import { exportGraph, graphDimensions, type ExportFormat } from "../lib/export";
-import { buildPlotModel } from "../lib/graphs";
+import { buildPlotModel, withAnnotations } from "../lib/graphs";
 import {
   GRAPH_TYPE_LABELS,
+  type GraphAnnotation,
+  type GraphAnnotationKind,
   type GraphSpec,
   type Project,
   type SheetGraph,
 } from "../lib/model";
-import { StylePanel } from "./StylePanel";
+import { AnnotationForm, StylePanel } from "./StylePanel";
+
+const ANNOTATION_PLACEMENT_OPTIONS: {
+  kind: GraphAnnotationKind;
+  label: string;
+}[] = [
+  { kind: "text", label: "Text" },
+  { kind: "line", label: "Line" },
+  { kind: "arrow", label: "Arrow" },
+  { kind: "rect", label: "Rectangle" },
+];
 
 const Plot = lazy(() => import("./PlotlyPlot"));
 
@@ -80,12 +93,102 @@ export function GraphView({
   const [panelOpen, setPanelOpen] = useState(true);
   const [pngScale, setPngScale] = useState(4);
   const [exportStatus, setExportStatus] = useState("");
+  const [placementKind, setPlacementKind] =
+    useState<GraphAnnotationKind | null>(null);
+  const [placementStatus, setPlacementStatus] = useState("");
+  const [annotationDraft, setAnnotationDraft] =
+    useState<GraphAnnotation | null>(null);
+  const [plotDiv, setPlotDiv] = useState<Plotly.PlotlyHTMLElement | null>(
+    null,
+  );
   const graphDivRef = useRef<HTMLElement | null>(null);
   const exportMenuRef = useRef<HTMLDetailsElement | null>(null);
+  const annotationMenuRef = useRef<HTMLDetailsElement | null>(null);
+
+  const handleSpecChange = (next: GraphSpec) => {
+    setDraftSpec(next);
+    onSpecChange?.(next);
+  };
 
   useEffect(() => {
     setDraftSpec(sheet.spec);
+    setPlacementKind(null);
+    setPlacementStatus("");
+    setAnnotationDraft(null);
   }, [sheet.id, sheet.spec]);
+
+  useEffect(() => {
+    if (plotDiv === null || placementKind === null) {
+      return;
+    }
+    const handler = (event: Plotly.PlotMouseEvent) => {
+      const point = event.points[0];
+      const rawX = point?.x;
+      const rawY = point?.y;
+      const x =
+        typeof rawX === "number"
+          ? rawX
+          : typeof rawX === "string"
+            ? Number(rawX)
+            : Number.NaN;
+      const y =
+        typeof rawY === "number"
+          ? rawY
+          : typeof rawY === "string"
+            ? Number(rawY)
+            : Number.NaN;
+      if (!Number.isFinite(x) || !Number.isFinite(y)) {
+        setPlacementStatus(
+          "Annotations need a point with finite numeric X/Y coordinates.",
+        );
+        return;
+      }
+      const annotation: GraphAnnotation = {
+        kind: placementKind,
+        x,
+        y,
+        axis: "xy",
+      };
+      if (placementKind === "text") {
+        annotation.text = "Note";
+        annotation.size = 14;
+      } else if (placementKind === "line" || placementKind === "arrow") {
+        annotation.x2 = x + 1;
+        annotation.y2 = y;
+        annotation.size = 2;
+      } else {
+        annotation.x2 = x + 1;
+        annotation.y2 = y + 1;
+      }
+      setAnnotationDraft(annotation);
+      setPlacementKind(null);
+      setPlacementStatus("");
+    };
+    plotDiv.on("plotly_click", handler);
+    const eventDiv = plotDiv as Plotly.PlotlyHTMLElement & {
+      removeListener?: (
+        event: "plotly_click",
+        callback: (event: Plotly.PlotMouseEvent) => void,
+      ) => void;
+    };
+    return () => {
+      eventDiv.removeListener?.("plotly_click", handler);
+    };
+  }, [plotDiv, placementKind, draftSpec, onSpecChange]);
+
+  useEffect(() => {
+    if (placementKind === null) {
+      return;
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setPlacementKind(null);
+        setPlacementStatus("");
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [placementKind]);
 
   const table = project.sheets.find(
     (candidate) =>
@@ -99,11 +202,6 @@ export function GraphView({
       </div>
     );
   }
-
-  const handleSpecChange = (next: GraphSpec) => {
-    setDraftSpec(next);
-    onSpecChange?.(next);
-  };
 
   const result = buildPlotModel(draftSpec, table, project, sheet.title);
 
@@ -157,6 +255,39 @@ export function GraphView({
               {panelOpen ? "Hide style" : "Show style"}
             </button>
           )}
+          <details className="export-menu" ref={annotationMenuRef}>
+            <summary>Annotate ▾</summary>
+            <div className="export-menu-items">
+              {ANNOTATION_PLACEMENT_OPTIONS.map((option) => (
+                <button
+                  key={option.kind}
+                  type="button"
+                  onClick={() => {
+                    setPlacementKind(option.kind);
+                    setPlacementStatus(
+                      `Click the plot to place a ${option.label.toLowerCase()} annotation.`,
+                    );
+                    if (annotationMenuRef.current !== null) {
+                      annotationMenuRef.current.open = false;
+                    }
+                  }}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+          </details>
+          {placementKind !== null && (
+            <button
+              type="button"
+              onClick={() => {
+                setPlacementKind(null);
+                setPlacementStatus("");
+              }}
+            >
+              Cancel placement
+            </button>
+          )}
           <details className="export-menu" ref={exportMenuRef}>
             <summary>Export ▾</summary>
             <div className="export-menu-items">
@@ -194,10 +325,34 @@ export function GraphView({
           {exportStatus}
         </p>
       )}
+      {placementStatus !== "" && (
+        <p className="export-status" role="status">
+          {placementStatus}
+        </p>
+      )}
+      {annotationDraft !== null && (
+        <div className="annotation-placement-editor">
+          <AnnotationForm
+            key={`${annotationDraft.kind}-${annotationDraft.x}-${annotationDraft.y}-${annotationDraft.x2 ?? ""}-${annotationDraft.y2 ?? ""}`}
+            initial={annotationDraft}
+            submitLabel="Add annotation"
+            onSubmit={(annotation) => {
+              handleSpecChange(
+                withAnnotations(draftSpec, [
+                  ...(draftSpec.annotations ?? []),
+                  annotation,
+                ]),
+              );
+              setAnnotationDraft(null);
+            }}
+            onCancel={() => setAnnotationDraft(null)}
+          />
+        </div>
+      )}
 
       <div
         className={`graph-layout ${panelVisible ? "" : "graph-layout-full"}`.trim()}
-      >
+      >)
         <div className="graph-main">
           {result.ok ? (
             <div className="plot-container">
@@ -213,12 +368,15 @@ export function GraphView({
                     useResizeHandler
                     onInitialized={(_figure, graphDiv) => {
                       graphDivRef.current = graphDiv;
+                      setPlotDiv(graphDiv as Plotly.PlotlyHTMLElement);
                     }}
                     onUpdate={(_figure, graphDiv) => {
                       graphDivRef.current = graphDiv;
+                      setPlotDiv(graphDiv as Plotly.PlotlyHTMLElement);
                     }}
                     onPurge={() => {
                       graphDivRef.current = null;
+                      setPlotDiv(null);
                     }}
                   />
                 </Suspense>

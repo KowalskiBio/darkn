@@ -1,8 +1,13 @@
 /**
- * CSV/TSV import dialog. Works identically in the Tauri desktop webview and
- * the browser: file picking uses <input type="file"> plus a drag-drop zone
- * (the Tauri dialog plugin is not bundled, and the webview picker behaves
- * the same in both runtimes), with a paste fallback for text.
+ * CSV/TSV, Excel workbook, and structured XML table import dialog. Works
+ * identically in the Tauri desktop webview and the browser: file picking uses
+ * <input type="file"> plus a drag-drop zone (the Tauri dialog plugin is not
+ * bundled, and the webview picker behaves the same in both runtimes), with a
+ * paste fallback for delimited text.
+ *
+ * XML table import (.xml) is structural: <Table> elements contain <Column>
+ * elements, optionally with <Subcolumn> replicates. Subcolumns are flattened
+ * into separate columns titled "<parent title> — <subcolumn title or index>".
  */
 
 import { useEffect, useMemo, useState } from "react";
@@ -15,6 +20,7 @@ import {
   type DelimiterChoice,
   type ParsedTable,
 } from "../lib/import";
+import { parseWorkbook, parseXmlTables, type ParsedXmlTable } from "../lib/importers";
 import type { ColumnKind, SheetData, TableKind } from "../lib/model";
 import { Modal } from "./Modal";
 
@@ -23,6 +29,8 @@ interface ImportDialogProps {
   onCreated: (sheet: SheetData) => void;
 }
 
+type ImportSource = "text" | "workbook" | "xml";
+
 const KIND_OPTIONS: Array<{ value: ColumnKind; label: string }> = [
   { value: "x", label: "X" },
   { value: "y", label: "Y" },
@@ -30,6 +38,22 @@ const KIND_OPTIONS: Array<{ value: ColumnKind; label: string }> = [
 ];
 
 const PREVIEW_ROW_LIMIT = 8;
+
+const FILE_ACCEPT = [
+  ".csv",
+  ".tsv",
+  ".txt",
+  ".xlsx",
+  ".xls",
+  ".xml",
+  "text/csv",
+  "text/tab-separated-values",
+  "text/plain",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/vnd.ms-excel",
+  "text/xml",
+  "application/xml",
+].join(",");
 
 function detectedDelimiterLabel(delimiter: Delimiter): string {
   switch (delimiter) {
@@ -42,9 +66,22 @@ function detectedDelimiterLabel(delimiter: Delimiter): string {
   }
 }
 
+function fileExtension(name: string): string {
+  const match = /\.([^.]+)$/.exec(name.toLowerCase());
+  return match?.[1] ?? "";
+}
+
+function fileBaseName(name: string): string {
+  return name.replace(/\.[^.]+$/, "") || "Imported data";
+}
+
 export function ImportDialog({ onClose, onCreated }: ImportDialogProps) {
   const [text, setText] = useState("");
   const [fileName, setFileName] = useState<string | null>(null);
+  const [source, setSource] = useState<ImportSource>("text");
+  const [workbookSheets, setWorkbookSheets] = useState<ParsedTable[]>([]);
+  const [xmlTables, setXmlTables] = useState<ParsedXmlTable[]>([]);
+  const [selection, setSelection] = useState(0);
   const [delimiterChoice, setDelimiterChoice] =
     useState<DelimiterChoice>("auto");
   const [tableKind, setTableKind] = useState<TableKind>("column");
@@ -54,23 +91,38 @@ export function ImportDialog({ onClose, onCreated }: ImportDialogProps) {
   const [dragging, setDragging] = useState(false);
   const [readError, setReadError] = useState<string | null>(null);
 
-  const parsed: ParsedTable | null = useMemo(
+  const textParsed: ParsedTable | null = useMemo(
     () => (text.trim() === "" ? null : parseDelimitedText(text, delimiterChoice)),
     [text, delimiterChoice],
   );
 
-  // New text or delimiter choice: reset any manual kind assignments.
+  const parsed: ParsedTable | null = useMemo(() => {
+    if (source === "workbook") {
+      return workbookSheets[selection] ?? null;
+    }
+    if (source === "xml") {
+      return xmlTables[selection] ?? null;
+    }
+    return textParsed;
+  }, [source, workbookSheets, xmlTables, selection, textParsed]);
+
+  const activeXmlTable: ParsedXmlTable | null =
+    source === "xml" ? xmlTables[selection] ?? null : null;
+
+  // New source or table: reset any manual kind assignments.
   useEffect(() => {
     setOverrides({});
   }, [parsed]);
 
-  const baseKinds = useMemo(
-    () =>
-      parsed
-        ? inferColumnKinds(parsed.rows, tableKind === "xy" && hasX)
-        : [],
-    [parsed, tableKind, hasX],
-  );
+  const baseKinds = useMemo(() => {
+    if (parsed === null) {
+      return [];
+    }
+    if (source === "xml") {
+      return activeXmlTable?.kinds ?? [];
+    }
+    return inferColumnKinds(parsed.rows, tableKind === "xy" && hasX);
+  }, [parsed, source, activeXmlTable, tableKind, hasX]);
 
   const columnCount = parsed
     ? Math.max(
@@ -88,13 +140,71 @@ export function ImportDialog({ onClose, onCreated }: ImportDialogProps) {
     },
   );
 
+  const applyWorkbookSelection = (index: number) => {
+    setSelection(index);
+    const sheet = workbookSheets[index];
+    if (sheet?.title !== undefined && sheet.title.trim() !== "") {
+      setTitle(sheet.title);
+    }
+  };
+
+  const applyXmlSelection = (index: number) => {
+    setSelection(index);
+    const table = xmlTables[index];
+    if (table !== undefined) {
+      setTitle(table.title);
+      setTableKind(table.tableKind);
+      setHasX(table.tableKind === "xy");
+    }
+  };
+
   const loadFile = async (file: File) => {
     try {
+      const extension = fileExtension(file.name);
+      const base = fileBaseName(file.name);
+      if (extension === "xlsx" || extension === "xls") {
+        const sheets = parseWorkbook(await file.arrayBuffer());
+        setReadError(null);
+        setText("");
+        setWorkbookSheets(sheets);
+        setXmlTables([]);
+        setSource("workbook");
+        setSelection(0);
+        setFileName(file.name);
+        const first = sheets[0];
+        setTitle(
+          first?.title !== undefined && first.title.trim() !== ""
+            ? first.title
+            : base,
+        );
+        setTableKind("column");
+        setHasX(true);
+        return;
+      }
+      if (extension === "xml") {
+        const tables = parseXmlTables(await file.text());
+        setReadError(null);
+        setText("");
+        setWorkbookSheets([]);
+        setXmlTables(tables);
+        setSource("xml");
+        setSelection(0);
+        setFileName(file.name);
+        const first = tables[0];
+        setTitle(first?.title ?? base);
+        setTableKind(first?.tableKind ?? "column");
+        setHasX(first?.tableKind === "xy");
+        return;
+      }
       const content = await file.text();
       setReadError(null);
       setText(content);
+      setWorkbookSheets([]);
+      setXmlTables([]);
+      setSource("text");
+      setSelection(0);
       setFileName(file.name);
-      setTitle(file.name.replace(/\.[^.]+$/, "") || "Imported data");
+      setTitle(base);
     } catch (error: unknown) {
       setReadError(error instanceof Error ? error.message : String(error));
     }
@@ -116,9 +226,11 @@ export function ImportDialog({ onClose, onCreated }: ImportDialogProps) {
   };
 
   const previewRows = parsed ? parsed.rows.slice(0, PREVIEW_ROW_LIMIT) : [];
+  const sourceNoun =
+    source === "workbook" ? "worksheet" : source === "xml" ? "table" : "text";
 
   return (
-    <Modal title="Import CSV/TSV data" onClose={onClose} width={760}>
+    <Modal title="Import data" onClose={onClose} width={760}>
       <div className="import-columns">
         <div className="import-sources">
           <label
@@ -139,7 +251,7 @@ export function ImportDialog({ onClose, onCreated }: ImportDialogProps) {
           >
             <input
               type="file"
-              accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values,text/plain"
+              accept={FILE_ACCEPT}
               onChange={(event) => {
                 const file = event.target.files?.[0];
                 if (file !== undefined) {
@@ -148,7 +260,9 @@ export function ImportDialog({ onClose, onCreated }: ImportDialogProps) {
                 event.target.value = "";
               }}
             />
-            <strong>{fileName ?? "Drop a .csv/.tsv file here"}</strong>
+            <strong>
+              {fileName ?? "Drop a .csv/.tsv, .xlsx/.xls, or .xml file here"}
+            </strong>
             <span className="field-hint">
               or click to choose a file · works in the desktop app and browser
             </span>
@@ -160,13 +274,24 @@ export function ImportDialog({ onClose, onCreated }: ImportDialogProps) {
               rows={4}
               spellCheck={false}
               placeholder={"dose,response\n0,4.9\n0.1,5.2"}
+              value={text}
               onChange={(event) => {
                 setText(event.target.value);
+                setWorkbookSheets([]);
+                setXmlTables([]);
+                setSource("text");
+                setSelection(0);
                 setFileName(null);
               }}
             />
           </label>
         </div>
+
+        <p className="field-hint">
+          XML table import (.xml) reads generic &lt;Table&gt; documents.
+          Columns with replicated &lt;Subcolumn&gt; values are flattened into
+          separate columns titled “Parent — Subcolumn”.
+        </p>
 
         {readError !== null && (
           <div className="error-banner">
@@ -177,6 +302,43 @@ export function ImportDialog({ onClose, onCreated }: ImportDialogProps) {
         {parsed !== null && (
           <>
             <div className="import-options">
+              {source === "workbook" && workbookSheets.length > 1 && (
+                <label className="field">
+                  <span className="field-label">Worksheet</span>
+                  <select
+                    value={selection}
+                    onChange={(event) =>
+                      applyWorkbookSelection(Number(event.target.value))
+                    }
+                  >
+                    {workbookSheets.map((sheet, index) => (
+                      <option key={index} value={index}>
+                        {sheet.title?.trim() || `Sheet ${index + 1}`} (
+                        {sheet.rows.length} row
+                        {sheet.rows.length === 1 ? "" : "s"})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {source === "xml" && xmlTables.length > 1 && (
+                <label className="field">
+                  <span className="field-label">Table</span>
+                  <select
+                    value={selection}
+                    onChange={(event) =>
+                      applyXmlSelection(Number(event.target.value))
+                    }
+                  >
+                    {xmlTables.map((table, index) => (
+                      <option key={index} value={index}>
+                        {table.title} ({table.rows.length} row
+                        {table.rows.length === 1 ? "" : "s"})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <label className="field">
                 <span className="field-label">Sheet title</span>
                 <input
@@ -197,35 +359,38 @@ export function ImportDialog({ onClose, onCreated }: ImportDialogProps) {
                   <option value="multiVariable">Multi-variable</option>
                 </select>
               </label>
-              <label className="field">
-                <span className="field-label">Delimiter</span>
-                <select
-                  value={delimiterChoice}
-                  onChange={(event) =>
-                    setDelimiterChoice(event.target.value as DelimiterChoice)
-                  }
+              {source === "text" && (
+                <label className="field">
+                  <span className="field-label">Delimiter</span>
+                  <select
+                    value={delimiterChoice}
+                    onChange={(event) =>
+                      setDelimiterChoice(event.target.value as DelimiterChoice)
+                    }
+                  >
+                    <option value="auto">
+                      Auto ({detectedDelimiterLabel(parsed.delimiter)})
+                    </option>
+                    <option value=",">Comma</option>
+                    <option value=";">Semicolon</option>
+                    <option value={"\t"}>Tab</option>
+                  </select>
+                </label>
+              )}
+              {source !== "xml" && (
+                <label
+                  className="checkbox-row import-hasx"
+                  title="Assign the first numeric column as X (XY tables only)"
                 >
-                  <option value="auto">
-                    Auto (
-                    {detectedDelimiterLabel(parsed.delimiter)})
-                  </option>
-                  <option value=",">Comma</option>
-                  <option value=";">Semicolon</option>
-                  <option value={"\t"}>Tab</option>
-                </select>
-              </label>
-              <label
-                className="checkbox-row import-hasx"
-                title="Assign the first numeric column as X (XY tables only)"
-              >
-                <input
-                  type="checkbox"
-                  checked={hasX}
-                  disabled={tableKind !== "xy"}
-                  onChange={(event) => setHasX(event.target.checked)}
-                />
-                <span>First column is X</span>
-              </label>
+                  <input
+                    type="checkbox"
+                    checked={hasX}
+                    disabled={tableKind !== "xy"}
+                    onChange={(event) => setHasX(event.target.checked)}
+                  />
+                  <span>First column is X</span>
+                </label>
+              )}
               <span className="import-stats">
                 {parsed.rows.length} data row
                 {parsed.rows.length === 1 ? "" : "s"} · {columnCount} column
@@ -235,7 +400,9 @@ export function ImportDialog({ onClose, onCreated }: ImportDialogProps) {
             </div>
 
             {parsed.rows.length === 0 ? (
-              <p className="muted">No data rows were detected in this text.</p>
+              <p className="muted">
+                No data rows were detected in this {sourceNoun}.
+              </p>
             ) : (
               <div className="import-preview">
                 <table>
@@ -255,8 +422,7 @@ export function ImportDialog({ onClose, onCreated }: ImportDialogProps) {
                             onChange={(event) =>
                               setOverrides((current) => ({
                                 ...current,
-                                [index]: event.target
-                                  .value as ColumnKind,
+                                [index]: event.target.value as ColumnKind,
                               }))
                             }
                           >
@@ -279,9 +445,7 @@ export function ImportDialog({ onClose, onCreated }: ImportDialogProps) {
                           return (
                             <td
                               key={index}
-                              className={
-                                isNumericText(cell) ? "" : "text-cell"
-                              }
+                              className={isNumericText(cell) ? "" : "text-cell"}
                             >
                               {cell.trim() === "" ? "—" : cell}
                             </td>
@@ -304,8 +468,11 @@ export function ImportDialog({ onClose, onCreated }: ImportDialogProps) {
 
         {parsed === null && (
           <p className="muted">
-            Load or paste comma-, semicolon-, or tab-separated text. The first
-            row becomes column titles when it contains no numbers.
+            {source === "workbook"
+              ? "No worksheets were found in this workbook."
+              : source === "xml"
+                ? "No tables were found in this XML document."
+                : "Load or paste comma-, semicolon-, or tab-separated text. The first row becomes column titles when it contains no numbers."}
           </p>
         )}
 

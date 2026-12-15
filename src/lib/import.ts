@@ -35,6 +35,11 @@ export interface ParsedTable {
   headers: string[] | null;
   /** Data rows (header row excluded), padded rows may be ragged. */
   rows: string[][];
+  /**
+   * Optional source title for formats that carry one (workbook sheet name,
+   * XML table title). CSV/TSV parses leave this undefined.
+   */
+  title?: string;
 }
 
 export function isNumericText(text: string): boolean {
@@ -166,7 +171,12 @@ export function parseDelimitedText(
   return { delimiter, hasHeader, headers: null, rows };
 }
 
-function detectHeader(rows: string[][]): boolean {
+/**
+ * Header rule shared by CSV/TSV and workbook imports: the first row is a
+ * header only when every non-empty cell in it is non-numeric. A mixed row is
+ * treated as data (safe default).
+ */
+export function detectHeader(rows: string[][]): boolean {
   const first = rows[0];
   if (first === undefined) {
     return false;
