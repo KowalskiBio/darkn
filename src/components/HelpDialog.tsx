@@ -20,26 +20,29 @@ export const R_METHOD_REFERENCES: Record<MethodId, string> = {
   wilcoxonOne: "stats::wilcox.test (mu = hypothesized location)",
   signTest:
     "stats::binom.test on non-tied signs (one-sample or paired)",
-  anovaOne: "stats::aov + stats::TukeyHSD (+ stats::p.adjust)",
+  anovaOne:
+    "stats::aov + stats::TukeyHSD or emmeans::emmeans Dunnett contrasts (+ stats::p.adjust; rstandard/cooks.distance diagnostics)",
   anovaWelch: "stats::oneway.test (var.equal = FALSE)",
   levene:
     "Manual Brown–Forsythe Levene test (absolute group-center deviations + stats::pf)",
   runsTest:
     "Wald–Wolfowitz runs test (exact conditional distribution or stats::pnorm normal approximation)",
-  anovaTwo: "stats::aov + stats::TukeyHSD (+ stats::p.adjust)",
+  anovaTwo:
+    "stats::aov + stats::TukeyHSD (+ stats::p.adjust; rstandard/cooks.distance diagnostics)",
   linreg:
-    "stats::lm + stats::confint (+ rstandard, cooks.distance, hatvalues)",
+    "stats::lm (optional weights; raw polynomial terms via stats::poly) + stats::confint (+ stats::rstandard, stats::cooks.distance, stats::hatvalues)",
   smoothing:
     "stats::lowess or stats::spline evaluated on an evenly spaced grid",
   nlreg: "stats::nls (+ stats::lm starting fits and self-start models)",
   correlate: "stats::cor.test",
   contingency: "stats::chisq.test (+ stats::fisher.test for 2×2 tables)",
   survival: "survival::survfit + survival::survdiff",
-  ttestMatrix: "stats::t.test for each pair + stats::p.adjust",
+  ttestMatrix:
+    "stats::t.test for each pair + stats::p.adjust (Tukey HSD has no t-test-matrix equivalent)",
   anovaRepeated: "stats::aov with Error(subject/measure)",
   friedman: "stats::friedman.test",
   kruskalWallis:
-    "stats::kruskal.test + Dunn pairwise z-tests with stats::p.adjust",
+    "stats::kruskal.test + Dunn pairwise z-tests with the stats::p.adjust family (BH default)",
   ancova: "stats::lm + emmeans::emmeans",
   mixedModel: "lme4::lmer (+ emmeans::joint_tests, lme4::VarCorr)",
   logistic:

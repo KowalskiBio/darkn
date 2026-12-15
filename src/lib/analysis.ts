@@ -3,6 +3,9 @@
 import {
   findColumn,
   numericValues,
+  type AnalysisOptionsSnapshot,
+  type AnalysisSelectionSnapshot,
+  type AnalysisSourceSnapshot,
   type Cell,
   type Column,
   type SheetData,
@@ -67,8 +70,24 @@ export type NlregModel =
   | "gaussian"
   | "twoPhaseDecay";
 
-export type PAdjMethod = "tukey" | "bh" | "holm" | "bonferroni" | "none";
-export type PAdjSetting = PAdjMethod | "default";
+export type PAdjMethod =
+  | "tukey"
+  | "bh"
+  | "by"
+  | "holm"
+  | "hochberg"
+  | "bonferroni"
+  | "none";
+/**
+ * Methods that predate the extended p.adjust family. The persisted document
+ * schema only knows this subset, so BY/Hochberg travel in `pAdjExtended`.
+ */
+export type PAdjSetting = Exclude<PAdjMethod, "by" | "hochberg"> | "default";
+export type PAdjExtendedMethod = Extract<PAdjMethod, "by" | "hochberg">;
+
+export type LinregDegree = 1 | 2 | 3 | 4;
+export type AnovaPosthoc = "tukey" | "dunnett" | "none";
+export type AnovaPosthocSetting = AnovaPosthoc | "default";
 
 export interface MethodDef {
   id: MethodId;
@@ -109,6 +128,14 @@ export interface MethodDef {
   supportsSmoothing?: boolean;
   /** Runs-test median split on/off (off splits at the mean). */
   supportsRunsMedian?: boolean;
+  /** Linear-regression polynomial degree (1–4). */
+  supportsLinregDegree?: boolean;
+  /** Optional weights column for linear regression. */
+  supportsWeights?: boolean;
+  /** One-way ANOVA post-hoc family (Tukey/Dunnett/none). */
+  supportsPosthoc?: boolean;
+  /** Adjustment choices that are meaningful for this method. */
+  pAdjMethods?: PAdjMethod[];
 }
 
 export const METHODS: MethodDef[] = [
@@ -248,9 +275,10 @@ export const METHODS: MethodDef[] = [
   },
   {
     id: "anovaOne",
-    label: "One-way ANOVA (+ Tukey)",
+    label: "One-way ANOVA",
     category: "ANOVA",
-    description: "Compares three or more groups, with Tukey pairwise comparisons.",
+    description:
+      "Compares three or more groups, with Tukey or Dunnett pairwise comparisons.",
     mode: "many",
     roleLabels: ["Group columns"],
     supportsCiWidth: true,
@@ -260,6 +288,16 @@ export const METHODS: MethodDef[] = [
     supportsCorrelationMethod: false,
     supportsNlregModel: false,
     supportsPAdj: true,
+    supportsPosthoc: true,
+    pAdjMethods: [
+      "tukey",
+      "holm",
+      "hochberg",
+      "bonferroni",
+      "bh",
+      "by",
+      "none",
+    ],
   },
   {
     id: "anovaWelch",
@@ -323,12 +361,22 @@ export const METHODS: MethodDef[] = [
     supportsCorrelationMethod: false,
     supportsNlregModel: false,
     supportsPAdj: true,
+    pAdjMethods: [
+      "tukey",
+      "holm",
+      "hochberg",
+      "bonferroni",
+      "bh",
+      "by",
+      "none",
+    ],
   },
   {
     id: "linreg",
     label: "Linear regression",
     category: "Regression",
-    description: "Fits Y = intercept + slope · X with confidence intervals.",
+    description:
+      "Fits Y against X with optional weights and polynomial terms (degrees 1–4).",
     mode: "two",
     roleLabels: ["X (predictor)", "Y (response)"],
     supportsCiWidth: true,
@@ -337,6 +385,8 @@ export const METHODS: MethodDef[] = [
     supportsMu: false,
     supportsCorrelationMethod: false,
     supportsNlregModel: false,
+    supportsLinregDegree: true,
+    supportsWeights: true,
   },
   {
     id: "smoothing",
@@ -427,6 +477,7 @@ export const METHODS: MethodDef[] = [
     supportsCorrelationMethod: false,
     supportsNlregModel: false,
     supportsPAdj: true,
+    pAdjMethods: ["holm", "hochberg", "bonferroni", "bh", "by", "none"],
   },
   {
     id: "anovaRepeated",
@@ -471,6 +522,7 @@ export const METHODS: MethodDef[] = [
     supportsCorrelationMethod: false,
     supportsNlregModel: false,
     supportsPAdj: true,
+    pAdjMethods: ["holm", "hochberg", "bonferroni", "bh", "by", "none"],
   },
   {
     id: "ancova",
@@ -686,6 +738,8 @@ export interface AnalysisSelection {
   group: string | null;
   /** Subject/block identifier for repeated and mixed-model methods. */
   subject?: string | null;
+  /** Optional weights column for linear regression. */
+  weights?: string | null;
 }
 
 export const EMPTY_SELECTION: AnalysisSelection = {
@@ -697,6 +751,7 @@ export const EMPTY_SELECTION: AnalysisSelection = {
   status: null,
   group: null,
   subject: null,
+  weights: null,
 };
 
 export interface AnalysisOptions {
@@ -715,6 +770,8 @@ export interface AnalysisOptions {
   nlregModelExtended?: NlregModel;
   /** "default" keeps each R method's own default adjustment. */
   pAdj?: PAdjSetting;
+  /** BY/Hochberg live outside the legacy persisted pAdj union. */
+  pAdjExtended?: PAdjExtendedMethod;
   /** When true, request the exact variant (or companion test). */
   exact?: boolean;
   /** ROUT false-discovery-rate target. */
@@ -733,6 +790,10 @@ export interface AnalysisOptions {
   smoothingPoints?: number;
   /** Runs-test median split; false splits at the mean. */
   runsMedian?: boolean;
+  /** Polynomial degree for linear regression (default 1). */
+  linregDegree?: LinregDegree;
+  /** One-way ANOVA post-hoc family (default keeps the method default). */
+  anovaPosthoc?: AnovaPosthocSetting;
 }
 
 export const DEFAULT_OPTIONS = {
@@ -752,7 +813,14 @@ export const DEFAULT_OPTIONS = {
   smoothingFrac: 0.5,
   smoothingPoints: 100,
   runsMedian: true,
+  linregDegree: 1,
+  anovaPosthoc: "default",
 } as const satisfies AnalysisOptions;
+
+/** Effective adjustment, including the extended BY/Hochberg methods. */
+export function pAdjValue(options: AnalysisOptions): PAdjMethod | "default" {
+  return options.pAdjExtended ?? options.pAdj ?? "default";
+}
 
 export interface AnalysisRequest {
   method: MethodId;
@@ -1033,6 +1101,53 @@ function pairedNumbers(
   return { a, b };
 }
 
+/**
+ * Complete X/Y rows with an aligned weights column. R validates that the
+ * weights vector has the same length as the x/y vectors it receives and that
+ * every weight is finite and strictly positive, so validate the same rows
+ * here before sending the request.
+ */
+function weightedPairedNumbers(
+  first: Column,
+  second: Column,
+  weight: Column,
+  role: string,
+): { x: number[]; y: number[]; weights: number[] } {
+  const x: number[] = [];
+  const y: number[] = [];
+  const weights: number[] = [];
+  const length = Math.min(first.values.length, second.values.length);
+  for (let index = 0; index < length; index += 1) {
+    const firstValue = first.values[index];
+    const secondValue = second.values[index];
+    if (
+      typeof firstValue !== "number" ||
+      !Number.isFinite(firstValue) ||
+      typeof secondValue !== "number" ||
+      !Number.isFinite(secondValue)
+    ) {
+      continue;
+    }
+    const weightValue = weight.values[index];
+    if (
+      typeof weightValue !== "number" ||
+      !Number.isFinite(weightValue) ||
+      weightValue <= 0
+    ) {
+      throw new Error(
+        `“${weight.title}” must contain a finite, positive weight for every complete ${role} row.`,
+      );
+    }
+    x.push(firstValue);
+    y.push(secondValue);
+    weights.push(weightValue);
+  }
+  if (x.length === 0) {
+    throw new Error(`No complete numeric pairs for ${role}.`);
+  }
+  return { x, y, weights };
+}
+
 function exclusionWarning(column: Column): string | null {
   const nonEmpty = column.values.filter((value) => value !== null).length;
   const numeric = numericValues(column).length;
@@ -1087,10 +1202,34 @@ function exactOption(options: AnalysisOptions): Record<string, unknown> {
   return options.exact === true ? { exact: true } : {};
 }
 
-function pAdjOption(options: AnalysisOptions): Record<string, unknown> {
-  return options.pAdj !== undefined && options.pAdj !== "default"
-    ? { pAdj: options.pAdj }
-    : {};
+function pAdjOption(
+  options: AnalysisOptions,
+  def: MethodDef,
+): Record<string, unknown> {
+  const pAdj = pAdjValue(options);
+  if (pAdj === "default") {
+    return {};
+  }
+  // Keep method-specific choices valid when the dialog preserves options
+  // across a method switch (e.g. Tukey is not a t-test-matrix adjustment).
+  if (def.pAdjMethods !== undefined && !def.pAdjMethods.includes(pAdj)) {
+    return {};
+  }
+  return { pAdj };
+}
+
+function linregDegreeOption(
+  options: AnalysisOptions,
+): Record<string, unknown> {
+  const degree = options.linregDegree ?? 1;
+  return degree !== 1 ? { degree } : {};
+}
+
+function anovaPosthocOption(
+  options: AnalysisOptions,
+): Record<string, unknown> {
+  const posthoc = options.anovaPosthoc;
+  return posthoc !== undefined && posthoc !== "default" ? { posthoc } : {};
 }
 
 function qOption(options: AnalysisOptions): Record<string, unknown> {
@@ -1195,12 +1334,197 @@ function contingencyMatrix(
   return { matrix, excluded };
 }
 
+/**
+ * The persisted v1 source-snapshot schema predates weighted/polynomial
+ * regression, ANOVA post-hoc selection, and BY/Hochberg adjustments. Keep
+ * those additive values in an opaque, versioned marker in the unused `group`
+ * selection slot for the affected methods so refresh/save-load can rebuild
+ * the request without widening the persisted schema. Ordinary analyses
+ * continue to use the existing source-inference path.
+ */
+const SOURCE_STATE_PREFIX = "darkn-source-state-v1:";
+
+interface AnalysisSourceState {
+  weights?: string;
+  linregDegree?: LinregDegree;
+  anovaPosthoc?: AnovaPosthoc;
+  pAdjExtended?: PAdjExtendedMethod;
+}
+
+function sourceStateFor(
+  def: MethodDef,
+  selection: AnalysisSelection,
+  options: AnalysisOptions,
+): AnalysisSourceState | null {
+  const state: AnalysisSourceState = {};
+  if (def.supportsWeights && selection.weights) {
+    state.weights = selection.weights;
+  }
+  if (
+    def.supportsLinregDegree &&
+    options.linregDegree !== undefined &&
+    options.linregDegree !== 1
+  ) {
+    state.linregDegree = options.linregDegree;
+  }
+  if (
+    def.supportsPosthoc &&
+    options.anovaPosthoc !== undefined &&
+    options.anovaPosthoc !== "default"
+  ) {
+    state.anovaPosthoc = options.anovaPosthoc;
+  }
+  if (
+    options.pAdjExtended !== undefined &&
+    (def.pAdjMethods ?? []).includes(options.pAdjExtended)
+  ) {
+    state.pAdjExtended = options.pAdjExtended;
+  }
+  return Object.keys(state).length > 0 ? state : null;
+}
+
+function parseSourceState(value: string): AnalysisSourceState | null {
+  if (!value.startsWith(SOURCE_STATE_PREFIX)) {
+    return null;
+  }
+  try {
+    const parsed: unknown = JSON.parse(value.slice(SOURCE_STATE_PREFIX.length));
+    if (
+      typeof parsed !== "object" ||
+      parsed === null ||
+      Array.isArray(parsed)
+    ) {
+      return null;
+    }
+    const record = parsed as Record<string, unknown>;
+    const state: AnalysisSourceState = {};
+    if (typeof record.weights === "string" && record.weights !== "") {
+      state.weights = record.weights;
+    }
+    if (
+      record.linregDegree === 1 ||
+      record.linregDegree === 2 ||
+      record.linregDegree === 3 ||
+      record.linregDegree === 4
+    ) {
+      state.linregDegree = record.linregDegree;
+    }
+    if (
+      record.anovaPosthoc === "tukey" ||
+      record.anovaPosthoc === "dunnett" ||
+      record.anovaPosthoc === "none"
+    ) {
+      state.anovaPosthoc = record.anovaPosthoc;
+    }
+    if (
+      record.pAdjExtended === "by" ||
+      record.pAdjExtended === "hochberg"
+    ) {
+      state.pAdjExtended = record.pAdjExtended;
+    }
+    return Object.keys(state).length > 0 ? state : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Build the persisted source binding for options that the v1 snapshot schema
+ * cannot represent directly. Returns null for ordinary analyses so the
+ * existing inference path stays unchanged.
+ */
+export function analysisSourceFor(
+  def: MethodDef,
+  selection: AnalysisSelection,
+  options: AnalysisOptions,
+): AnalysisSourceSnapshot | null {
+  const state = sourceStateFor(def, selection, options);
+  if (state === null) {
+    return null;
+  }
+  const selectionSnapshot: AnalysisSelectionSnapshot = {
+    primary: selection.primary,
+    secondary: selection.secondary,
+    tertiary: selection.tertiary ?? null,
+    many: [...selection.many],
+    time: selection.time,
+    status: selection.status,
+    group: `${SOURCE_STATE_PREFIX}${JSON.stringify(state)}`,
+    subject: selection.subject ?? null,
+  };
+  const optionsSnapshot: AnalysisOptionsSnapshot = {
+    ciWidth: options.ciWidth,
+    welch: options.welch,
+    tails: options.tails,
+    mu: options.mu,
+    correlationMethod: options.correlationMethod,
+    nlregModel: options.nlregModel,
+    ...(options.nlregModelExtended !== undefined
+      ? { nlregModelExtended: options.nlregModelExtended }
+      : {}),
+    pAdj: options.pAdj ?? "default",
+    exact: options.exact ?? false,
+    q: options.q,
+    interaction: options.interaction ?? false,
+  };
+  return { selection: selectionSnapshot, options: optionsSnapshot };
+}
+
+function restoreSourceState(
+  def: MethodDef,
+  selection: AnalysisSelection,
+  options: AnalysisOptions,
+): { selection: AnalysisSelection; options: AnalysisOptions } {
+  const canCarrySourceState =
+    def.supportsWeights === true ||
+    def.supportsLinregDegree === true ||
+    def.supportsPosthoc === true ||
+    (def.pAdjMethods ?? []).some(
+      (method) => method === "by" || method === "hochberg",
+    );
+  if (!canCarrySourceState || selection.group === null) {
+    return { selection, options };
+  }
+  const state = parseSourceState(selection.group);
+  if (state === null) {
+    return { selection, options };
+  }
+  const restoredSelection: AnalysisSelection = {
+    ...selection,
+    weights: selection.weights ?? state.weights ?? null,
+  };
+  const restoredOptions: AnalysisOptions = { ...options };
+  if (
+    restoredOptions.linregDegree === undefined &&
+    state.linregDegree !== undefined
+  ) {
+    restoredOptions.linregDegree = state.linregDegree;
+  }
+  if (
+    (restoredOptions.anovaPosthoc === undefined ||
+      restoredOptions.anovaPosthoc === "default") &&
+    state.anovaPosthoc !== undefined
+  ) {
+    restoredOptions.anovaPosthoc = state.anovaPosthoc;
+  }
+  if (
+    restoredOptions.pAdjExtended === undefined &&
+    state.pAdjExtended !== undefined
+  ) {
+    restoredOptions.pAdjExtended = state.pAdjExtended;
+  }
+  return { selection: restoredSelection, options: restoredOptions };
+}
+
 export function buildAnalysisRequest(
   def: MethodDef,
   table: SheetData,
   selection: AnalysisSelection,
   options: AnalysisOptions,
 ): AnalysisRequest {
+  const restored = restoreSourceState(def, selection, options);
+  selection = restored.selection;
+  options = restored.options;
   const warnings: string[] = [];
   const noteExclusions = (column: Column) => {
     const warning = exclusionWarning(column);
@@ -1379,7 +1703,12 @@ export function buildAnalysisRequest(
       });
       return {
         method: def.id,
-        params: { groups, ciWidth: options.ciWidth, ...pAdjOption(options) },
+        params: {
+          groups,
+          ciWidth: options.ciWidth,
+          ...pAdjOption(options, def),
+          ...anovaPosthocOption(options),
+        },
         warnings,
       };
     }
@@ -1477,7 +1806,7 @@ export function buildAnalysisRequest(
       }
       return {
         method: def.id,
-        params: { values, factorA, factorB, ...pAdjOption(options) },
+        params: { values, factorA, factorB, ...pAdjOption(options, def) },
         warnings,
       };
     }
@@ -1486,10 +1815,42 @@ export function buildAnalysisRequest(
       const yColumn = requireColumn(table, selection.secondary, "Y");
       noteExclusions(xColumn);
       noteExclusions(yColumn);
-      const { a: x, b: y } = pairedNumbers(xColumn, yColumn, "linear regression");
+      const weightColumn =
+        selection.weights !== null && selection.weights !== undefined
+          ? requireColumn(table, selection.weights, "weights")
+          : undefined;
+      if (weightColumn !== undefined) {
+        const { x, y, weights } = weightedPairedNumbers(
+          xColumn,
+          yColumn,
+          weightColumn,
+          "linear regression",
+        );
+        return {
+          method: def.id,
+          params: {
+            x,
+            y,
+            weights,
+            ciWidth: options.ciWidth,
+            ...linregDegreeOption(options),
+          },
+          warnings,
+        };
+      }
+      const { a: x, b: y } = pairedNumbers(
+        xColumn,
+        yColumn,
+        "linear regression",
+      );
       return {
         method: def.id,
-        params: { x, y, ciWidth: options.ciWidth },
+        params: {
+          x,
+          y,
+          ciWidth: options.ciWidth,
+          ...linregDegreeOption(options),
+        },
         warnings,
       };
     }
@@ -1655,7 +2016,7 @@ export function buildAnalysisRequest(
       });
       return {
         method: def.id,
-        params: { groups, ...pAdjOption(options) },
+        params: { groups, ...pAdjOption(options, def) },
         warnings,
       };
     }
@@ -1777,7 +2138,7 @@ export function buildAnalysisRequest(
           columns,
           welch: options.welch,
           ciWidth: options.ciWidth,
-          ...pAdjOption(options),
+          ...pAdjOption(options, def),
         },
         warnings,
       };

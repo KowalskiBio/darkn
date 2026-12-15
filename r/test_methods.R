@@ -1694,6 +1694,327 @@ run_test("runsTest", {
   assert_close(large$p, 2 * stats::pnorm(-abs(z_large)), "large runs p")
 })
 
+# linreg weighted -------------------------------------------------------------
+run_test("linreg weighted", {
+  x <- c(1, 2, 3, 4, 5, 6, 7, 8)
+  y <- c(2.1, 4.0, 6.2, 7.9, 10.1, 11.8, 14.2, 15.9)
+  w <- c(1, 1, 2, 2, 3, 3, 4, 4)
+  ref <- lm(y ~ x, weights = w)
+  res <- dispatch("linreg", list(x = x, y = y, weights = w, ciWidth = 95))
+  assert_true(as.logical(res$weighted), "weighted flag")
+  assert_close(res$weightSummary$n, length(w), "weight count")
+  assert_close(res$weightSummary$min, min(w), "weight min")
+  assert_close(res$weightSummary$max, max(w), "weight max")
+  assert_close(res$intercept, unname(coef(ref)[1L]), "weighted intercept")
+  assert_close(res$slope, unname(coef(ref)[2L]), "weighted slope")
+  assert_close(res$fitted, unname(fitted(ref)), "weighted fitted")
+  assert_close(res$residuals, unname(residuals(ref)), "weighted residuals")
+  assert_close(res$diagnostics$stdResids, unname(rstandard(ref)),
+               "weighted standardized residuals")
+  assert_close(res$diagnostics$cooksD, unname(cooks.distance(ref)),
+               "weighted Cook's distance")
+  assert_close(res$diagnostics$leverage, unname(hatvalues(ref)),
+               "weighted leverage")
+  assert_error(
+    dispatch("linreg", list(x = x, y = y, weights = c(w[-1L], 0))),
+    "non-positive weight"
+  )
+  assert_error(
+    dispatch("linreg", list(x = x, y = y, weights = w[-1L])),
+    "mismatched weight length"
+  )
+})
+
+# linreg polynomial -----------------------------------------------------------
+run_test("linreg polynomial", {
+  x <- 1:12
+  y <- 0.4 + 1.1 * x - 0.18 * x^2 + 0.012 * x^3 + 0.004 * x^4 +
+    c(0.1, -0.2, 0.15, -0.1, 0.05, 0.2, -0.15, 0.1, -0.05, 0.12, -0.08, 0.03)
+  for (degree in 2:4) {
+    ref <- lm(y ~ poly(x, degree, raw = TRUE))
+    cf <- summary(ref)$coefficients
+    res <- dispatch("linreg", list(
+      x = x, y = y, degree = degree, ciWidth = 95
+    ))
+    term_names <- c("Intercept", c("x", "x²", "x³", "x⁴")[seq_len(degree)])
+    assert_close(res$degree, degree, paste("degree", degree))
+    assert_chr(
+      vapply(res$coefTable, function(z) as.character(z$name), character(1)),
+      term_names, paste("degree", degree, "coefTable names")
+    )
+    assert_close(
+      vapply(res$coefTable, function(z) as.numeric(z$estimate), numeric(1)),
+      unname(cf[, 1L]), paste("degree", degree, "estimates")
+    )
+    assert_close(
+      vapply(res$coefTable, function(z) as.numeric(z$se), numeric(1)),
+      unname(cf[, 2L]), paste("degree", degree, "standard errors")
+    )
+    assert_close(
+      vapply(res$coefTable, function(z) as.numeric(z$p), numeric(1)),
+      unname(cf[, 4L]), paste("degree", degree, "coefficient p")
+    )
+    assert_chr(
+      vapply(res$pValues, function(z) as.character(z$name), character(1)),
+      term_names, paste("degree", degree, "pValues names")
+    )
+    grid <- seq(min(x), max(x), length.out = 100L)
+    assert_true(length(res$curve$x) == 100L, "curve has 100 points")
+    assert_close(res$curve$x, grid, paste("degree", degree, "curve x"))
+    assert_close(
+      res$curve$y,
+      as.numeric(predict(ref, newdata = data.frame(x = grid))),
+      paste("degree", degree, "curve y")
+    )
+    assert_true(nzchar(as.character(res$curveNote)), "curve note present")
+  }
+})
+
+# anovaOne diagnostics --------------------------------------------------------
+run_test("anovaOne diagnostics", {
+  groups <- list(
+    list(name = "Control", values = c(5.1, 4.9, 5.4, 5.0)),
+    list(name = "DrugA", values = c(6.1, 6.4, 5.9, 6.2)),
+    list(name = "DrugB", values = c(7.1, 7.4, 6.9, 7.2))
+  )
+  group_names <- vapply(groups, function(g) as.character(g$name), character(1))
+  sizes <- vapply(groups, function(g) length(g$values), integer(1))
+  vals <- unlist(lapply(groups, function(g) as.numeric(g$values)),
+                use.names = FALSE)
+  grp <- factor(rep(group_names, sizes), levels = group_names)
+  fit <- aov(vals ~ grp)
+  res <- dispatch("anovaOne", list(groups = groups, ciWidth = 95))
+  assert_close(res$diagnostics$fitted, unname(fitted(fit)),
+               "ANOVA fitted")
+  assert_close(res$diagnostics$residuals, unname(residuals(fit)),
+               "ANOVA residuals")
+  assert_close(res$diagnostics$stdResids, unname(rstandard(fit)),
+               "ANOVA standardized residuals")
+  assert_close(res$diagnostics$cooksD, unname(cooks.distance(fit)),
+               "ANOVA Cook's distance")
+})
+
+# anovaTwo diagnostics --------------------------------------------------------
+run_test("anovaTwo diagnostics", {
+  y <- c(1, 2, 2, 3, 2, 3, 3, 4, 5, 6, 6, 7, 6, 7, 7, 8)
+  a <- rep(c("low", "high"), each = 8)
+  b <- rep(rep(c("ctrl", "trt"), each = 4), 2)
+  dat <- data.frame(y = y, A = factor(a), B = factor(b))
+  fit <- aov(y ~ A * B, data = dat)
+  res <- dispatch("anovaTwo", list(
+    values = y, factorA = a, factorB = b, replication = "auto"
+  ))
+  assert_close(res$diagnostics$fitted, unname(fitted(fit)),
+               "two-way fitted")
+  assert_close(res$diagnostics$residuals, unname(residuals(fit)),
+               "two-way residuals")
+  assert_close(res$diagnostics$stdResids, unname(rstandard(fit)),
+               "two-way standardized residuals")
+  assert_close(res$diagnostics$cooksD, unname(cooks.distance(fit)),
+               "two-way Cook's distance")
+})
+
+# anovaOne posthoc ------------------------------------------------------------
+run_test("anovaOne posthoc", {
+  groups <- list(
+    list(name = "Control", values = c(5.1, 4.9, 5.4, 5.0)),
+    list(name = "DrugA", values = c(6.1, 6.4, 5.9, 6.2)),
+    list(name = "DrugB", values = c(7.1, 7.4, 6.9, 7.2))
+  )
+  group_names <- vapply(groups, function(g) as.character(g$name), character(1))
+  none <- dispatch("anovaOne", list(
+    groups = groups, ciWidth = 95, posthoc = "none"
+  ))
+  assert_chr(none$posthoc, "none", "no-posthoc name")
+  assert_true(length(none$tukey) == 0L, "no posthoc comparisons")
+
+  tukey <- dispatch("anovaOne", list(
+    groups = groups, ciWidth = 95, posthoc = "tukey"
+  ))
+  assert_chr(tukey$posthoc, "tukey", "Tukey posthoc name")
+  assert_true(length(tukey$tukey) == 3L, "Tukey comparison count")
+
+  sizes <- vapply(groups, function(g) length(g$values), integer(1))
+  vals <- unlist(lapply(groups, function(g) as.numeric(g$values)),
+                use.names = FALSE)
+  grp <- factor(rep(group_names, sizes), levels = group_names)
+  fit <- aov(vals ~ grp)
+  dun <- dispatch("anovaOne", list(
+    groups = groups, ciWidth = 95, posthoc = "dunnett"
+  ))
+  assert_chr(dun$posthoc, "dunnett", "Dunnett posthoc name")
+  if (requireNamespace("emmeans", quietly = TRUE)) {
+    ref <- as.data.frame(summary(
+      emmeans::contrast(
+        emmeans::emmeans(fit, ~grp),
+        method = "trt.vs.ctrl", ref = 1, adjust = "dunnett"
+      ),
+      infer = c(TRUE, TRUE), level = 0.95
+    ))
+    non_ref <- group_names[-1L]
+    assert_true(length(dun$tukey) == length(non_ref),
+                "Dunnett comparison count")
+    for (j in seq_along(non_ref)) {
+      row <- dun$tukey[[j]]
+      assert_chr(row$group1, non_ref[j], paste("Dunnett group1", j))
+      assert_chr(row$group2, group_names[1L], paste("Dunnett group2", j))
+      assert_close(row$diff, ref$estimate[j], paste("Dunnett diff", j))
+      assert_close(row$ciLow, ref$lower.CL[j], paste("Dunnett low", j))
+      assert_close(row$ciHigh, ref$upper.CL[j], paste("Dunnett high", j))
+      assert_close(row$pAdj, ref$p.value[j], paste("Dunnett p", j))
+    }
+  } else {
+    assert_true(grepl("emmeans", as.character(dun$posthocNote)),
+                "Dunnett emmeans note")
+    assert_true(length(dun$tukey) == 0L, "no substituted Dunnett test")
+  }
+})
+
+# anovaOne BY/Hochberg adjustment ---------------------------------------------
+run_test("anovaOne BY/Hochberg", {
+  groups <- list(
+    list(name = "Control", values = c(5.1, 4.9, 5.4, 5.0)),
+    list(name = "DrugA", values = c(6.1, 6.4, 5.9, 6.2)),
+    list(name = "DrugB", values = c(7.1, 7.4, 6.9, 7.2))
+  )
+  group_names <- vapply(groups, function(g) as.character(g$name), character(1))
+  sizes <- vapply(groups, function(g) length(g$values), integer(1))
+  means <- vapply(groups, function(g) mean(g$values), numeric(1))
+  vals <- unlist(lapply(groups, function(g) as.numeric(g$values)),
+                use.names = FALSE)
+  grp <- factor(rep(group_names, sizes), levels = group_names)
+  fit <- aov(vals ~ grp)
+  tab <- summary(fit)[[1L]]
+  ms_within <- unname(tab[2L, "Mean Sq"])
+  df_within <- unname(tab[2L, "Df"])
+  pairs <- utils::combn(seq_along(groups), 2L)
+  raw_p <- numeric(ncol(pairs))
+  for (j in seq_len(ncol(pairs))) {
+    i1 <- pairs[1L, j]
+    i2 <- pairs[2L, j]
+    se <- sqrt(ms_within * (1 / sizes[i1] + 1 / sizes[i2]))
+    raw_p[j] <- 2 * pt(-abs((means[i1] - means[i2]) / se), df = df_within)
+  }
+  for (method in c("by", "hochberg")) {
+    res <- dispatch("anovaOne", list(
+      groups = groups, ciWidth = 95, pAdj = method
+    ))
+    assert_chr(res$pAdj, method, paste("ANOVA", method, "name"))
+    assert_close(
+      vapply(res$tukey, function(z) as.numeric(z$pAdj), numeric(1)),
+      p.adjust(raw_p, method = p_adjust_method(method)),
+      paste("ANOVA", method, "adjusted p")
+    )
+  }
+})
+
+# anovaTwo BY/Hochberg adjustment ---------------------------------------------
+run_test("anovaTwo BY/Hochberg", {
+  y <- c(1, 2, 2, 3, 2, 3, 3, 4, 5, 6, 6, 7, 6, 7, 7, 8)
+  a <- rep(c("low", "high"), each = 8)
+  b <- rep(rep(c("ctrl", "trt"), each = 4), 2)
+  dat <- data.frame(y = y, A = factor(a), B = factor(b))
+  fit <- aov(y ~ A * B, data = dat)
+  tab <- anova(fit)
+  ms_resid <- unname(tab["Residuals", "Mean Sq"])
+  df_resid <- unname(tab["Residuals", "Df"])
+  raw_p <- numeric(0)
+  for (factor_name in c("A", "B")) {
+    values <- if (identical(factor_name, "A")) a else b
+    lev <- sort(unique(values))
+    means <- vapply(lev, function(lv) mean(y[values == lv]), numeric(1))
+    counts <- vapply(lev, function(lv) sum(values == lv), integer(1))
+    pairs <- utils::combn(seq_along(lev), 2L)
+    for (j in seq_len(ncol(pairs))) {
+      i1 <- pairs[1L, j]
+      i2 <- pairs[2L, j]
+      se <- sqrt(ms_resid * (1 / counts[i1] + 1 / counts[i2]))
+      raw_p <- c(raw_p, 2 * pt(
+        -abs((means[i2] - means[i1]) / se), df = df_resid
+      ))
+    }
+  }
+  for (method in c("by", "hochberg")) {
+    res <- dispatch("anovaTwo", list(
+      values = y, factorA = a, factorB = b,
+      replication = "auto", pAdj = method
+    ))
+    assert_chr(res$pAdj, method, paste("two-way", method, "name"))
+    assert_close(
+      vapply(res$posthoc, function(z) as.numeric(z$pAdj), numeric(1)),
+      p.adjust(raw_p, method = p_adjust_method(method)),
+      paste("two-way", method, "adjusted p")
+    )
+  }
+})
+
+# kruskalWallis BY/Hochberg adjustment ----------------------------------------
+run_test("kruskalWallis BY/Hochberg", {
+  groups <- list(
+    list(name = "A", values = c(2.1, 2.4, 2.0, 2.8, 2.3, 2.5)),
+    list(name = "B", values = c(3.1, 3.5, 3.0, 3.8, 3.4)),
+    list(name = "C", values = c(4.2, 4.0, 4.8, 4.5, 4.7, 4.1, 4.4))
+  )
+  group_names <- vapply(groups, function(g) as.character(g$name), character(1))
+  sizes <- vapply(groups, function(g) length(g$values), integer(1))
+  y <- unlist(lapply(groups, function(g) as.numeric(g$values)),
+             use.names = FALSE)
+  grp <- factor(rep(group_names, sizes), levels = group_names)
+  ranks <- base::rank(y)
+  tie_counts <- as.numeric(table(y))
+  n_total <- length(y)
+  sigma2 <- n_total * (n_total + 1) / 12 -
+    sum(tie_counts^3 - tie_counts) / (12 * (n_total - 1))
+  mean_ranks <- vapply(group_names, function(nm) mean(ranks[grp == nm]),
+                      numeric(1))
+  pairs <- utils::combn(seq_along(groups), 2L)
+  raw_p <- numeric(ncol(pairs))
+  for (j in seq_len(ncol(pairs))) {
+    i1 <- pairs[1L, j]
+    i2 <- pairs[2L, j]
+    se <- sqrt(sigma2 * (1 / sizes[i1] + 1 / sizes[i2]))
+    raw_p[j] <- 2 * pnorm(-abs((mean_ranks[i2] - mean_ranks[i1]) / se))
+  }
+  for (method in c("by", "hochberg")) {
+    res <- dispatch("kruskalWallis", list(groups = groups, pAdj = method))
+    assert_chr(res$pAdj, method, paste("Dunn", method, "name"))
+    assert_close(
+      vapply(res$dunn, function(z) as.numeric(z$pAdj), numeric(1)),
+      p.adjust(raw_p, method = p_adjust_method(method)),
+      paste("Dunn", method, "adjusted p")
+    )
+  }
+})
+
+# ttestMatrix BY/Hochberg adjustment ------------------------------------------
+run_test("ttestMatrix BY/Hochberg", {
+  columns <- list(
+    list(name = "A", values = c(5.1, 4.9, 5.4, 5.0, 5.2, 6.1)),
+    list(name = "B", values = c(4.2, 4.5, 4.0, 4.8, 4.3, 4.6)),
+    list(name = "C", values = c(6.2, 6.5, 6.0, 6.8, 6.3, 6.6))
+  )
+  pairs <- utils::combn(seq_along(columns), 2L)
+  raw_p <- numeric(ncol(pairs))
+  for (j in seq_len(ncol(pairs))) {
+    a <- columns[[pairs[1L, j]]]$values
+    b <- columns[[pairs[2L, j]]]$values
+    raw_p[j] <- t.test(a, b, var.equal = FALSE)$p.value
+  }
+  for (method in c("by", "hochberg")) {
+    res <- dispatch("ttestMatrix", list(
+      columns = columns, welch = TRUE, ciWidth = 95, pAdj = method
+    ))
+    assert_chr(res$pAdj, method, paste("matrix", method, "name"))
+    assert_close(
+      vapply(res$comparisons, function(z) as.numeric(z$pAdj), numeric(1)),
+      p.adjust(raw_p, method = p_adjust_method(method)),
+      paste("matrix", method, "adjusted p")
+    )
+    assert_true(grepl("Tukey", as.character(res$note)),
+                "matrix Tukey note")
+  }
+})
+
 cat(sprintf("\n%d passed, %d failed\n", passes, failures))
 if (failures > 0L) quit(status = 1L)
 quit(status = 0L)

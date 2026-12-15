@@ -3,11 +3,13 @@ import {
   DEFAULT_OPTIONS,
   EMPTY_SELECTION,
   METHODS,
+  analysisSourceFor,
   buildAnalysisRequest,
   buildChainedAnalysisRequest,
   isChainableMethod,
   methodById,
   numericArrayFields,
+  pAdjValue,
   pairedFieldValues,
   type AnalysisOptions,
   type AnalysisRequest,
@@ -420,6 +422,20 @@ export function AnalysisDialog({
     setMethodId(nextId);
     const nextDef = methodById(nextId);
     if (nextDef !== undefined) {
+      // Options persist across method switches, so drop an adjustment that
+      // the next method cannot use (e.g. Tukey for a t-test matrix).
+      const currentPAdj = pAdjValue(options);
+      if (
+        nextDef.pAdjMethods !== undefined &&
+        currentPAdj !== "default" &&
+        !nextDef.pAdjMethods.includes(currentPAdj)
+      ) {
+        setOptions({
+          ...options,
+          pAdj: "default",
+          pAdjExtended: undefined,
+        });
+      }
       if (sourceMode === "results") {
         const compatible = compatibleResultsFor(
           nextDef,
@@ -506,7 +522,11 @@ export function AnalysisDialog({
           tableId,
           params: request.params,
           // Chained results are bound to arrays, not to Data-sheet columns.
-          source: chained ? null : undefined,
+          // Additive options the v1 snapshot schema cannot hold are stored
+          // as a versioned marker by analysisSourceFor().
+          source: chained
+            ? null
+            : (analysisSourceFor(def, selection, options) ?? undefined),
         },
         output,
       };
@@ -703,6 +723,23 @@ export function AnalysisDialog({
               <span className="field-hint">
                 Leave condition B empty for a one-sample sign test against μ.
               </span>
+            )}
+            {def.supportsWeights && (
+              <>
+                <ColumnSelect
+                  label="Weights (optional)"
+                  columns={columns}
+                  value={selection.weights ?? null}
+                  onChange={(weights) =>
+                    setSelection({ ...selection, weights })
+                  }
+                  allowNone
+                />
+                <span className="field-hint">
+                  Weights must be finite and greater than zero for every
+                  complete X/Y row. Leave empty for ordinary least squares.
+                </span>
+              </>
             )}
           </>
         )}
@@ -910,27 +947,92 @@ export function AnalysisDialog({
               </select>
             </label>
           )}
+          {def.supportsLinregDegree && (
+            <label className="field">
+              <span className="field-label">Polynomial degree</span>
+              <select
+                value={options.linregDegree ?? 1}
+                onChange={(event) =>
+                  setOptions({
+                    ...options,
+                    linregDegree: Number(
+                      event.target.value,
+                    ) as AnalysisOptions["linregDegree"],
+                  })
+                }
+              >
+                <option value={1}>1 (linear)</option>
+                <option value={2}>2 (quadratic)</option>
+                <option value={3}>3 (cubic)</option>
+                <option value={4}>4 (quartic)</option>
+              </select>
+            </label>
+          )}
+          {def.supportsPosthoc && (
+            <label className="field">
+              <span className="field-label">Post-hoc comparisons</span>
+              <select
+                value={options.anovaPosthoc ?? "default"}
+                onChange={(event) =>
+                  setOptions({
+                    ...options,
+                    anovaPosthoc: event.target
+                      .value as AnalysisOptions["anovaPosthoc"],
+                  })
+                }
+              >
+                <option value="default">Method default (Tukey)</option>
+                <option value="tukey">Tukey HSD</option>
+                <option value="dunnett">
+                  Dunnett (vs first group)
+                </option>
+                <option value="none">None</option>
+              </select>
+            </label>
+          )}
           {def.supportsPAdj && (
             <label className="field">
               <span className="field-label">p-value adjustment</span>
               <select
-                value={options.pAdj ?? "default"}
-                onChange={(event) =>
-                  setOptions({
-                    ...options,
-                    pAdj: event.target
-                      .value as AnalysisOptions["pAdj"],
-                  })
-                }
+                value={pAdjValue(options)}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  if (value === "by" || value === "hochberg") {
+                    setOptions({
+                      ...options,
+                      pAdjExtended: value,
+                    });
+                  } else {
+                    setOptions({
+                      ...options,
+                      pAdj: value as AnalysisOptions["pAdj"],
+                      pAdjExtended: undefined,
+                    });
+                  }
+                }}
               >
                 <option value="default">Method default</option>
-                {def.id !== "ttestMatrix" && (
-                  <option value="tukey">Tukey</option>
+                {(def.pAdjMethods ?? []).includes("tukey") && (
+                  <option value="tukey">Tukey HSD</option>
                 )}
-                <option value="bh">Benjamini–Hochberg (FDR)</option>
-                <option value="holm">Holm</option>
-                <option value="bonferroni">Bonferroni</option>
-                <option value="none">None</option>
+                {(def.pAdjMethods ?? []).includes("holm") && (
+                  <option value="holm">Holm</option>
+                )}
+                {(def.pAdjMethods ?? []).includes("hochberg") && (
+                  <option value="hochberg">Hochberg</option>
+                )}
+                {(def.pAdjMethods ?? []).includes("bonferroni") && (
+                  <option value="bonferroni">Bonferroni</option>
+                )}
+                {(def.pAdjMethods ?? []).includes("bh") && (
+                  <option value="bh">Benjamini–Hochberg (FDR)</option>
+                )}
+                {(def.pAdjMethods ?? []).includes("by") && (
+                  <option value="by">Benjamini–Yekutieli (FDR)</option>
+                )}
+                {(def.pAdjMethods ?? []).includes("none") && (
+                  <option value="none">None</option>
+                )}
               </select>
             </label>
           )}

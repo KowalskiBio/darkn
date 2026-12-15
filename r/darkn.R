@@ -205,8 +205,11 @@ p_adjust_method_param <- function(x, arg, ctx, allowed, default) {
 }
 
 p_adjust_method <- function(method) {
-  switch(method, bh = "BH", fdr = "BH", holm = "holm",
-         bonferroni = "bonferroni", none = "none", "BH")
+  switch(method,
+         bh = "BH", fdr = "BH", by = "BY",
+         holm = "holm", hochberg = "hochberg",
+         bonferroni = "bonferroni", none = "none",
+         "BH")
 }
 
 ci_param <- function(params, ctx) {
@@ -705,12 +708,62 @@ register_method("anovaOne", function(params) {
 
   p_adj <- p_adjust_method_param(
     params$pAdj, "pAdj", ctx,
-    allowed = c("tukey", "bh", "fdr", "holm", "bonferroni", "none"),
+    allowed = c("tukey", "bh", "fdr", "holm", "hochberg",
+                "bonferroni", "by", "none"),
     default = "tukey"
   )
+  posthoc <- NULL
+  if (!is.null(params$posthoc)) {
+    posthoc <- string_param(params$posthoc, "posthoc", ctx)
+    if (!(posthoc %in% c("tukey", "dunnett", "none"))) {
+      method_error(ctx, "'posthoc' must be 'tukey', 'dunnett', or 'none'")
+    }
+  }
+  posthoc_note <- NULL
 
   pairwise_rows <- list()
-  if (identical(p_adj, "tukey")) {
+  if (identical(posthoc, "none")) {
+    # Explicit request for no pairwise comparisons.
+  } else if (identical(posthoc, "dunnett")) {
+    # Dunnett compares every group with the first (reference) group. It is
+    # only reported when emmeans can supply the actual Dunnett adjustment;
+    # never substitute unadjusted t-tests under the Dunnett label.
+    if (!requireNamespace("emmeans", quietly = TRUE)) {
+      posthoc_note <- "Dunnett post-hoc comparisons require the emmeans package."
+    } else {
+      dunnett <- tryCatch({
+        emm <- emmeans::emmeans(fit, ~ grp)
+        co <- emmeans::contrast(
+          emm, method = "trt.vs.ctrl", ref = 1, adjust = "dunnett"
+        )
+        as.data.frame(summary(co, infer = c(TRUE, TRUE), level = level))
+      }, error = function(err) NULL)
+      needed <- c("estimate", "lower.CL", "upper.CL", "p.value")
+      if (is.null(dunnett) || !all(needed %in% colnames(dunnett))) {
+        posthoc_note <- paste(
+          "Dunnett post-hoc comparisons could not be computed with emmeans."
+        )
+      } else {
+        non_ref <- group_names[-1L]
+        if (nrow(dunnett) == length(non_ref)) {
+          for (j in seq_len(nrow(dunnett))) {
+            pairwise_rows[[j]] <- list(
+              group1 = sc(non_ref[j]),
+              group2 = sc(group_names[1L]),
+              diff = sc(unname(dunnett$estimate[j])),
+              ciLow = sc(unname(dunnett$lower.CL[j])),
+              ciHigh = sc(unname(dunnett$upper.CL[j])),
+              pAdj = sc(unname(dunnett$p.value[j]))
+            )
+          }
+        } else {
+          posthoc_note <- paste(
+            "Dunnett post-hoc comparisons could not be computed with emmeans."
+          )
+        }
+      }
+    }
+  } else if (identical(p_adj, "tukey")) {
     tukey <- tryCatch(
       stats::TukeyHSD(fit, "grp", conf.level = level)$grp,
       error = function(err) NULL
@@ -773,7 +826,16 @@ register_method("anovaOne", function(params) {
     )
   })
 
-  list(
+  fitted_values <- num_vec(fitted(fit))
+  residual_values <- num_vec(residuals(fit))
+  diagnostics <- list(
+    fitted = fitted_values,
+    residuals = residual_values,
+    stdResids = num_vec(stats::rstandard(fit)),
+    cooksD = num_vec(stats::cooks.distance(fit))
+  )
+
+  result <- list(
     f = sc(f_value),
     df1 = sc(df_between),
     df2 = sc(df_within),
@@ -781,8 +843,16 @@ register_method("anovaOne", function(params) {
     pAdj = sc(p_adj),
     table = table_rows,
     tukey = pairwise_rows,
-    groupStats = group_stats
+    groupStats = group_stats,
+    diagnostics = diagnostics
   )
+  if (!is.null(posthoc)) {
+    result$posthoc <- sc(posthoc)
+  }
+  if (!is.null(posthoc_note)) {
+    result$posthocNote <- sc(posthoc_note)
+  }
+  result
 })
 
 # Welch's heteroscedastic one-way ANOVA. Unlike anovaOne this does not assume
@@ -980,14 +1050,15 @@ register_method("anovaTwo", function(params) {
   r2 <- tryCatch(unname(summary.lm(fit)$r.squared), error = function(err) NA_real_)
 
   # Optional pairwise comparisons on the two main factors. Tukey uses
-  # TukeyHSD; BH/Holm/Bonferroni use pooled-residual t comparisons on the
-  # observed marginal means, adjusted across the combined family.
+  # TukeyHSD; the stats::p.adjust family uses pooled-residual t comparisons
+  # on the observed marginal means, adjusted across the combined family.
   posthoc_rows <- list()
   p_adj_raw <- params$pAdj
   if (!is.null(p_adj_raw)) {
     p_adj <- p_adjust_method_param(
       p_adj_raw, "pAdj", ctx,
-      allowed = c("tukey", "bh", "fdr", "holm", "bonferroni", "none"),
+      allowed = c("tukey", "bh", "fdr", "holm", "hochberg",
+                  "bonferroni", "by", "none"),
       default = "tukey"
     )
     resid_row <- match("Residuals", rn)
@@ -1063,7 +1134,22 @@ register_method("anovaTwo", function(params) {
     }
   }
 
-  result <- list(rows = rows, r2 = sc(r2))
+  fitted_values <- num_vec(fitted(fit))
+  residual_values <- num_vec(residuals(fit))
+  diagnostics <- list(
+    fitted = fitted_values,
+    residuals = residual_values,
+    stdResids = tryCatch(
+      num_vec(stats::rstandard(fit)),
+      error = function(err) rep(NA_real_, length(y))
+    ),
+    cooksD = tryCatch(
+      num_vec(stats::cooks.distance(fit)),
+      error = function(err) rep(NA_real_, length(y))
+    )
+  )
+
+  result <- list(rows = rows, r2 = sc(r2), diagnostics = diagnostics)
   if (length(posthoc_rows) > 0) {
     result$posthoc <- posthoc_rows
     result$pAdj <- sc(p_adj)
@@ -1090,14 +1176,51 @@ register_method("linreg", function(params) {
   }
   level <- ci_param(params, ctx)
 
+  degree <- scalar_numeric_param(params$degree, "degree", ctx, default = 1)
+  if (!(degree %in% c(1, 2, 3, 4))) {
+    method_error(ctx, "'degree' must be 1, 2, 3, or 4")
+  }
+  degree <- as.integer(degree)
+  if (length(unique(x)) <= degree) {
+    method_error(ctx, sprintf(
+      "'x' must contain at least %d distinct values for a degree-%d fit",
+      degree + 1L, degree
+    ))
+  }
+
+  # Weights are validated against the original x/y vectors, then filtered
+  # with the same complete-case mask so the weighted fit sees one weight per
+  # observation.
+  has_weights <- !is.null(params$weights)
+  w <- NULL
+  if (has_weights) {
+    w_raw <- as_numeric_input(params$weights, "weights", ctx)
+    if (length(w_raw) != length(x_raw)) {
+      method_error(ctx, "'weights' must have the same length as 'x' and 'y'")
+    }
+    if (any(is.na(w_raw)) || any(!is.finite(w_raw)) || any(w_raw <= 0)) {
+      method_error(ctx, "'weights' must contain only finite positive numbers")
+    }
+    keep <- !(is.na(x_raw) | is.na(y_raw))
+    w <- w_raw[keep]
+  }
+
   fit <- tryCatch(
-    stats::lm(y ~ x),
+    if (degree == 1L) {
+      if (has_weights) stats::lm(y ~ x, weights = w) else stats::lm(y ~ x)
+    } else {
+      if (has_weights) {
+        stats::lm(y ~ poly(x, degree, raw = TRUE), weights = w)
+      } else {
+        stats::lm(y ~ poly(x, degree, raw = TRUE))
+      }
+    },
     error = function(err) method_error(ctx, conditionMessage(err))
   )
   sm <- summary(fit)
   coefs <- sm$coefficients
-  if (!all(c("(Intercept)", "x") %in% rownames(coefs)) || any(is.na(coefs[, 1L]))) {
-    method_error(ctx, "could not estimate both intercept and slope")
+  if (nrow(coefs) != degree + 1L || any(is.na(coefs[, 1L]))) {
+    method_error(ctx, "could not estimate all polynomial coefficients")
   }
   ci <- tryCatch(
     stats::confint(fit, level = level),
@@ -1123,13 +1246,36 @@ register_method("linreg", function(params) {
     p_value <- stats::pf(fstat[[1L]], fstat[[2L]], fstat[[3L]], lower.tail = FALSE)
   }
 
-  p_values <- list(
-    list(name = sc("Intercept"), p = sc(unname(coefs["(Intercept)", 4L]))),
-    list(name = sc("Slope"), p = sc(unname(coefs["x", 4L])))
-  )
+  x_terms <- c("x", "x²", "x³", "x⁴")[seq_len(degree)]
+  term_names <- c("Intercept", x_terms)
+  coef_rows <- lapply(seq_along(term_names), function(i) {
+    list(
+      name = sc(term_names[i]),
+      estimate = sc(unname(coefs[i, 1L])),
+      se = sc(unname(coefs[i, 2L])),
+      t = sc(unname(coefs[i, 3L])),
+      p = sc(unname(coefs[i, 4L])),
+      ciLow = sc(unname(ci[i, 1L])),
+      ciHigh = sc(unname(ci[i, 2L]))
+    )
+  })
+  # Keep the original pValues contract for a straight-line fit; polynomial
+  # fits expose one entry per estimated term.
+  if (degree == 1L) {
+    p_values <- list(
+      list(name = sc("Intercept"), p = sc(unname(coefs[1L, 4L]))),
+      list(name = sc("Slope"), p = sc(unname(coefs[2L, 4L])))
+    )
+  } else {
+    p_values <- lapply(seq_along(term_names), function(i) {
+      list(name = sc(term_names[i]), p = sc(unname(coefs[i, 4L])))
+    })
+  }
 
   # Regression diagnostics are additive: older clients can ignore the
   # `diagnostics` object and keep using the top-level fitted/residuals.
+  # stats::rstandard/cooks.distance/hatvalues all account for the supplied
+  # weights when the fit is weighted.
   fitted_values <- num_vec(fitted(fit))
   residual_values <- num_vec(residuals(fit))
   diagnostics <- list(
@@ -1142,26 +1288,52 @@ register_method("linreg", function(params) {
     fittedOrder = as.integer(order(fitted_values))
   )
 
-  list(
-    intercept = sc(unname(coefs["(Intercept)", 1L])),
-    slope = sc(unname(coefs["x", 1L])),
-    seIntercept = sc(unname(coefs["(Intercept)", 2L])),
-    seSlope = sc(unname(coefs["x", 2L])),
-    ciInterceptLow = sc(unname(ci["(Intercept)", 1L])),
-    ciInterceptHigh = sc(unname(ci["(Intercept)", 2L])),
-    ciSlopeLow = sc(unname(ci["x", 1L])),
-    ciSlopeHigh = sc(unname(ci["x", 2L])),
+  result <- list(
+    intercept = sc(unname(coefs[1L, 1L])),
+    slope = sc(unname(coefs[2L, 1L])),
+    seIntercept = sc(unname(coefs[1L, 2L])),
+    seSlope = sc(unname(coefs[2L, 2L])),
+    ciInterceptLow = sc(unname(ci[1L, 1L])),
+    ciInterceptHigh = sc(unname(ci[1L, 2L])),
+    ciSlopeLow = sc(unname(ci[2L, 1L])),
+    ciSlopeHigh = sc(unname(ci[2L, 2L])),
     r2 = sc(unname(sm$r.squared)),
     r2Adj = sc(unname(sm$adj.r.squared)),
     p = sc(p_value),
     f = sc(f_value),
     df = sc(as.integer(round(residual_df))),
     n = sc(as.integer(pair$n)),
+    degree = sc(degree),
     fitted = fitted_values,
     residuals = residual_values,
     pValues = p_values,
+    coefTable = coef_rows,
     diagnostics = diagnostics
   )
+  if (has_weights) {
+    result$weighted <- sc(TRUE)
+    result$weightSummary <- list(
+      n = sc(as.integer(length(w))),
+      min = sc(min(w)),
+      max = sc(max(w))
+    )
+  }
+  if (degree > 1L) {
+    # The graph layer can draw a straight line from slope/intercept only.
+    # Supply the fitted polynomial on a 100-point grid over the observed x
+    # range so a curve can be plotted without re-evaluating the model.
+    x_grid <- seq(min(x), max(x), length.out = 100L)
+    y_grid <- tryCatch(
+      as.numeric(stats::predict(fit, newdata = data.frame(x = x_grid))),
+      error = function(err) method_error(ctx, conditionMessage(err))
+    )
+    result$curve <- list(x = num_vec(x_grid), y = num_vec(y_grid))
+    result$curveNote <- sc(paste(
+      "Fitted polynomial curve sampled at 100 points over the observed",
+      "x range; the slope/intercept fields describe only the linear term."
+    ))
+  }
+  result
 })
 
 # LOWESS or cubic-spline smoothing on an evenly spaced grid spanning the
@@ -2353,7 +2525,7 @@ register_method("kruskalWallis", function(params) {
   # normal-approximation z statistics adjusted across the pair family.
   p_adj <- p_adjust_method_param(
     params$pAdj, "pAdj", ctx,
-    allowed = c("bh", "fdr", "holm", "bonferroni", "none"),
+    allowed = c("bh", "fdr", "holm", "hochberg", "bonferroni", "by", "none"),
     default = "bh"
   )
   n_total <- length(y)
@@ -2980,7 +3152,8 @@ register_method("ttestMatrix", function(params) {
   welch <- logical_param(params$welch, "welch", ctx, default = TRUE)
   p_adj <- p_adjust_method_param(
     params$pAdj, "pAdj", ctx,
-    allowed = c("none", "bh", "fdr", "holm", "bonferroni"),
+    allowed = c("none", "bh", "fdr", "holm", "hochberg",
+                "bonferroni", "by"),
     default = "none"
   )
   level <- ci_param(params, ctx)
@@ -3038,7 +3211,11 @@ register_method("ttestMatrix", function(params) {
     comparisons = rows,
     pAdj = sc(p_adj),
     welch = sc(welch),
-    nComparisons = sc(as.integer(length(rows)))
+    nComparisons = sc(as.integer(length(rows))),
+    note = sc(paste(
+      "pAdj is a stats::p.adjust family; Tukey's HSD has no",
+      "t-test-matrix equivalent."
+    ))
   )
 })
 

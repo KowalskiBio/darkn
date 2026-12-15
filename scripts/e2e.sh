@@ -81,6 +81,24 @@ run smoothing '{"x":[4,1,3,2,5],"y":[40,10,30,20,55],"method":"lowess","frac":0.
 run smoothing '{"x":[4,1,3,2,5],"y":[40,10,30,20,55],"method":"spline","points":9}'
 run runsTest '{"values":[1,1,1,1,1,0,0,0,0,0]}'
 
+# Weighted and polynomial linear regression, ANOVA diagnostics/post-hoc,
+# and the extended p.adjust family.
+run linreg '{"x":[1,2,3,4,5,6,7,8],"y":[2.1,4.0,6.2,7.9,10.1,11.8,14.2,15.9],"weights":[1,1,2,2,3,3,4,4],"ciWidth":95}'
+run linreg '{"x":[1,2,3,4,5,6,7,8],"y":[2.1,4.0,6.2,7.9,10.1,11.8,14.2,15.9],"degree":2,"ciWidth":95}'
+run linreg '{"x":[1,2,3,4,5,6,7,8],"y":[2.1,4.0,6.2,7.9,10.1,11.8,14.2,15.9],"degree":3,"ciWidth":95}'
+run linreg '{"x":[1,2,3,4,5,6,7,8],"y":[2.1,4.0,6.2,7.9,10.1,11.8,14.2,15.9],"degree":4,"ciWidth":95}'
+run anovaOne '{"groups":[{"name":"Control","values":[5.1,4.9,5.4,5]},{"name":"DrugA","values":[6.1,6.4,5.9,6.2]},{"name":"DrugB","values":[7.1,7.4,6.9,7.2]}],"posthoc":"tukey","ciWidth":95}'
+run anovaOne '{"groups":[{"name":"Control","values":[5.1,4.9,5.4,5]},{"name":"DrugA","values":[6.1,6.4,5.9,6.2]},{"name":"DrugB","values":[7.1,7.4,6.9,7.2]}],"posthoc":"dunnett","ciWidth":95}'
+run anovaOne '{"groups":[{"name":"Control","values":[5.1,4.9,5.4,5]},{"name":"DrugA","values":[6.1,6.4,5.9,6.2]},{"name":"DrugB","values":[7.1,7.4,6.9,7.2]}],"posthoc":"none","ciWidth":95}'
+run anovaOne '{"groups":[{"name":"Control","values":[5.1,4.9,5.4,5]},{"name":"DrugA","values":[6.1,6.4,5.9,6.2]},{"name":"DrugB","values":[7.1,7.4,6.9,7.2]}],"pAdj":"by","ciWidth":95}'
+run anovaOne '{"groups":[{"name":"Control","values":[5.1,4.9,5.4,5]},{"name":"DrugA","values":[6.1,6.4,5.9,6.2]},{"name":"DrugB","values":[7.1,7.4,6.9,7.2]}],"pAdj":"hochberg","ciWidth":95}'
+run anovaTwo '{"values":[1,2,2,3,2,3,3,4,5,6,6,7,6,7,7,8],"factorA":["low","low","low","low","low","low","low","low","high","high","high","high","high","high","high","high"],"factorB":["ctrl","ctrl","ctrl","ctrl","trt","trt","trt","trt","ctrl","ctrl","ctrl","ctrl","trt","trt","trt","trt"],"replication":"auto","pAdj":"by"}'
+run anovaTwo '{"values":[1,2,2,3,2,3,3,4,5,6,6,7,6,7,7,8],"factorA":["low","low","low","low","low","low","low","low","high","high","high","high","high","high","high","high"],"factorB":["ctrl","ctrl","ctrl","ctrl","trt","trt","trt","trt","ctrl","ctrl","ctrl","ctrl","trt","trt","trt","trt"],"replication":"auto","pAdj":"hochberg"}'
+run kruskalWallis '{"groups":[{"name":"A","values":[2.1,2.4,2,2.8,2.3,2.5]},{"name":"B","values":[3.1,3.5,3,3.8,3.4]},{"name":"C","values":[4.2,4,4.8,4.5,4.7,4.1,4.4]}],"pAdj":"by"}'
+run kruskalWallis '{"groups":[{"name":"A","values":[2.1,2.4,2,2.8,2.3,2.5]},{"name":"B","values":[3.1,3.5,3,3.8,3.4]},{"name":"C","values":[4.2,4,4.8,4.5,4.7,4.1,4.4]}],"pAdj":"hochberg"}'
+run ttestMatrix '{"columns":[{"name":"A","values":[5.1,4.9,5.4,5,5.2,6.1]},{"name":"B","values":[4.2,4.5,4,4.8,4.3,4.6]},{"name":"C","values":[6.2,6.5,6,6.8,6.3,6.6]}],"welch":true,"ciWidth":95,"pAdj":"by"}'
+run ttestMatrix '{"columns":[{"name":"A","values":[5.1,4.9,5.4,5,5.2,6.1]},{"name":"B","values":[4.2,4.5,4,4.8,4.3,4.6]},{"name":"C","values":[6.2,6.5,6,6.8,6.3,6.6]}],"welch":true,"ciWidth":95,"pAdj":"hochberg"}'
+
 # Regression diagnostics + Results-style chaining ----------------------------
 # Run linreg through the protocol, verify every diagnostics array against
 # base R, then feed its residuals into normality and compare the Shapiro p
