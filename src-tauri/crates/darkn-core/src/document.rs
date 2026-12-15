@@ -46,6 +46,7 @@ pub enum Sheet {
     Data(SheetData),
     Results(SheetResults),
     Graph(SheetGraph),
+    Layout(SheetLayout),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -137,6 +138,24 @@ pub struct SheetGraph {
     pub spec: Value,
 }
 
+/// One position in a multi-panel figure layout. Null leaves the cell empty.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LayoutCell {
+    #[serde(default)]
+    pub graph_id: Option<String>,
+}
+
+/// A rows × cols grid of Graph sheet references, stored row-major.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SheetLayout {
+    pub id: String,
+    pub title: String,
+    pub rows: usize,
+    pub cols: usize,
+    #[serde(default)]
+    pub cells: Vec<LayoutCell>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -164,5 +183,20 @@ mod tests {
         assert_eq!(decoded.name, "Test");
         assert_eq!(decoded.sheets.len(), 1);
         assert!(matches!(decoded.sheets[0], Sheet::Data(_)));
+    }
+
+    #[test]
+    fn layout_sheet_roundtrip() {
+        let value = json!({
+            "type": "Layout",
+            "id": "layout-1",
+            "title": "Figure 1",
+            "rows": 1,
+            "cols": 2,
+            "cells": [{"graph_id": "graph-1"}, {"graph_id": null}],
+        });
+        let sheet: Sheet = serde_json::from_value(value.clone()).unwrap();
+        assert!(matches!(sheet, Sheet::Layout(_)));
+        assert_eq!(serde_json::to_value(sheet).unwrap(), value);
     }
 }

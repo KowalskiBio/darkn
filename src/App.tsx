@@ -11,7 +11,10 @@ import { DataSheetView } from "./components/DataSheetView";
 import { GraphDialog } from "./components/GraphDialog";
 import { GraphView } from "./components/GraphView";
 import { HelpDialog } from "./components/HelpDialog";
+import { ReportDialog } from "./components/ReportDialog";
 import { ImportDialog } from "./components/ImportDialog";
+import { LayoutEditor } from "./components/LayoutEditor";
+import { LayoutView } from "./components/LayoutView";
 import { Modal } from "./components/Modal";
 import { ResultsView } from "./components/ResultsView";
 import { SamplesGallery } from "./components/SamplesGallery";
@@ -20,12 +23,14 @@ import { createDemoProject } from "./lib/sampleData";
 import {
   createDataTable,
   createProject as createLocalProject,
+  layoutSheets,
   resultsSheets,
   type AnalysisSourceSnapshot,
   type Project,
   type Sheet,
   type SheetData,
   type SheetGraph,
+  type SheetLayout,
   type SheetResults,
   type TableKind,
 } from "./lib/model";
@@ -71,6 +76,7 @@ const AUTOSAVE_DEBOUNCE_MS = 800;
 type DialogState =
   | { type: "analysis"; tableId: string }
   | { type: "graph"; tableId: string }
+  | { type: "layout"; sheetId: string }
   | { type: "import" }
   | { type: "samples" }
   | null;
@@ -150,7 +156,10 @@ export default function App() {
     () => project.sheets[0]?.id ?? null,
   );
   const [dialog, setDialog] = useState<DialogState>(null);
+  const [pendingLayoutIds, setPendingLayoutIds] =
+    useState<ReadonlySet<string> | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
   const [newTableKind, setNewTableKind] = useState<TableKind>("column");
   const [sigDigits, setSigDigits] = useState(6);
   const [backendStatus, setBackendStatus] = useState("checking backend…");
@@ -722,6 +731,30 @@ export default function App() {
     openSheet(table);
   }
 
+  function addLayout() {
+    // The reducer mints the sheet id, so remember the existing layouts and
+    // open the newly created one as soon as the next project state arrives.
+    setPendingLayoutIds(
+      new Set(layoutSheets(projectRef.current).map((sheet) => sheet.id)),
+    );
+    dispatchTracked({ type: "layout/create", rows: 2, cols: 2 });
+  }
+
+  useEffect(() => {
+    if (pendingLayoutIds === null) {
+      return;
+    }
+    const created = layoutSheets(project).find(
+      (sheet) => !pendingLayoutIds.has(sheet.id),
+    );
+    if (created === undefined) {
+      return;
+    }
+    openSheet(created);
+    setDialog({ type: "layout", sheetId: created.id });
+    setPendingLayoutIds(null);
+  }, [project, pendingLayoutIds]);
+
   function deleteSheet(sheet: Sheet) {
     const confirmed = window.confirm(
       `Delete “${sheet.title}”? You can undo this with Edit > Undo.`,
@@ -731,13 +764,18 @@ export default function App() {
     }
     dispatchTracked({ type: "sheet/delete", sheetId: sheet.id });
     closeTab(sheet.id);
-    setDialog((current) =>
-      current !== null &&
-      "tableId" in current &&
-      current.tableId === sheet.id
-        ? null
-        : current,
-    );
+    setDialog((current) => {
+      if (current === null) {
+        return current;
+      }
+      if ("tableId" in current && current.tableId === sheet.id) {
+        return null;
+      }
+      if ("sheetId" in current && current.sheetId === sheet.id) {
+        return null;
+      }
+      return current;
+    });
   }
 
   function moveSheet(sheetId: string, dir: "up" | "down") {
@@ -922,6 +960,14 @@ export default function App() {
         )
       : undefined;
 
+  const dialogLayout: SheetLayout | undefined =
+    dialog?.type === "layout"
+      ? project.sheets.find(
+          (sheet): sheet is SheetLayout =>
+            sheet.id === dialog.sheetId && sheet.type === "Layout",
+        )
+      : undefined;
+
   const activeRunState =
     activeSheet?.type === "Results" ? runState[activeSheet.id] : undefined;
 
@@ -944,6 +990,13 @@ export default function App() {
           <option value="xy">XY</option>
           <option value="multiVariable">Multi-variable</option>
         </select>
+        <button
+          type="button"
+          onClick={addLayout}
+          title="Compose Graph sheets into a multi-panel figure"
+        >
+          + Layout
+        </button>
         <span className="toolbar-separator" />
         <button
           type="button"
@@ -958,6 +1011,13 @@ export default function App() {
           title="Insert a bundled sample dataset"
         >
           Samples
+        </button>
+        <button
+          type="button"
+          onClick={() => setReportOpen(true)}
+          title="Preview, download, or copy a full project report"
+        >
+          Report
         </button>
         <span className="toolbar-separator" />
         <button
@@ -1152,6 +1212,15 @@ export default function App() {
                 }
               />
             )}
+            {activeSheet?.type === "Layout" && (
+              <LayoutView
+                sheet={activeSheet}
+                project={project}
+                onEdit={() =>
+                  setDialog({ type: "layout", sheetId: activeSheet.id })
+                }
+              />
+            )}
           </section>
         </main>
       </div>
@@ -1229,6 +1298,37 @@ export default function App() {
             onCreated={onGraphCreated}
           />
         )}
+      {dialog?.type === "layout" && dialogLayout !== undefined && (
+        <LayoutEditor
+          key={dialogLayout.id}
+          project={project}
+          sheet={dialogLayout}
+          onGridChange={(rows, cols) =>
+            dispatchTracked({
+              type: "layout/setGrid",
+              sheetId: dialogLayout.id,
+              rows,
+              cols,
+            })
+          }
+          onCellChange={(index, graphId) =>
+            dispatchTracked({
+              type: "layout/setCell",
+              sheetId: dialogLayout.id,
+              index,
+              graphId,
+            })
+          }
+          onRemoveCell={(index) =>
+            dispatchTracked({
+              type: "layout/removeCell",
+              sheetId: dialogLayout.id,
+              index,
+            })
+          }
+          onClose={() => setDialog(null)}
+        />
+      )}
       {dialog?.type === "import" && (
         <ImportDialog
           onClose={() => setDialog(null)}
@@ -1243,6 +1343,9 @@ export default function App() {
         />
       )}
       {helpOpen && <HelpDialog onClose={() => setHelpOpen(false)} />}
+      {reportOpen && (
+        <ReportDialog project={project} onClose={() => setReportOpen(false)} />
+      )}
     </div>
   );
 }

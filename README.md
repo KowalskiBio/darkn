@@ -12,33 +12,53 @@ self-hosted web app — with all statistics computed by R.
 
 ## Features
 
-Editable data tables (XY, column/grouped, multi-variable; clipboard paste),
-28 built-in statistical analyses, publication-style graphs, and SVG/PDF
-export.
+Editable data tables (XY, column/grouped, multi-variable; clipboard paste,
+CSV/TSV import, derived columns, row labels), 37 built-in statistical
+analyses, analysis chaining from Results sheets, live recompute with
+stale-result tracking, publication-style graphs, and HTML/SVG/PDF export.
 
-**Analyses** (computed in R — `stats`, `survival`, `MASS`, `lme4`):
+**Analyses** (computed in R — `stats`, `survival`, `MASS`, `lme4`; 37 total):
 
-- Descriptives (mean, median, SD, SEM, geometric mean, CI, percentiles)
-- Normality: Shapiro–Wilk
-- One-sample, paired, and unpaired t-tests (with Welch correction)
-- Mann–Whitney U, Wilcoxon signed-rank, Friedman test
-- One-way and two-way ANOVA (with/without interaction, Tukey HSD),
-  repeated-measures ANOVA, ANCOVA, Kruskal–Wallis (with post-hoc tests)
-- Linear regression, logistic regression, ANCOVA, mixed-effects models
-  (lme4/REML), nonlinear regression (4-parameter logistic, one-site
-  binding, exponential decay, two-phase decay, quadratic)
-- Correlation: Pearson, Spearman, correlation matrix, partial correlation
-- Contingency tables: chi-square (with residuals), Fisher exact,
-  McNemar test
-- Outliers: Grubbs test, ROUT-style outlier detection (Motulsky & Brown,
-  2006)
-- Survival: Kaplan–Meier curves, logrank test, at-risk table, Cox
+- **Description:** descriptive statistics (N, mean, median, SD, SEM,
+  geometric mean, CI, percentiles) and Shapiro–Wilk normality
+- **t-tests:** one-sample, paired, unpaired (with Welch correction), and a
+  pairwise t-test matrix with p-value adjustment
+- **Nonparametric:** Mann–Whitney U, Wilcoxon signed-rank (paired and
+  one-sample), sign test, Friedman, Kruskal–Wallis with Dunn comparisons
+- **ANOVA:** one-way (with Tukey), two-way (with optional interaction),
+  repeated-measures one-way
+- **Comparison of means:** Welch one-way ANOVA
+- **Assumption checks:** Levene/Brown–Forsythe spread test and the
+  Wald–Wolfowitz runs test
+- **Regression:** linear, LOWESS/spline smoothing, nonlinear (4PL,
+  exponential decay, one-site binding, quadratic, Gaussian, two-phase
+  decay), ANCOVA (with optional interaction), random-intercept mixed models
+  (lme4), logistic
+- **Correlation:** Pearson/Spearman, correlation matrix, partial correlation
+- **Contingency:** chi-square with expected counts and residuals (Fisher
+  exact for 2×2), Fisher exact (R×C), McNemar
+- **Survival:** Kaplan–Meier curves, log-rank test, at-risk table, Cox
   proportional-hazards regression
-- Multiple t-test matrix with FDR/Bonferroni/Holm correction
+- **Outliers:** Grubbs test and ROUT-style outlier detection
+- **Agreement:** Bland–Altman bias and limits of agreement
+- **Diagnostic:** ROC curve with AUC and Youden cutoff
+- **Multivariate:** principal component analysis (PCA)
 
-**Graphs:** scatter/line, bar ± error bars, box plots, violin plots,
-survival step curves — with colorblind-safe/grayscale palettes, log
-scales, and export to SVG/PDF.
+**Graphs:** scatter/line, bar ± error bars (including XY replicate error
+bars), box, violin, survival step curves, grouped bar, and before/after
+paired plots — with colorblind-safe/grayscale palettes, log scales,
+row-label categorical axes, legend titles, points-over-bars rendering, and
+SVG/PDF export.
+
+**Workflow:** CSV/TSV import with derived columns, a samples gallery,
+analysis chaining from Results arrays, regression diagnostics (residual and
+Q–Q plots, flagged observations), undo/redo, sheet reorder/duplicate,
+results export (copy TSV / download CSV), in-app help with R references,
+and autosave recovery.
+
+- **Report export:** build a self-contained HTML project report (data
+  previews, analysis parameters and result tables, graph notes) from the
+  Report dialog, then print it to PDF from any browser.
 
 ## Architecture
 
@@ -150,8 +170,8 @@ guide (systemd user unit + nginx + certbot), as used in production.
 
 - More post-hoc comparisons (Dunnett, Šidák, Holm–Šídák via emmeans)
 - Dose–response curve fitting workflow with shared parameters
-- Import/export: CSV, Excel, XML-based project formats
-- Multi-panel figure layouts and publication-ready export presets
+- Import/export: Excel and XML-based project formats
+- Publication-ready export presets
 - Automation CLI for scripted analyses
 - Equation manager and custom model definitions
 

@@ -5,6 +5,7 @@ import {
   TABLE_KIND_LABELS,
   dataSheets,
   graphSheets,
+  layoutSheets,
   resultsSheets,
   type Project,
   type Sheet,
@@ -28,6 +29,8 @@ function sheetBadge(sheet: Sheet): string {
       return methodById(sheet.analysis.method)?.label ?? sheet.analysis.method;
     case "Graph":
       return GRAPH_TYPE_LABELS[sheet.spec.graphType];
+    case "Layout":
+      return `${sheet.rows}×${sheet.cols} layout`;
   }
 }
 
@@ -39,6 +42,8 @@ function sheetIcon(sheet: Sheet): string {
       return "∑";
     case "Graph":
       return "◫";
+    case "Layout":
+      return "▥";
   }
 }
 
@@ -204,6 +209,16 @@ export function Sidebar({
       <SheetGroup
         label="Graphs"
         sheets={graphSheets(project)}
+        selectedSheetId={selectedSheetId}
+        onSelect={onSelect}
+        onRename={onRename}
+        onDelete={onDelete}
+        onMove={onMove}
+        onDuplicate={onDuplicate}
+      />
+      <SheetGroup
+        label="Layouts"
+        sheets={layoutSheets(project)}
         selectedSheetId={selectedSheetId}
         onSelect={onSelect}
         onRename={onRename}

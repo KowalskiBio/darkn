@@ -1,6 +1,10 @@
 import {
   createColumn,
   createId,
+  createLayoutSheet,
+  isValidLayoutGrid,
+  layoutSheets,
+  resizeLayoutCells,
   rowCount,
   type Cell,
   type ColumnKind,
@@ -9,6 +13,7 @@ import {
   type Sheet,
   type SheetData,
   type SheetGraph,
+  type SheetLayout,
   type SheetResults,
 } from "../lib/model";
 import {
@@ -70,7 +75,21 @@ export type ProjectAction =
       source?: SheetResults["analysis"]["source"];
     }
   | { type: "graph/add"; sheet: SheetGraph }
-  | { type: "graph/updateSpec"; sheetId: string; spec: GraphSpec };
+  | { type: "graph/updateSpec"; sheetId: string; spec: GraphSpec }
+  | { type: "layout/create"; rows: number; cols: number }
+  | {
+      type: "layout/setCell";
+      sheetId: string;
+      index: number;
+      graphId: string | null;
+    }
+  | {
+      type: "layout/setGrid";
+      sheetId: string;
+      rows: number;
+      cols: number;
+    }
+  | { type: "layout/removeCell"; sheetId: string; index: number };
 
 function mapSheet(
   project: Project,
@@ -98,6 +117,22 @@ function mapDataSheet(
 ): Project {
   return mapSheet(project, sheetId, (sheet) =>
     sheet.type === "Data" ? update(sheet) : sheet,
+  );
+}
+
+function mapLayoutSheet(
+  project: Project,
+  sheetId: string,
+  update: (sheet: SheetLayout) => SheetLayout,
+): Project {
+  return mapSheet(project, sheetId, (sheet) =>
+    sheet.type === "Layout" ? update(sheet) : sheet,
+  );
+}
+
+function validCellIndex(sheet: SheetLayout, index: number): boolean {
+  return (
+    Number.isInteger(index) && index >= 0 && index < sheet.cells.length
   );
 }
 
@@ -407,6 +442,62 @@ export function projectReducer(
           ? { ...sheet, spec: action.spec }
           : sheet,
       );
+    case "layout/create": {
+      if (!isValidLayoutGrid(action.rows, action.cols)) {
+        return project;
+      }
+      const sheet = createLayoutSheet(
+        action.rows,
+        action.cols,
+        layoutSheets(project).length + 1,
+      );
+      return { ...project, sheets: [...project.sheets, sheet] };
+    }
+    case "layout/setCell":
+      return mapLayoutSheet(project, action.sheetId, (sheet) => {
+        if (
+          !validCellIndex(sheet, action.index) ||
+          sheet.cells[action.index].graphId === action.graphId
+        ) {
+          return sheet;
+        }
+        const cells = sheet.cells.slice();
+        cells[action.index] = { graphId: action.graphId };
+        return { ...sheet, cells };
+      });
+    case "layout/setGrid":
+      if (!isValidLayoutGrid(action.rows, action.cols)) {
+        return project;
+      }
+      return mapLayoutSheet(project, action.sheetId, (sheet) => {
+        if (sheet.rows === action.rows && sheet.cols === action.cols) {
+          return sheet;
+        }
+        return {
+          ...sheet,
+          rows: action.rows,
+          cols: action.cols,
+          cells: resizeLayoutCells(
+            sheet.cells,
+            sheet.rows,
+            sheet.cols,
+            action.rows,
+            action.cols,
+          ),
+        };
+      });
+    case "layout/removeCell":
+      return mapLayoutSheet(project, action.sheetId, (sheet) => {
+        if (
+          !validCellIndex(sheet, action.index) ||
+          sheet.cells[action.index].graphId === null
+        ) {
+          return sheet;
+        }
+        const cells = sheet.cells.slice();
+        cells[action.index] = { graphId: null };
+        return { ...sheet, cells };
+      });
     default:
       return project;
   }

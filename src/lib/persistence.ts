@@ -14,6 +14,7 @@ import {
   createColumn,
   createEmptyGraphSpec,
   createId,
+  normalizeLayoutGrid,
   rowCount,
   type AnalysisSourceSnapshot,
   type Cell,
@@ -21,10 +22,12 @@ import {
   type ColumnKind,
   type GraphSpec,
   type GraphType,
+  type LayoutCell,
   type Project,
   type Sheet,
   type SheetData,
   type SheetGraph,
+  type SheetLayout,
   type SheetResults,
   type TableKind,
 } from "./model";
@@ -233,6 +236,35 @@ function parseGraphSheet(record: Record<string, unknown>): SheetGraph {
   };
 }
 
+function parseLayoutCell(value: unknown): LayoutCell {
+  if (!isRecord(value)) {
+    return { graphId: null };
+  }
+  return {
+    graphId:
+      asString(value.graphId) ?? asString(value.graph_id) ?? null,
+  };
+}
+
+function parseLayoutSheet(record: Record<string, unknown>): SheetLayout {
+  const grid = normalizeLayoutGrid(
+    asNumber(record.rows) ?? 1,
+    asNumber(record.cols) ?? 1,
+  );
+  const storedCells = asArray(record.cells);
+  const cells = Array.from({ length: grid.rows * grid.cols }, (_, index) =>
+    parseLayoutCell(storedCells[index]),
+  );
+  return {
+    type: "Layout",
+    id: asString(record.id) ?? createId(),
+    title: asString(record.title) ?? "Layout",
+    rows: grid.rows,
+    cols: grid.cols,
+    cells,
+  };
+}
+
 function parseSheet(value: unknown): Sheet | null {
   if (!isRecord(value)) {
     return null;
@@ -244,6 +276,8 @@ function parseSheet(value: unknown): Sheet | null {
       return parseResultsSheet(value);
     case "Graph":
       return parseGraphSheet(value);
+    case "Layout":
+      return parseLayoutSheet(value);
     default:
       return null;
   }
@@ -304,7 +338,20 @@ interface WireGraphSheet {
   spec: GraphSpec;
 }
 
-type WireSheet = WireDataSheet | WireResultsSheet | WireGraphSheet;
+interface WireLayoutSheet {
+  type: "Layout";
+  id: string;
+  title: string;
+  rows: number;
+  cols: number;
+  cells: { graph_id: string | null }[];
+}
+
+type WireSheet =
+  | WireDataSheet
+  | WireResultsSheet
+  | WireGraphSheet
+  | WireLayoutSheet;
 
 export interface WireProject {
   version: number;
@@ -350,6 +397,15 @@ function serializeSheet(sheet: Sheet): WireSheet {
         title: sheet.title,
         table_id: sheet.tableId,
         spec: sheet.spec,
+      };
+    case "Layout":
+      return {
+        type: "Layout",
+        id: sheet.id,
+        title: sheet.title,
+        rows: sheet.rows,
+        cols: sheet.cols,
+        cells: sheet.cells.map((cell) => ({ graph_id: cell.graphId })),
       };
   }
 }

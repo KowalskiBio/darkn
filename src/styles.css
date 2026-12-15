@@ -1708,3 +1708,160 @@ button:focus-visible {
   font-size: 11px;
   overflow-wrap: anywhere;
 }
+
+/* --------------------------- multi-panel layouts -------------------------- */
+
+.layout-plot-wrap {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.layout-plot-wrap .plot-container {
+  flex: 1;
+  min-height: 0;
+}
+
+.layout-empty-hint {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  text-align: center;
+  color: var(--text-muted);
+}
+
+.layout-empty-hint p {
+  margin: 2px 0;
+}
+
+.layout-letter-toggle {
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+.layout-errors {
+  color: var(--danger);
+}
+
+.layout-editor {
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr);
+  gap: 14px;
+  min-height: 440px;
+}
+
+.layout-editor-sidebar {
+  min-height: 0;
+  max-height: 64vh;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.layout-editor-section {
+  margin-bottom: 16px;
+}
+
+.layout-editor-section h3 {
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.layout-grid-controls {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.layout-graph-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.layout-graph-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+  cursor: grab;
+}
+
+.layout-graph-chip:active {
+  cursor: grabbing;
+}
+
+.layout-graph-chip-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.layout-cell-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.layout-cell-row {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  padding: 4px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+}
+
+.layout-cell-row.drag-over {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.layout-cell-letter {
+  font-weight: 700;
+  text-align: center;
+}
+
+.layout-editor-preview {
+  display: flex;
+  min-width: 0;
+  min-height: 420px;
+  max-height: 64vh;
+}
+
+.layout-editor-preview .layout-plot-wrap {
+  flex: 1;
+}
+
+.layout-editor-preview .plot-container {
+  min-height: 400px;
+}
+
+@media (max-width: 800px) {
+  .layout-editor {
+    grid-template-columns: 1fr;
+  }
+
+  .layout-editor-preview {
+    max-height: none;
+  }
+}
+
+.layout-view .graph-main {
+  flex: 1;
+  min-height: 0;
+}

@@ -207,7 +207,28 @@ export interface SheetGraph {
   spec: GraphSpec;
 }
 
-export type Sheet = SheetData | SheetResults | SheetGraph;
+/** One position in a multi-panel figure layout. Null leaves the cell empty. */
+export interface LayoutCell {
+  graphId: string | null;
+}
+
+/**
+ * A publication-figure sheet: a rows × cols grid of Graph sheet references.
+ * Cells are stored row-major (left-to-right, top-to-bottom) and may be empty.
+ */
+export interface SheetLayout {
+  type: "Layout";
+  id: string;
+  title: string;
+  cells: LayoutCell[];
+  rows: number;
+  cols: number;
+}
+
+export type Sheet = SheetData | SheetResults | SheetGraph | SheetLayout;
+
+/** Layout grids are intentionally small: at most six panels per figure. */
+export const MAX_LAYOUT_CELLS = 6;
 
 export interface Project {
   version: number;
@@ -305,6 +326,81 @@ export function createEmptyGraphSpec(graphType: GraphType): GraphSpec {
   };
 }
 
+export function isValidLayoutGrid(rows: number, cols: number): boolean {
+  return (
+    Number.isInteger(rows) &&
+    Number.isInteger(cols) &&
+    rows >= 1 &&
+    cols >= 1 &&
+    rows * cols <= MAX_LAYOUT_CELLS
+  );
+}
+
+export function createLayoutCells(rows: number, cols: number): LayoutCell[] {
+  return Array.from({ length: rows * cols }, () => ({ graphId: null }));
+}
+
+/**
+ * Resize a layout while keeping assignments at the same row/column. New
+ * positions are empty; positions outside the new grid are dropped.
+ */
+export function resizeLayoutCells(
+  cells: readonly LayoutCell[],
+  oldRows: number,
+  oldCols: number,
+  rows: number,
+  cols: number,
+): LayoutCell[] {
+  const next = createLayoutCells(rows, cols);
+  const copyRows = Math.min(oldRows, rows);
+  const copyCols = Math.min(oldCols, cols);
+  for (let row = 0; row < copyRows; row += 1) {
+    for (let col = 0; col < copyCols; col += 1) {
+      const source = cells[row * oldCols + col];
+      if (source !== undefined) {
+        next[row * cols + col] = { graphId: source.graphId };
+      }
+    }
+  }
+  return next;
+}
+
+export function createLayoutSheet(
+  rows: number,
+  cols: number,
+  index: number,
+): SheetLayout {
+  return {
+    type: "Layout",
+    id: createId(),
+    title: `Layout ${index}`,
+    cells: createLayoutCells(rows, cols),
+    rows,
+    cols,
+  };
+}
+
+/** Coerce arbitrary persisted/user input into a valid ≤6-cell grid. */
+export function normalizeLayoutGrid(
+  rows: number,
+  cols: number,
+): { rows: number; cols: number } {
+  let nextRows = Number.isFinite(rows) ? Math.trunc(rows) : 1;
+  let nextCols = Number.isFinite(cols) ? Math.trunc(cols) : 1;
+  nextRows = Math.min(MAX_LAYOUT_CELLS, Math.max(1, nextRows));
+  nextCols = Math.min(MAX_LAYOUT_CELLS, Math.max(1, nextCols));
+  while (nextRows * nextCols > MAX_LAYOUT_CELLS) {
+    if (nextCols >= nextRows && nextCols > 1) {
+      nextCols -= 1;
+    } else if (nextRows > 1) {
+      nextRows -= 1;
+    } else {
+      break;
+    }
+  }
+  return { rows: nextRows, cols: nextCols };
+}
+
 export function rowCount(sheet: SheetData): number {
   return sheet.columns.reduce(
     (max, column) => Math.max(max, column.values.length),
@@ -348,5 +444,11 @@ export function resultsSheets(project: Project): SheetResults[] {
 export function graphSheets(project: Project): SheetGraph[] {
   return project.sheets.filter(
     (sheet): sheet is SheetGraph => sheet.type === "Graph",
+  );
+}
+
+export function layoutSheets(project: Project): SheetLayout[] {
+  return project.sheets.filter(
+    (sheet): sheet is SheetLayout => sheet.type === "Layout",
   );
 }
