@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { PlotlyModule } from "../components/PlotlyPlot";
 
 export interface ExportFilter {
   name: string;
@@ -18,21 +19,6 @@ export interface ExportOptions extends ExportDimensions {
   defaultName: string;
 }
 
-type PlotlyModule = typeof import("plotly.js");
-
-let plotlyPromise: Promise<PlotlyModule> | null = null;
-
-/** Load Plotly on demand so the export helpers stay out of the main chunk. */
-function loadPlotly(): Promise<PlotlyModule> {
-  if (plotlyPromise === null) {
-    plotlyPromise = import("plotly.js").then((module) => {
-      const withDefault = module as unknown as { default?: PlotlyModule };
-      return withDefault.default ?? (module as unknown as PlotlyModule);
-    });
-  }
-  return plotlyPromise;
-}
-
 export function graphDimensions(graphDiv: HTMLElement): ExportDimensions {
   const rect = graphDiv.getBoundingClientRect();
   const width = graphDiv.clientWidth || rect.width || 800;
@@ -41,6 +27,12 @@ export function graphDimensions(graphDiv: HTMLElement): ExportDimensions {
     width: Math.max(1, Math.round(width)),
     height: Math.max(1, Math.round(height)),
   };
+}
+
+/** Share the component's singleton loader without pulling it into this chunk. */
+async function loadPlotlyForExport(): Promise<PlotlyModule> {
+  const { loadPlotly } = await import("../components/PlotlyPlot");
+  return loadPlotly();
 }
 
 function decodeBase64(payload: string): Uint8Array {
@@ -191,7 +183,7 @@ export async function exportSVG(
   height?: number,
 ): Promise<Uint8Array> {
   const dimensions = graphDimensions(graphDiv);
-  const plotly = await loadPlotly();
+  const plotly = await loadPlotlyForExport();
   const dataUrl = await plotly.toImage(graphDiv, {
     format: "svg",
     width: width ?? dimensions.width,
@@ -215,7 +207,7 @@ export async function exportPNG(
   const dimensions = graphDimensions(graphDiv);
   const baseWidth = width ?? dimensions.width;
   const baseHeight = height ?? dimensions.height;
-  const plotly = await loadPlotly();
+  const plotly = await loadPlotlyForExport();
   const dataUrl = await plotly.toImage(graphDiv, {
     format: "png",
     width: Math.max(1, Math.round(baseWidth * scale)),
