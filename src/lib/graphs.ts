@@ -1,0 +1,2084 @@
+import type * as Plotly from "plotly.js";
+import {
+  findColumn,
+  numericValues,
+  type AxisScale,
+  type AxisStyle,
+  type Column,
+  type ErrorBarMode,
+  type ErrorBarSource,
+  type FontFamilyId,
+  type GraphBackground,
+  type GraphSpec,
+  type GraphStyle,
+  type LegendPosition,
+  type PairedMode,
+  type PaletteId,
+  type Project,
+  type SheetData,
+  type SheetResults,
+} from "./model";
+import {
+  columnarRows,
+  finitePairs,
+  isRecord,
+  parseAnova,
+  parseSurvival,
+  type GroupStat,
+} from "./rresults";
+
+export interface PlotGroupExtent {
+  /** Names this x position can be matched by (column title / group label). */
+  names: string[];
+  center: number;
+  top: number;
+  bottom: number;
+  mean?: number;
+  includeZero?: boolean;
+}
+
+export interface PlotModel {
+  data: Plotly.Data[];
+  layout: Partial<Plotly.Layout>;
+  config: Partial<Plotly.Config>;
+  /** Categorical group geometry used to place significance brackets. */
+  groupExtents?: PlotGroupExtent[];
+}
+
+export type PlotModelResult =
+  | { ok: true; model: PlotModel }
+  | { ok: false; error: string };
+
+export const PLOT_CONFIG: Partial<Plotly.Config> = {
+  responsive: true,
+  displaylogo: false,
+  modeBarButtonsToRemove: ["lasso2d", "select2d"],
+  toImageButtonOptions: { format: "svg" },
+};
+
+export const FONT_FAMILIES: { id: FontFamilyId; label: string; css: string }[] = [
+  {
+    id: "helvetica",
+    label: "Helvetica",
+    css: 'Helvetica, "Helvetica Neue", Arial, sans-serif',
+  },
+  {
+    id: "arial",
+    label: "Arial",
+    css: 'Arial, "Helvetica Neue", Helvetica, sans-serif',
+  },
+  {
+    id: "times",
+    label: "Times",
+    css: '"Times New Roman", Times, serif',
+  },
+  {
+    id: "georgia",
+    label: "Georgia",
+    css: 'Georgia, "Times New Roman", serif',
+  },
+];
+
+const CLASSIC_COLORS = [
+  "#1f77b4",
+  "#d62728",
+  "#2ca02c",
+  "#9467bd",
+  "#ff7f0e",
+  "#17becf",
+  "#8c564b",
+  "#e377c2",
+];
+
+export const PALETTES: Record<PaletteId, string[]> = {
+  // Okabe–Ito colorblind-safe palette.
+  colorblind: [
+    "#0072B2",
+    "#E69F00",
+    "#009E73",
+    "#D55E00",
+    "#CC79A7",
+    "#56B4E9",
+    "#F0E442",
+    "#000000",
+  ],
+  grayscale: [
+    "#111111",
+    "#555555",
+    "#888888",
+    "#BBBBBB",
+    "#333333",
+    "#777777",
+    "#AAAAAA",
+    "#000000",
+  ],
+  classic: CLASSIC_COLORS,
+};
+
+const DEFAULT_AXIS: AxisStyle = {
+  title: "",
+  autoRange: true,
+  min: null,
+  max: null,
+  scale: "linear",
+  tickInterval: null,
+  tickFontSize: 12,
+  minorTicks: false,
+  showLine: true,
+  showGrid: false,
+};
+
+export function createDefaultGraphStyle(): GraphStyle {
+  return {
+    xAxis: { ...DEFAULT_AXIS },
+    yAxis: { ...DEFAULT_AXIS },
+    font: { family: "arial", baseSize: 12, titleSize: 16 },
+    series: {
+      palette: "colorblind",
+      markerSize: 9,
+      markerOpacity: 1,
+      lineWidth: 2,
+      barGap: 0.45,
+    },
+    errorBars: { source: "none", mode: "sem" },
+    legend: { show: true, position: "top", fontSize: 11 },
+    title: { show: true, text: "", subtitle: "" },
+    background: "white",
+    significance: { show: false, showNs: false },
+  };
+}
+
+export const DEFAULT_GRAPH_STYLE: GraphStyle = createDefaultGraphStyle();
+
+/* ----------------------------- spec helpers ----------------------------- */
+
+function asString(value: unknown, fallback: string): string {
+  return typeof value === "string" ? value : fallback;
+}
+
+function asBoolean(value: unknown, fallback: boolean): boolean {
+  return typeof value === "boolean" ? value : fallback;
+}
+
+function asFiniteNumber(value: unknown, fallback: number): number {
+  return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+}
+
+function asNullableNumber(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function asOneOf<T extends string>(
+  value: unknown,
+  allowed: readonly T[],
+  fallback: T,
+): T {
+  return typeof value === "string" && (allowed as readonly string[]).includes(value)
+    ? (value as T)
+    : fallback;
+}
+
+function record(value: unknown): Record<string, unknown> {
+  return isRecord(value) ? value : {};
+}
+
+function mergeAxis(value: unknown, fallback: AxisStyle): AxisStyle {
+  const raw = record(value);
+  return {
+    title: asString(raw.title, fallback.title),
+    autoRange: asBoolean(raw.autoRange, fallback.autoRange),
+    min: asNullableNumber(raw.min),
+    max: asNullableNumber(raw.max),
+    scale: asOneOf<AxisScale>(raw.scale, ["linear", "log10", "log2"], fallback.scale),
+    tickInterval: asNullableNumber(raw.tickInterval),
+    tickFontSize: asFiniteNumber(raw.tickFontSize, fallback.tickFontSize),
+    minorTicks: asBoolean(raw.minorTicks, fallback.minorTicks),
+    showLine: asBoolean(raw.showLine, fallback.showLine),
+    showGrid: asBoolean(raw.showGrid, fallback.showGrid),
+  };
+}
+
+/**
+ * Merge a possibly-partial / legacy style blob with defaults. Unknown or
+ * malformed fields fall back silently, which keeps old project files safe.
+ */
+export function resolveGraphStyle(spec: GraphSpec): GraphStyle {
+  const defaults = createDefaultGraphStyle();
+  const rawStyle = (spec as { style?: unknown }).style;
+  const hasStyle = isRecord(rawStyle);
+  const raw = record(rawStyle);
+
+  const font = record(raw.font);
+  const series = record(raw.series);
+  const errorBars = record(raw.errorBars);
+  const legend = record(raw.legend);
+  const title = record(raw.title);
+  const significance = record(raw.significance);
+
+  // Graphs saved before the style panel stored only a linked ANOVA result.
+  // Preserve their automatic error bars until the user saves an explicit
+  // style with a different source.
+  const defaultErrorSource: ErrorBarSource =
+    spec.linkedResultId !== null &&
+    (!hasStyle || !("source" in errorBars))
+      ? "results"
+      : "none";
+
+  return {
+    xAxis: mergeAxis(raw.xAxis, defaults.xAxis),
+    yAxis: mergeAxis(raw.yAxis, defaults.yAxis),
+    font: {
+      family: asOneOf<FontFamilyId>(
+        font.family,
+        ["helvetica", "arial", "times", "georgia"],
+        defaults.font.family,
+      ),
+      baseSize: asFiniteNumber(font.baseSize, defaults.font.baseSize),
+      titleSize: asFiniteNumber(font.titleSize, defaults.font.titleSize),
+    },
+    series: {
+      palette: asOneOf<PaletteId>(
+        series.palette,
+        ["colorblind", "grayscale", "classic"],
+        defaults.series.palette,
+      ),
+      markerSize: asFiniteNumber(series.markerSize, defaults.series.markerSize),
+      markerOpacity: Math.min(
+        1,
+        Math.max(0, asFiniteNumber(series.markerOpacity, defaults.series.markerOpacity)),
+      ),
+      lineWidth: asFiniteNumber(series.lineWidth, defaults.series.lineWidth),
+      barGap: Math.min(
+        0.95,
+        Math.max(0, asFiniteNumber(series.barGap, defaults.series.barGap)),
+      ),
+    },
+    errorBars: {
+      source: asOneOf<ErrorBarSource>(
+        errorBars.source,
+        ["none", "results", "column"],
+        defaultErrorSource,
+      ),
+      mode: asOneOf<ErrorBarMode>(
+        errorBars.mode,
+        ["sd", "sem", "ci95"],
+        defaults.errorBars.mode,
+      ),
+    },
+    legend: {
+      show: asBoolean(legend.show, defaults.legend.show),
+      position: asOneOf<LegendPosition>(
+        legend.position,
+        ["top", "right", "bottom", "inside"],
+        defaults.legend.position,
+      ),
+      fontSize: asFiniteNumber(legend.fontSize, defaults.legend.fontSize),
+    },
+    title: {
+      show: asBoolean(title.show, defaults.title.show),
+      text: asString(title.text, defaults.title.text),
+      subtitle: asString(title.subtitle, defaults.title.subtitle),
+    },
+    background: asOneOf<GraphBackground>(
+      raw.background,
+      ["white", "transparent", "lightGray"],
+      defaults.background,
+    ),
+    significance: {
+      show: asBoolean(significance.show, defaults.significance.show),
+      showNs: asBoolean(significance.showNs, defaults.significance.showNs),
+    },
+  };
+}
+
+export function withGraphStyle(spec: GraphSpec, style: GraphStyle): GraphSpec {
+  return { ...spec, style };
+}
+
+export function resolvePairedMode(spec: GraphSpec): PairedMode {
+  if (spec.pairedMode === "columns" || spec.pairedMode === "label") {
+    return spec.pairedMode;
+  }
+  return spec.yColumnIds.length >= 2 ? "columns" : "label";
+}
+
+/* ------------------------------ primitives ------------------------------ */
+
+function colorAt(palette: PaletteId, index: number): string {
+  const colors = PALETTES[palette];
+  return colors[index % colors.length];
+}
+
+function fontFamilyCss(id: FontFamilyId): string {
+  return (
+    FONT_FAMILIES.find((family) => family.id === id)?.css ??
+    FONT_FAMILIES[1].css
+  );
+}
+
+function mean(values: number[]): number | null {
+  if (values.length === 0) {
+    return null;
+  }
+  return values.reduce((sum, value) => sum + value, 0) / values.length;
+}
+
+function selectedColumns(table: SheetData, ids: string[]): Column[] {
+  return ids
+    .map((id) => findColumn(table, id))
+    .filter((column): column is Column => column !== undefined);
+}
+
+function pairedColumnValuesWithRows(
+  xColumn: Column,
+  yColumn: Column,
+): { x: number[]; y: number[]; rows: number[] } {
+  const x: number[] = [];
+  const y: number[] = [];
+  const rows: number[] = [];
+  const length = Math.max(xColumn.values.length, yColumn.values.length);
+  for (let index = 0; index < length; index += 1) {
+    const xv = xColumn.values[index];
+    const yv = yColumn.values[index];
+    if (
+      typeof xv === "number" &&
+      Number.isFinite(xv) &&
+      typeof yv === "number" &&
+      Number.isFinite(yv)
+    ) {
+      x.push(xv);
+      y.push(yv);
+      rows.push(index);
+    }
+  }
+  return { x, y, rows };
+}
+
+function labelText(value: unknown): string {
+  if (typeof value === "string") {
+    return value;
+  }
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return String(value);
+  }
+  return "";
+}
+
+function uniqueLevels(column: Column): string[] {
+  const seen = new Set<string>();
+  const levels: string[] = [];
+  for (const value of column.values) {
+    const label = labelText(value);
+    if (label !== "" && !seen.has(label)) {
+      seen.add(label);
+      levels.push(label);
+    }
+  }
+  return levels;
+}
+
+/* ------------------------------- error bars ------------------------------ */
+
+interface ErrorAmount {
+  upper: number;
+  lower: number;
+}
+
+function groupStatFor(
+  stats: GroupStat[] | null,
+  names: string[],
+  index: number,
+): GroupStat | null {
+  if (stats === null || stats.length === 0) {
+    return null;
+  }
+  const wanted = names.map((name) => name.trim().toLowerCase());
+  const match = stats.find((stat) =>
+    wanted.includes(stat.name.trim().toLowerCase()),
+  );
+  return match ?? stats[index] ?? null;
+}
+
+function errorFromStat(
+  stat: GroupStat | null,
+  mode: ErrorBarMode,
+): ErrorAmount | null {
+  if (stat === null) {
+    return null;
+  }
+  const sd = stat.sd !== null && Number.isFinite(stat.sd) ? Math.abs(stat.sd) : null;
+  const reportedSem =
+    stat.sem !== null && Number.isFinite(stat.sem) ? Math.abs(stat.sem) : null;
+  const n = stat.n !== null && Number.isFinite(stat.n) ? stat.n : null;
+  // R's ANOVA groupStats currently stores n/mean/sd; derive SEM so all three
+  // modes are meaningful without requiring an analysis-schema change.
+  const derivedSem =
+    reportedSem ??
+    (sd !== null && n !== null && n > 1 ? sd / Math.sqrt(n) : null);
+  const sem = derivedSem ?? sd;
+
+  if (mode === "sd") {
+    return sd !== null ? { upper: sd, lower: sd } : null;
+  }
+  if (mode === "sem") {
+    return sem !== null ? { upper: sem, lower: sem } : null;
+  }
+  if (
+    stat.ciLow !== null &&
+    stat.ciHigh !== null &&
+    stat.mean !== null &&
+    Number.isFinite(stat.ciLow) &&
+    Number.isFinite(stat.ciHigh) &&
+    Number.isFinite(stat.mean)
+  ) {
+    return {
+      upper: Math.max(0, stat.ciHigh - stat.mean),
+      lower: Math.max(0, stat.mean - stat.ciLow),
+    };
+  }
+  if (sem === null) {
+    return null;
+  }
+  // No stored CI: use the normal approximation around the mean.
+  const halfWidth = 1.96 * sem;
+  return { upper: halfWidth, lower: halfWidth };
+}
+
+function normalizeTitle(value: string): string {
+  return value.toLowerCase().replace(/[^a-z0-9]+/g, "");
+}
+
+/**
+ * Find a dedicated SD/SEM column for a series by title, e.g. "Control SD"
+ * or "SD(Control)". Returns undefined when no reasonable match exists.
+ */
+export function findErrorColumn(
+  table: SheetData,
+  seriesTitle: string,
+): Column | undefined {
+  const target = normalizeTitle(seriesTitle);
+  if (target === "") {
+    return undefined;
+  }
+  const candidates = table.columns.filter((column) => {
+    const title = normalizeTitle(column.title);
+    return (
+      title !== target &&
+      (title.includes("sd") || title.includes("sem") || title.includes("stderr"))
+    );
+  });
+  const exact = candidates.find((column) => {
+    const title = normalizeTitle(column.title);
+    return (
+      title === `${target}sd` ||
+      title === `sd${target}` ||
+      title === `${target}sem` ||
+      title === `sem${target}` ||
+      title === `${target}stderr` ||
+      title === `stderr${target}`
+    );
+  });
+  if (exact !== undefined) {
+    return exact;
+  }
+  const contains = candidates.find((column) =>
+    normalizeTitle(column.title).includes(target),
+  );
+  if (contains !== undefined) {
+    return contains;
+  }
+  return candidates.length === 1 ? candidates[0] : undefined;
+}
+
+function columnErrorAmount(column: Column | undefined): ErrorAmount | null {
+  if (column === undefined) {
+    return null;
+  }
+  const value = mean(numericValues(column).map((entry) => Math.abs(entry)));
+  return value !== null ? { upper: value, lower: value } : null;
+}
+
+function rowErrorAmount(
+  column: Column | undefined,
+  row: number,
+): ErrorAmount | null {
+  if (column === undefined) {
+    return null;
+  }
+  const raw = column.values[row];
+  if (typeof raw !== "number" || !Number.isFinite(raw)) {
+    return null;
+  }
+  const value = Math.abs(raw);
+  return { upper: value, lower: value };
+}
+
+function linkedResult(spec: GraphSpec, project: Project): SheetResults | null {
+  if (spec.linkedResultId === null) {
+    return null;
+  }
+  const sheet = project.sheets.find(
+    (candidate) =>
+      candidate.id === spec.linkedResultId && candidate.type === "Results",
+  );
+  return sheet !== undefined && sheet.type === "Results" ? sheet : null;
+}
+
+function linkedGroupStats(
+  spec: GraphSpec,
+  project: Project,
+): GroupStat[] | null {
+  const result = linkedResult(spec, project);
+  return result === null ? null : parseAnova(result.output).groupStats;
+}
+
+function errorBarTrace(
+  amounts: (ErrorAmount | null)[],
+  color: string,
+): Plotly.PlotData["error_y"] | undefined {
+  if (!amounts.some((amount) => amount !== null)) {
+    return undefined;
+  }
+  return {
+    type: "data",
+    symmetric: false,
+    array: amounts.map((amount) => amount?.upper ?? 0),
+    arrayminus: amounts.map((amount) => amount?.lower ?? 0),
+    visible: true,
+    thickness: 1.5,
+    width: 5,
+    color,
+  };
+}
+
+/* -------------------------------- layout -------------------------------- */
+
+function axisLayout(
+  axis: AxisStyle,
+  fallbackTitle: string,
+  style: GraphStyle,
+): Partial<Plotly.LayoutAxis> {
+  const family = fontFamilyCss(style.font.family);
+  const isLog = axis.scale !== "linear";
+  const result: Partial<Plotly.LayoutAxis> = {
+    title: {
+      text: axis.title.trim() !== "" ? axis.title : fallbackTitle,
+      font: { size: style.font.baseSize + 1, family, color: "#1f2430" },
+    },
+    type: isLog ? "log" : "linear",
+    showline: axis.showLine,
+    linewidth: 1,
+    linecolor: "#333333",
+    mirror: axis.showLine,
+    ticks: "outside",
+    tickcolor: "#333333",
+    tickfont: { size: axis.tickFontSize, family, color: "#1f2430" },
+    zeroline: false,
+    showgrid: axis.showGrid,
+    gridcolor: "#dfe2e8",
+    autorange: true,
+  };
+
+  if (!axis.autoRange && axis.min !== null && axis.max !== null) {
+    if (isLog) {
+      if (axis.min > 0 && axis.max > 0 && axis.min !== axis.max) {
+        result.range = [Math.log10(axis.min), Math.log10(axis.max)];
+        result.autorange = false;
+      }
+    } else if (axis.min !== axis.max) {
+      result.range = [axis.min, axis.max];
+      result.autorange = false;
+    }
+  }
+
+  if (axis.scale === "log2") {
+    const powers =
+      axis.tickInterval !== null && axis.tickInterval > 0
+        ? axis.tickInterval
+        : 1;
+    result.tickmode = "linear";
+    result.dtick = Math.log10(2) * powers;
+  } else if (axis.tickInterval !== null && axis.tickInterval > 0) {
+    result.tickmode = "linear";
+    result.dtick = axis.tickInterval;
+  }
+
+  if (isLog && axis.minorTicks) {
+    result.minor = {
+      ticks: "outside",
+      tickcolor: "#333333",
+      showgrid: axis.showGrid,
+      gridcolor: "#e5e7eb",
+    };
+  }
+  return result;
+}
+
+function backgroundColors(background: GraphBackground): {
+  paper: string;
+  plot: string;
+} {
+  switch (background) {
+    case "transparent":
+      return { paper: "rgba(0,0,0,0)", plot: "rgba(0,0,0,0)" };
+    case "lightGray":
+      return { paper: "#f3f4f6", plot: "#f3f4f6" };
+    case "white":
+      return { paper: "#ffffff", plot: "#ffffff" };
+  }
+}
+
+function legendLayout(
+  style: GraphStyle,
+): Partial<Plotly.Layout["legend"]> {
+  const base = {
+    font: {
+      size: style.legend.fontSize,
+      family: fontFamilyCss(style.font.family),
+      color: "#1f2430",
+    },
+  };
+  switch (style.legend.position) {
+    case "top":
+      return {
+        ...base,
+        orientation: "h",
+        x: 0,
+        y: 1.02,
+        xanchor: "left",
+        yanchor: "bottom",
+      };
+    case "bottom":
+      return {
+        ...base,
+        orientation: "h",
+        x: 0,
+        y: -0.2,
+        xanchor: "left",
+        yanchor: "top",
+      };
+    case "right":
+      return {
+        ...base,
+        orientation: "v",
+        x: 1.02,
+        y: 1,
+        xanchor: "left",
+        yanchor: "top",
+      };
+    case "inside":
+      return {
+        ...base,
+        orientation: "v",
+        x: 0.98,
+        y: 0.98,
+        xanchor: "right",
+        yanchor: "top",
+        bgcolor: "rgba(255,255,255,0.75)",
+        bordercolor: "#c9ced8",
+        borderwidth: 1,
+      };
+  }
+}
+
+function baseLayout(
+  xTitle: string,
+  yTitle: string,
+  style: GraphStyle,
+  graphTitle: string,
+): Partial<Plotly.Layout> {
+  const family = fontFamilyCss(style.font.family);
+  const background = backgroundColors(style.background);
+  const titleText = style.title.show
+    ? style.title.text.trim() !== ""
+      ? style.title.text
+      : graphTitle
+    : "";
+  const hasTitle = titleText.trim() !== "";
+  const hasSubtitle = style.title.subtitle.trim() !== "";
+
+  const margin = { l: 64, r: 24, t: 28, b: 56 };
+  if (hasTitle) {
+    margin.t = hasSubtitle ? 82 : 62;
+  }
+  if (style.legend.show && style.legend.position === "right") {
+    margin.r = 150;
+  }
+  if (style.legend.show && style.legend.position === "bottom") {
+    margin.b = 92;
+  }
+
+  return {
+    autosize: true,
+    paper_bgcolor: background.paper,
+    plot_bgcolor: background.plot,
+    font: {
+      family,
+      size: style.font.baseSize,
+      color: "#1f2430",
+    },
+    margin,
+    xaxis: axisLayout(style.xAxis, xTitle, style),
+    yaxis: axisLayout(style.yAxis, yTitle, style),
+    showlegend: style.legend.show,
+    legend: legendLayout(style),
+    title: {
+      text: titleText,
+      font: { family, size: style.font.titleSize, color: "#1f2430" },
+      subtitle: hasSubtitle
+        ? {
+            text: style.title.subtitle,
+            font: {
+              family,
+              size: Math.max(10, style.font.baseSize),
+              color: "#6b7280",
+            },
+          }
+        : { text: "" },
+      x: 0.5,
+      xanchor: "center",
+    },
+  };
+}
+
+/* ------------------------------- builders ------------------------------- */
+
+function buildScatter(
+  spec: GraphSpec,
+  table: SheetData,
+  project: Project,
+  mode: "markers" | "lines+markers",
+  style: GraphStyle,
+  graphTitle: string,
+): PlotModelResult {
+  const xColumn = findColumn(table, spec.xColumnId);
+  if (xColumn === undefined) {
+    return { ok: false, error: "The X column for this graph no longer exists." };
+  }
+  const yColumns = selectedColumns(table, spec.yColumnIds);
+  if (yColumns.length === 0) {
+    return { ok: false, error: "No Y columns are mapped for this graph." };
+  }
+
+  const groupStats =
+    style.errorBars.source === "results" ? linkedGroupStats(spec, project) : null;
+  const traces: Plotly.Data[] = [];
+  const extentByX = new Map<
+    number,
+    { top: number; bottom: number; names: string[] }
+  >();
+
+  yColumns.forEach((yColumn, index) => {
+    const { x, y, rows } = pairedColumnValuesWithRows(xColumn, yColumn);
+    if (x.length === 0) {
+      return;
+    }
+    let points = x.map((xv, pointIndex) => ({
+      x: xv,
+      y: y[pointIndex],
+      row: rows[pointIndex],
+    }));
+    if (mode === "lines+markers") {
+      points = points.sort((a, b) => a.x - b.x);
+    }
+    const color = colorAt(style.series.palette, index);
+
+    let errorAmounts: (ErrorAmount | null)[] | null = null;
+    if (style.errorBars.source === "column") {
+      const sdColumn = findErrorColumn(table, yColumn.title);
+      errorAmounts = points.map((point) => rowErrorAmount(sdColumn, point.row));
+    } else if (style.errorBars.source === "results") {
+      const stat = groupStatFor(groupStats, [yColumn.title], index);
+      const amount = errorFromStat(stat, style.errorBars.mode);
+      errorAmounts = points.map(() => amount);
+    }
+
+    traces.push({
+      type: "scatter",
+      mode,
+      name: yColumn.title,
+      x: points.map((point) => point.x),
+      y: points.map((point) => point.y),
+      marker: {
+        color,
+        size: style.series.markerSize,
+        opacity: style.series.markerOpacity,
+        symbol: "circle-open",
+        line: { width: 1.5, color },
+      },
+      line: { color, width: style.series.lineWidth },
+      error_y: errorBarTrace(errorAmounts ?? [], color),
+    });
+
+    points.forEach((point) => {
+      const existing = extentByX.get(point.x) ?? {
+        top: point.y,
+        bottom: point.y,
+        names: [String(point.x)],
+      };
+      existing.top = Math.max(existing.top, point.y);
+      existing.bottom = Math.min(existing.bottom, point.y);
+      extentByX.set(point.x, existing);
+    });
+  });
+
+  if (traces.length === 0) {
+    return {
+      ok: false,
+      error: "No rows have numeric X and Y values for this graph.",
+    };
+  }
+
+  const layout = baseLayout(
+    xColumn.title,
+    yColumns.length === 1 ? yColumns[0].title : "Value",
+    style,
+    graphTitle,
+  );
+
+  const groupExtents = Array.from(extentByX.entries()).map(
+    ([center, extent]) => ({
+      names: extent.names,
+      center,
+      top: extent.top,
+      bottom: extent.bottom,
+      includeZero: false,
+    }),
+  );
+
+  return {
+    ok: true,
+    model: { data: traces, layout, config: PLOT_CONFIG, groupExtents },
+  };
+}
+
+function buildBar(
+  spec: GraphSpec,
+  table: SheetData,
+  project: Project,
+  style: GraphStyle,
+  graphTitle: string,
+): PlotModelResult {
+  const columns = selectedColumns(table, spec.yColumnIds);
+  if (columns.length === 0) {
+    return { ok: false, error: "No value columns are mapped for this graph." };
+  }
+
+  const groupStats =
+    style.errorBars.source === "results" ? linkedGroupStats(spec, project) : null;
+  const traces: Plotly.Data[] = [];
+  const groupExtents: PlotGroupExtent[] = [];
+
+  columns.forEach((column, index) => {
+    const values = numericValues(column);
+    const computedMean = mean(values);
+    if (computedMean === null) {
+      return;
+    }
+    const stat =
+      style.errorBars.source === "results"
+        ? groupStatFor(groupStats, [column.title], index)
+        : null;
+    const barMean = stat?.mean ?? computedMean;
+    let amount: ErrorAmount | null = null;
+    if (style.errorBars.source === "results") {
+      amount = errorFromStat(stat, style.errorBars.mode);
+    } else if (style.errorBars.source === "column") {
+      amount = columnErrorAmount(findErrorColumn(table, column.title));
+    }
+    const color = colorAt(style.series.palette, index);
+    const center = traces.length;
+    const barWidth = Math.max(0.05, Math.min(1, 1 - style.series.barGap));
+    traces.push({
+      type: "bar",
+      name: column.title,
+      // Explicit numeric centers keep the axis linear so significance
+      // brackets can be positioned exactly; tick labels are set below.
+      x: [center],
+      y: [barMean],
+      width: barWidth,
+      marker: {
+        color,
+        opacity: style.series.markerOpacity,
+        line: { color: "#333333", width: 0.5 },
+      },
+      error_y: errorBarTrace(amount === null ? [] : [amount], color),
+    });
+    groupExtents.push({
+      names: [column.title],
+      center,
+      top: barMean + (amount?.upper ?? 0),
+      bottom: barMean - (amount?.lower ?? 0),
+      mean: barMean,
+      includeZero: true,
+    });
+  });
+
+  if (traces.length === 0) {
+    return {
+      ok: false,
+      error: "The selected columns contain no numeric values to plot.",
+    };
+  }
+
+  const layout = baseLayout("", "Value", style, graphTitle);
+  layout.barmode = "overlay";
+  layout.bargap = style.series.barGap;
+  const centers = groupExtents.map((group) => group.center);
+  layout.xaxis = {
+    ...layout.xaxis,
+    type: "linear",
+    tickmode: "array",
+    tickvals: centers,
+    ticktext: groupExtents.map((group) => group.names[0] ?? ""),
+  };
+  if (style.xAxis.autoRange) {
+    layout.xaxis.range = [-0.5, Math.max(0.5, centers.length - 0.5)];
+  }
+  return {
+    ok: true,
+    model: { data: traces, layout, config: PLOT_CONFIG, groupExtents },
+  };
+}
+
+function buildGroupedBar(
+  spec: GraphSpec,
+  table: SheetData,
+  project: Project,
+  style: GraphStyle,
+  graphTitle: string,
+): PlotModelResult {
+  const groupColumn =
+    findColumn(table, spec.groupColumnId) ??
+    table.columns.find((column) => column.kind === "label") ??
+    table.columns.find((column) => column.kind === "x");
+  if (groupColumn === undefined) {
+    return {
+      ok: false,
+      error:
+        "Grouped bars need a label column. Choose one in the Style panel's Data section.",
+    };
+  }
+
+  const selected = selectedColumns(table, spec.yColumnIds);
+  const valueColumns =
+    selected.length > 0
+      ? selected
+      : table.columns.filter((column) => column.kind === "y");
+  if (valueColumns.length === 0) {
+    return { ok: false, error: "No value columns are mapped for this graph." };
+  }
+
+  const levels = uniqueLevels(groupColumn);
+  if (levels.length === 0) {
+    return {
+      ok: false,
+      error: "The group column contains no labels to group by.",
+    };
+  }
+
+  const groupStats =
+    style.errorBars.source === "results" ? linkedGroupStats(spec, project) : null;
+  const traces: Plotly.Data[] = [];
+  const levelTops = levels.map(() => 0);
+  const levelBottoms = levels.map(() => 0);
+  const levelSeen = levels.map(() => false);
+
+  valueColumns.forEach((column, seriesIndex) => {
+    const means: (number | null)[] = [];
+    const amounts: (ErrorAmount | null)[] = [];
+    levels.forEach((level, levelIndex) => {
+      const values: number[] = [];
+      const length = Math.max(groupColumn.values.length, column.values.length);
+      for (let row = 0; row < length; row += 1) {
+        if (labelText(groupColumn.values[row]) !== level) {
+          continue;
+        }
+        const raw = column.values[row];
+        if (typeof raw === "number" && Number.isFinite(raw)) {
+          values.push(raw);
+        }
+      }
+      const groupMean = mean(values);
+      means.push(groupMean);
+      let amount: ErrorAmount | null = null;
+      if (style.errorBars.source === "results") {
+        const stat = groupStatFor(
+          groupStats,
+          [column.title, level],
+          levelIndex,
+        );
+        amount = errorFromStat(stat, style.errorBars.mode);
+      } else if (style.errorBars.source === "column") {
+        amount = columnErrorAmount(findErrorColumn(table, column.title));
+      }
+      amounts.push(amount);
+      if (groupMean !== null) {
+        levelSeen[levelIndex] = true;
+        levelTops[levelIndex] = Math.max(
+          levelTops[levelIndex],
+          groupMean + (amount?.upper ?? 0),
+        );
+        levelBottoms[levelIndex] = Math.min(
+          levelBottoms[levelIndex],
+          groupMean - (amount?.lower ?? 0),
+        );
+      }
+    });
+
+    const color = colorAt(style.series.palette, seriesIndex);
+    const groupSpan = Math.max(0.05, Math.min(1, 1 - style.series.barGap));
+    const slotWidth = groupSpan / valueColumns.length;
+    const barWidth = Math.max(0.01, slotWidth * 0.92);
+    const offset = (seriesIndex - (valueColumns.length - 1) / 2) * slotWidth;
+    traces.push({
+      type: "bar",
+      name: column.title,
+      // Numeric x keeps the axis linear; explicit offsets create the grouped
+      // appearance while leaving bracket coordinates centered on levels.
+      x: levels.map((_, levelIndex) => levelIndex + offset),
+      y: means,
+      width: barWidth,
+      marker: {
+        color,
+        opacity: style.series.markerOpacity,
+        line: { color: "#333333", width: 0.5 },
+      },
+      error_y: errorBarTrace(amounts, color),
+    });
+  });
+
+  if (!levelSeen.some(Boolean)) {
+    return {
+      ok: false,
+      error: "The selected columns contain no numeric values to plot.",
+    };
+  }
+
+  const groupExtents: PlotGroupExtent[] = levels.map((level, index) => ({
+    names: [level],
+    center: index,
+    top: levelTops[index],
+    bottom: levelBottoms[index],
+    includeZero: true,
+  }));
+
+  const layout = baseLayout(
+    groupColumn.title,
+    "Value",
+    style,
+    graphTitle,
+  );
+  layout.barmode = "overlay";
+  layout.bargap = style.series.barGap;
+  layout.xaxis = {
+    ...layout.xaxis,
+    type: "linear",
+    tickmode: "array",
+    tickvals: levels.map((_, index) => index),
+    ticktext: levels,
+  };
+  if (style.xAxis.autoRange) {
+    layout.xaxis.range = [-0.5, Math.max(0.5, levels.length - 0.5)];
+  }
+  return {
+    ok: true,
+    model: { data: traces, layout, config: PLOT_CONFIG, groupExtents },
+  };
+}
+
+function buildPaired(
+  spec: GraphSpec,
+  table: SheetData,
+  project: Project,
+  style: GraphStyle,
+  graphTitle: string,
+): PlotModelResult {
+  const mode = resolvePairedMode(spec);
+  const pairs: { a: number; b: number }[] = [];
+  let names: [string, string];
+
+  if (mode === "columns") {
+    const first = findColumn(table, spec.yColumnIds[0] ?? null);
+    const second = findColumn(table, spec.yColumnIds[1] ?? null);
+    if (first === undefined || second === undefined) {
+      return {
+        ok: false,
+        error: "Choose two Y columns for the paired plot.",
+      };
+    }
+    names = [first.title, second.title];
+    const length = Math.max(first.values.length, second.values.length);
+    for (let row = 0; row < length; row += 1) {
+      const a = first.values[row];
+      const b = second.values[row];
+      if (
+        typeof a === "number" &&
+        Number.isFinite(a) &&
+        typeof b === "number" &&
+        Number.isFinite(b)
+      ) {
+        pairs.push({ a, b });
+      }
+    }
+  } else {
+    const valueColumn =
+      findColumn(table, spec.yColumnIds[0] ?? null) ??
+      table.columns.find((column) => column.kind === "y");
+    const groupColumn =
+      findColumn(table, spec.groupColumnId) ??
+      table.columns.find((column) => column.kind === "label");
+    if (valueColumn === undefined || groupColumn === undefined) {
+      return {
+        ok: false,
+        error:
+          "Paired plots need a value column and a two-level label column.",
+      };
+    }
+    const levels = uniqueLevels(groupColumn);
+    if (levels.length !== 2) {
+      return {
+        ok: false,
+        error: `The label column needs exactly two levels for a paired plot (found ${levels.length}).`,
+      };
+    }
+    names = [levels[0], levels[1]];
+    const series = levels.map((level) => {
+      const values: number[] = [];
+      const length = Math.max(groupColumn.values.length, valueColumn.values.length);
+      for (let row = 0; row < length; row += 1) {
+        if (labelText(groupColumn.values[row]) !== level) {
+          continue;
+        }
+        const raw = valueColumn.values[row];
+        if (typeof raw === "number" && Number.isFinite(raw)) {
+          values.push(raw);
+        }
+      }
+      return values;
+    });
+    const pairCount = Math.min(series[0].length, series[1].length);
+    for (let index = 0; index < pairCount; index += 1) {
+      pairs.push({ a: series[0][index], b: series[1][index] });
+    }
+  }
+
+  if (pairs.length === 0) {
+    return {
+      ok: false,
+      error: "No complete numeric before/after pairs to plot.",
+    };
+  }
+
+  const aValues = pairs.map((pair) => pair.a);
+  const bValues = pairs.map((pair) => pair.b);
+  const meanA = mean(aValues) ?? 0;
+  const meanB = mean(bValues) ?? 0;
+
+  let amountA: ErrorAmount | null = null;
+  let amountB: ErrorAmount | null = null;
+  if (style.errorBars.source === "results") {
+    const stats = linkedGroupStats(spec, project);
+    amountA = errorFromStat(
+      groupStatFor(stats, [names[0]], 0),
+      style.errorBars.mode,
+    );
+    amountB = errorFromStat(
+      groupStatFor(stats, [names[1]], 1),
+      style.errorBars.mode,
+    );
+  } else if (style.errorBars.source === "column") {
+    amountA = columnErrorAmount(findErrorColumn(table, names[0]));
+    amountB = columnErrorAmount(findErrorColumn(table, names[1]));
+  }
+
+  const color = colorAt(style.series.palette, 0);
+  const subjectX: (number | null)[] = [];
+  const subjectY: (number | null)[] = [];
+  for (const pair of pairs) {
+    subjectX.push(0, 1, null);
+    subjectY.push(pair.a, pair.b, null);
+  }
+
+  const traces: Plotly.Data[] = [
+    {
+      type: "scatter",
+      mode: "lines+markers",
+      name: "Subjects",
+      x: subjectX,
+      y: subjectY,
+      hoverinfo: "skip",
+      showlegend: false,
+      line: {
+        color,
+        width: Math.max(0.5, style.series.lineWidth * 0.6),
+      },
+      marker: {
+        color,
+        size: Math.max(3, style.series.markerSize * 0.7),
+        opacity: Math.min(0.45, style.series.markerOpacity),
+        symbol: "circle",
+      },
+    },
+    {
+      type: "scatter",
+      mode: "lines+markers",
+      name: "Mean",
+      x: [0, 1],
+      y: [meanA, meanB],
+      line: { color, width: style.series.lineWidth + 1 },
+      marker: {
+        color,
+        size: style.series.markerSize + 2,
+        opacity: style.series.markerOpacity,
+        symbol: "circle",
+        line: { color: "#333333", width: 0.5 },
+      },
+      error_y: errorBarTrace(
+        [amountA, amountB],
+        "#333333",
+      ),
+    },
+  ];
+
+  const top = Math.max(
+    ...aValues,
+    ...bValues,
+    meanA + (amountA?.upper ?? 0),
+    meanB + (amountB?.upper ?? 0),
+  );
+  const bottom = Math.min(
+    ...aValues,
+    ...bValues,
+    meanA - (amountA?.lower ?? 0),
+    meanB - (amountB?.lower ?? 0),
+  );
+
+  const groupExtents: PlotGroupExtent[] = [
+    {
+      names: [names[0]],
+      center: 0,
+      top: Math.max(...aValues, meanA + (amountA?.upper ?? 0)),
+      bottom: Math.min(...aValues, meanA - (amountA?.lower ?? 0)),
+      mean: meanA,
+      includeZero: false,
+    },
+    {
+      names: [names[1]],
+      center: 1,
+      top: Math.max(...bValues, meanB + (amountB?.upper ?? 0)),
+      bottom: Math.min(...bValues, meanB - (amountB?.lower ?? 0)),
+      mean: meanB,
+      includeZero: false,
+    },
+  ];
+
+  const layout = baseLayout("", "Value", style, graphTitle);
+  const xaxis: Partial<Plotly.LayoutAxis> = {
+    ...layout.xaxis,
+    type: "linear",
+    tickmode: "array",
+    tickvals: [0, 1],
+    ticktext: names,
+  };
+  if (style.xAxis.autoRange) {
+    xaxis.range = [-0.4, 1.4];
+  }
+  layout.xaxis = xaxis;
+  layout.annotations = [
+    {
+      x: 0.5,
+      y: 1.16,
+      xref: "paper",
+      yref: "paper",
+      text: `n = ${pairs.length} pairs`,
+      showarrow: false,
+      font: {
+        size: Math.max(10, style.font.baseSize - 1),
+        color: "#6b7280",
+      },
+    },
+  ];
+  // `top`/`bottom` document the full subject cloud for bracket placement.
+  groupExtents[0].top = Math.max(groupExtents[0].top, top);
+  groupExtents[1].top = Math.max(groupExtents[1].top, top);
+  groupExtents[0].bottom = Math.min(groupExtents[0].bottom, bottom);
+  groupExtents[1].bottom = Math.min(groupExtents[1].bottom, bottom);
+
+  return {
+    ok: true,
+    model: { data: traces, layout, config: PLOT_CONFIG, groupExtents },
+  };
+}
+
+function buildDistribution(
+  spec: GraphSpec,
+  table: SheetData,
+  kind: "box" | "violin",
+  style: GraphStyle,
+  graphTitle: string,
+): PlotModelResult {
+  const columns = selectedColumns(table, spec.yColumnIds);
+  if (columns.length === 0) {
+    return { ok: false, error: "No value columns are mapped for this graph." };
+  }
+
+  const traces: Plotly.Data[] = [];
+  const groupExtents: PlotGroupExtent[] = [];
+  columns.forEach((column, index) => {
+    const values = numericValues(column);
+    if (values.length === 0) {
+      return;
+    }
+    const color = colorAt(style.series.palette, index);
+    const center = traces.length;
+    const x = values.map(() => center);
+    if (kind === "box") {
+      traces.push({
+        type: "box",
+        name: column.title,
+        x,
+        y: values,
+        boxpoints: "outliers",
+        marker: {
+          color,
+          symbol: "circle-open",
+          size: style.series.markerSize,
+          opacity: style.series.markerOpacity,
+        },
+        line: { color, width: style.series.lineWidth * 0.75 },
+        fillcolor: `${color}22`,
+      });
+    } else {
+      traces.push({
+        type: "violin",
+        name: column.title,
+        x,
+        y: values,
+        points: "outliers",
+        pointpos: 0,
+        box: { visible: true },
+        meanline: { visible: true },
+        marker: {
+          color,
+          symbol: "circle-open",
+          size: style.series.markerSize,
+          opacity: style.series.markerOpacity,
+        },
+        line: { color, width: style.series.lineWidth * 0.75 },
+        fillcolor: `${color}22`,
+      });
+    }
+    groupExtents.push({
+      names: [column.title],
+      center,
+      top: Math.max(...values),
+      bottom: Math.min(...values),
+      mean: mean(values) ?? undefined,
+      includeZero: false,
+    });
+  });
+
+  if (traces.length === 0) {
+    return {
+      ok: false,
+      error: "The selected columns contain no numeric values to plot.",
+    };
+  }
+
+  const layout = baseLayout("", "Value", style, graphTitle);
+  layout.boxmode = "overlay";
+  // The Plotly 3 types omit violinmode even though the runtime supports it.
+  Object.assign(layout, { violinmode: "overlay" });
+  const centers = groupExtents.map((group) => group.center);
+  layout.xaxis = {
+    ...layout.xaxis,
+    type: "linear",
+    tickmode: "array",
+    tickvals: centers,
+    ticktext: groupExtents.map((group) => group.names[0] ?? ""),
+  };
+  if (style.xAxis.autoRange) {
+    layout.xaxis.range = [-0.5, Math.max(0.5, centers.length - 0.5)];
+  }
+  return {
+    ok: true,
+    model: { data: traces, layout, config: PLOT_CONFIG, groupExtents },
+  };
+}
+
+function buildSurvival(
+  spec: GraphSpec,
+  style: GraphStyle,
+  graphTitle: string,
+): PlotModelResult {
+  const result = parseSurvival(spec.survival);
+  if (result.curves.length === 0) {
+    return {
+      ok: false,
+      error:
+        "No survival output is stored for this graph. Create the graph again from the data table.",
+    };
+  }
+  const traces: Plotly.Data[] = [];
+  result.curves.forEach((curve, index) => {
+    const { x, y } = finitePairs(curve.times, curve.surv);
+    if (x.length === 0) {
+      return;
+    }
+    traces.push({
+      type: "scatter",
+      mode: "lines",
+      name: curve.name,
+      x,
+      y,
+      line: {
+        shape: "hv",
+        color: colorAt(style.series.palette, index),
+        width: style.series.lineWidth,
+      },
+    });
+  });
+  if (traces.length === 0) {
+    return {
+      ok: false,
+      error: "The survival result contains no plottable time/survival pairs.",
+    };
+  }
+  const layout = baseLayout(
+    "Time",
+    "Survival probability",
+    style,
+    graphTitle,
+  );
+  if (style.yAxis.autoRange) {
+    layout.yaxis = { ...layout.yaxis, range: [0, 1.05] };
+  }
+  return { ok: true, model: { data: traces, layout, config: PLOT_CONFIG } };
+}
+
+/* -------------------------- significance brackets ------------------------ */
+
+export interface PairwiseComparison {
+  group1: string;
+  group2: string;
+  p: number;
+}
+
+export interface BracketGeometry {
+  x1: number;
+  x2: number;
+  /** Y coordinate of the horizontal bracket line. */
+  y: number;
+  /** Y coordinate of the bottom of the vertical ticks. */
+  tickBottom: number;
+  level: number;
+  label: string;
+}
+
+export interface BracketLayoutResult {
+  brackets: BracketGeometry[];
+  shapes: Record<string, unknown>[];
+  annotations: Record<string, unknown>[];
+  yMin: number;
+  yMax: number;
+}
+
+export function significanceLabel(p: number): string {
+  if (!Number.isFinite(p) || p < 0) {
+    return "";
+  }
+  if (p < 0.001) {
+    return "***";
+  }
+  if (p < 0.01) {
+    return "**";
+  }
+  if (p < 0.05) {
+    return "*";
+  }
+  return "ns";
+}
+
+function firstScalar(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.length > 0 ? value[0] : null;
+  }
+  return value;
+}
+
+function comparisonString(value: unknown): string | null {
+  const scalar = firstScalar(value);
+  if (typeof scalar === "string") {
+    return scalar;
+  }
+  if (typeof scalar === "number" && Number.isFinite(scalar)) {
+    return String(scalar);
+  }
+  return null;
+}
+
+function comparisonNumber(value: unknown): number | null {
+  const scalar = firstScalar(value);
+  return typeof scalar === "number" && Number.isFinite(scalar) ? scalar : null;
+}
+
+function comparisonFromRow(value: unknown): PairwiseComparison | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  let group1 = comparisonString(
+    value.group1 ?? value.groupA ?? value.group_1 ?? value.a ?? value.x ?? value.i,
+  );
+  let group2 = comparisonString(
+    value.group2 ?? value.groupB ?? value.group_2 ?? value.b ?? value.y ?? value.j,
+  );
+  const pair =
+    value.pair ?? value.groups ?? value.comparison ?? value.names ?? value.between;
+  if ((group1 === null || group2 === null) && Array.isArray(pair)) {
+    group1 = group1 ?? comparisonString(pair[0]);
+    group2 = group2 ?? comparisonString(pair[1]);
+  }
+  const p = comparisonNumber(
+    value.pAdj ??
+      value.p ??
+      value.pValue ??
+      value.p_adj ??
+      value.pvalue ??
+      value.padj ??
+      value["p adj"] ??
+      value["p.adj"],
+  );
+  if (group1 === null || group2 === null || p === null) {
+    return null;
+  }
+  return { group1, group2, p };
+}
+
+function comparisonsFromArray(value: unknown[]): PairwiseComparison[] {
+  const result: PairwiseComparison[] = [];
+  for (const entry of value) {
+    if (Array.isArray(entry)) {
+      const group1 = comparisonString(entry[0]);
+      const group2 = comparisonString(entry[1]);
+      const p = comparisonNumber(entry[2]);
+      if (group1 !== null && group2 !== null && p !== null) {
+        result.push({ group1, group2, p });
+      }
+      continue;
+    }
+    const parsed = comparisonFromRow(entry);
+    if (parsed !== null) {
+      result.push(parsed);
+    }
+  }
+  return result;
+}
+
+function comparisonsFromMatrix(value: unknown): PairwiseComparison[] {
+  const container = isRecord(value) ? value : {};
+  const labelsRaw =
+    container.groups ??
+    container.names ??
+    container.labels ??
+    container.groupNames ??
+    container.levels;
+  const labels = Array.isArray(labelsRaw)
+    ? labelsRaw
+        .map(comparisonString)
+        .filter((label): label is string => label !== null)
+    : [];
+  const matrix =
+    container.p ??
+    container.pValues ??
+    container.pMatrix ??
+    container.matrix ??
+    container.values ??
+    (Array.isArray(value) ? value : null);
+  if (!Array.isArray(matrix)) {
+    return [];
+  }
+  const result: PairwiseComparison[] = [];
+  for (let i = 0; i < matrix.length; i += 1) {
+    const row = matrix[i];
+    if (!Array.isArray(row)) {
+      continue;
+    }
+    for (let j = i + 1; j < row.length; j += 1) {
+      const p = comparisonNumber(row[j]);
+      if (p === null) {
+        continue;
+      }
+      const group1 = labels[i] ?? `Group ${i + 1}`;
+      const group2 = labels[j] ?? `Group ${j + 1}`;
+      result.push({ group1, group2, p });
+    }
+  }
+  return result;
+}
+
+function isNumericMatrix(value: unknown[]): boolean {
+  return (
+    value.length > 0 &&
+    value.every(
+      (row) =>
+        Array.isArray(row) &&
+        row.every(
+          (cell) => typeof cell === "number" && Number.isFinite(cell),
+        ),
+    )
+  );
+}
+
+function comparisonsFromKeyedObject(
+  value: Record<string, unknown>,
+): PairwiseComparison[] {
+  const result: PairwiseComparison[] = [];
+  for (const [key, rawP] of Object.entries(value)) {
+    const p = comparisonNumber(rawP);
+    if (p === null) {
+      continue;
+    }
+    const parts = key.split(/\s+vs\.?\s+|\s*-\s*|\s*\/\s*|\s*:\s*/i);
+    if (parts.length === 2 && parts[0] !== "" && parts[1] !== "") {
+      result.push({ group1: parts[0], group2: parts[1], p });
+    }
+  }
+  return result;
+}
+
+/**
+ * Defensive extraction of pairwise p-values from a Results payload.
+ * Supports Tukey rows, t-test pairs, and t-test matrices.
+ */
+export function parsePairwiseComparisons(
+  output: unknown,
+  method: string,
+): PairwiseComparison[] {
+  if (!isRecord(output)) {
+    return [];
+  }
+  const candidateKeys = [
+    "pairwise",
+    "comparisons",
+    "ttestMatrix",
+    "ttests",
+    "pairs",
+    "tukey",
+    "posthoc",
+    "matrix",
+  ];
+  for (const key of candidateKeys) {
+    const candidate = output[key];
+    if (Array.isArray(candidate)) {
+      if (isNumericMatrix(candidate)) {
+        const matrix = comparisonsFromMatrix({ ...output, p: candidate });
+        if (matrix.length > 0) {
+          return matrix;
+        }
+        continue;
+      }
+      const parsed = comparisonsFromArray(candidate);
+      if (parsed.length > 0) {
+        return parsed;
+      }
+      const matrix = comparisonsFromMatrix(candidate);
+      if (matrix.length > 0) {
+        return matrix;
+      }
+    } else if (isRecord(candidate)) {
+      const matrix = comparisonsFromMatrix(candidate);
+      if (matrix.length > 0) {
+        return matrix;
+      }
+      const rows = columnarRows(candidate);
+      if (rows !== null) {
+        const parsed = comparisonsFromArray(rows);
+        if (parsed.length > 0) {
+          return parsed;
+        }
+      }
+      const keyed = comparisonsFromKeyedObject(candidate);
+      if (keyed.length > 0) {
+        return keyed;
+      }
+    }
+  }
+
+  if (
+    method === "ttestUnpaired" ||
+    method === "ttestPaired" ||
+    method === "wilcoxonRankSum"
+  ) {
+    const p = comparisonNumber(output.p);
+    if (p !== null) {
+      return [{ group1: "", group2: "", p }];
+    }
+  }
+  return [];
+}
+
+function findGroupIndex(groups: PlotGroupExtent[], name: string): number {
+  const wanted = name.trim().toLowerCase();
+  if (wanted === "") {
+    return -1;
+  }
+  return groups.findIndex((group) =>
+    group.names.some((candidate) => candidate.trim().toLowerCase() === wanted),
+  );
+}
+
+function closestGroupIndex(
+  groups: PlotGroupExtent[],
+  targetMean: number,
+): number {
+  let best = -1;
+  let bestDistance = Number.POSITIVE_INFINITY;
+  groups.forEach((group, index) => {
+    if (group.mean === undefined || !Number.isFinite(group.mean)) {
+      return;
+    }
+    const distance = Math.abs(group.mean - targetMean);
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      best = index;
+    }
+  });
+  return best;
+}
+
+function meanOfUnknown(value: unknown): number | null {
+  if (!Array.isArray(value)) {
+    return null;
+  }
+  const numbers = value.filter(
+    (entry): entry is number =>
+      typeof entry === "number" && Number.isFinite(entry),
+  );
+  return mean(numbers);
+}
+
+/**
+ * Resolve t-test results whose payload only carries one p-value. The
+ * analysis params hold the two value vectors, so match their means to the
+ * plotted groups; with exactly two groups this is unambiguous.
+ */
+function resolveUnnamedComparisons(
+  comparisons: PairwiseComparison[],
+  result: SheetResults,
+  groups: PlotGroupExtent[],
+): PairwiseComparison[] {
+  if (!comparisons.some((entry) => entry.group1 === "" && entry.group2 === "")) {
+    return comparisons;
+  }
+  const params = isRecord(result.analysis.params) ? result.analysis.params : {};
+  const aMean = meanOfUnknown(params.a);
+  const bMean = meanOfUnknown(params.b);
+  return comparisons.map((entry) => {
+    if (entry.group1 !== "" || entry.group2 !== "") {
+      return entry;
+    }
+    if (aMean !== null && bMean !== null) {
+      const i = closestGroupIndex(groups, aMean);
+      const j = closestGroupIndex(groups, bMean);
+      if (i >= 0 && j >= 0 && i !== j) {
+        return {
+          ...entry,
+          group1: groups[i].names[0] ?? "",
+          group2: groups[j].names[0] ?? "",
+        };
+      }
+    }
+    if (groups.length === 2) {
+      return {
+        ...entry,
+        group1: groups[0].names[0] ?? "",
+        group2: groups[1].names[0] ?? "",
+      };
+    }
+    return entry;
+  });
+}
+
+/**
+ * Place significance brackets above group extents with overlap-aware level
+ * stacking. Exported for unit tests.
+ */
+export function computeBracketLayout(
+  groups: PlotGroupExtent[],
+  comparisons: PairwiseComparison[],
+  options: { showNs: boolean; logScale: boolean; fontSize?: number },
+): BracketLayoutResult {
+  const empty: BracketLayoutResult = {
+    brackets: [],
+    shapes: [],
+    annotations: [],
+    yMin: 0,
+    yMax: 1,
+  };
+  if (groups.length === 0 || comparisons.length === 0) {
+    return empty;
+  }
+
+  const resolved: {
+    x1: number;
+    x2: number;
+    p: number;
+    label: string;
+  }[] = [];
+  for (const comparison of comparisons) {
+    const i = findGroupIndex(groups, comparison.group1);
+    const j = findGroupIndex(groups, comparison.group2);
+    if (i < 0 || j < 0 || i === j) {
+      continue;
+    }
+    const label = significanceLabel(comparison.p);
+    if (label === "" || (label === "ns" && !options.showNs)) {
+      continue;
+    }
+    const first = groups[i].center;
+    const second = groups[j].center;
+    resolved.push({
+      x1: Math.min(first, second),
+      x2: Math.max(first, second),
+      p: comparison.p,
+      label,
+    });
+  }
+  if (resolved.length === 0) {
+    return empty;
+  }
+
+  resolved.sort(
+    (a, b) => a.x2 - a.x1 - (b.x2 - b.x1) || a.x1 - b.x1 || a.p - b.p,
+  );
+
+  const levels: { start: number; end: number }[][] = [];
+  const placed = resolved.map((entry) => {
+    let level = 0;
+    for (;;) {
+      const occupied = levels[level] ?? [];
+      const overlaps = occupied.some(
+        (interval) =>
+          !(entry.x2 < interval.start - 0.05 || entry.x1 > interval.end + 0.05),
+      );
+      if (!overlaps) {
+        break;
+      }
+      level += 1;
+    }
+    if (levels[level] === undefined) {
+      levels[level] = [];
+    }
+    levels[level].push({ start: entry.x1, end: entry.x2 });
+    return { ...entry, level };
+  });
+
+  const globalTop = Math.max(...groups.map((group) => group.top));
+  let globalBottom = Math.min(...groups.map((group) => group.bottom));
+  if (groups.some((group) => group.includeZero) && globalBottom > 0) {
+    globalBottom = 0;
+  }
+
+  const fontSize = options.fontSize ?? 12;
+  const brackets: BracketGeometry[] = [];
+  const shapes: Record<string, unknown>[] = [];
+  const annotations: Record<string, unknown>[] = [];
+  let yMin = globalBottom;
+  let yMax = globalTop;
+
+  if (options.logScale) {
+    const positiveBottoms = groups
+      .map((group) => group.bottom)
+      .filter((value) => value > 0);
+    const positiveTop = Math.max(
+      ...groups.map((group) => group.top).filter((value) => value > 0),
+      Number.MIN_VALUE,
+    );
+    yMin =
+      positiveBottoms.length > 0
+        ? Math.min(...positiveBottoms)
+        : positiveTop / 10;
+    const base = positiveTop;
+    for (const entry of placed) {
+      const y = base * Math.pow(1.3, entry.level + 1);
+      const tickBottom = y / 1.08;
+      brackets.push({
+        x1: entry.x1,
+        x2: entry.x2,
+        y,
+        tickBottom,
+        level: entry.level,
+        label: entry.label,
+      });
+      yMax = Math.max(yMax, y * 1.15);
+    }
+  } else {
+    const span = globalTop - globalBottom || Math.abs(globalTop) || 1;
+    const step = span * 0.09;
+    for (const entry of placed) {
+      const spanned = groups.filter(
+        (group) => group.center >= entry.x1 && group.center <= entry.x2,
+      );
+      const base =
+        spanned.length > 0
+          ? Math.max(...spanned.map((group) => group.top))
+          : globalTop;
+      const y = base + step * (entry.level + 1);
+      const tickBottom = y - step * 0.35;
+      brackets.push({
+        x1: entry.x1,
+        x2: entry.x2,
+        y,
+        tickBottom,
+        level: entry.level,
+        label: entry.label,
+      });
+      yMax = Math.max(yMax, y + step * 0.65);
+    }
+    yMin =
+      groups.some((group) => group.includeZero) && globalBottom === 0
+        ? 0
+        : globalBottom - (globalTop - globalBottom || 1) * 0.03;
+  }
+
+  for (const bracket of brackets) {
+    shapes.push({
+      type: "path",
+      path: `M ${bracket.x1},${bracket.tickBottom} L ${bracket.x1},${bracket.y} L ${bracket.x2},${bracket.y} L ${bracket.x2},${bracket.tickBottom}`,
+      xref: "x",
+      yref: "y",
+      line: { color: "#1f2430", width: 1.2 },
+      fillcolor: "rgba(0,0,0,0)",
+      layer: "above",
+    });
+    annotations.push({
+      x: (bracket.x1 + bracket.x2) / 2,
+      y: bracket.y,
+      xref: "x",
+      yref: "y",
+      text: bracket.label,
+      showarrow: false,
+      xanchor: "center",
+      yanchor: "bottom",
+      font: { size: Math.max(10, fontSize), color: "#1f2430" },
+      captureevents: false,
+    });
+  }
+
+  return { brackets, shapes, annotations, yMin, yMax };
+}
+
+function applySignificance(
+  model: PlotModel,
+  spec: GraphSpec,
+  project: Project,
+  style: GraphStyle,
+): void {
+  if (!style.significance.show) {
+    return;
+  }
+  const groups = model.groupExtents;
+  if (groups === undefined || groups.length === 0) {
+    return;
+  }
+  const result = linkedResult(spec, project);
+  if (result === null) {
+    return;
+  }
+  const comparisons = resolveUnnamedComparisons(
+    parsePairwiseComparisons(result.output, result.analysis.method),
+    result,
+    groups,
+  );
+  if (comparisons.length === 0) {
+    return;
+  }
+  const logScale = style.yAxis.scale !== "linear";
+  const bracketLayout = computeBracketLayout(groups, comparisons, {
+    showNs: style.significance.showNs,
+    logScale,
+    fontSize: style.font.baseSize,
+  });
+  if (bracketLayout.brackets.length === 0) {
+    return;
+  }
+
+  model.layout.shapes = [
+    ...((model.layout.shapes as Record<string, unknown>[] | undefined) ?? []),
+    ...bracketLayout.shapes,
+  ] as Plotly.Layout["shapes"];
+  model.layout.annotations = [
+    ...((model.layout.annotations as Record<string, unknown>[] | undefined) ??
+      []),
+    ...bracketLayout.annotations,
+  ] as Plotly.Layout["annotations"];
+
+  if (style.yAxis.autoRange) {
+    if (logScale) {
+      const low = Math.max(bracketLayout.yMin, Number.MIN_VALUE);
+      const high = Math.max(bracketLayout.yMax, low * 10);
+      model.layout.yaxis = {
+        ...model.layout.yaxis,
+        range: [Math.log10(low), Math.log10(high)],
+      };
+    } else {
+      model.layout.yaxis = {
+        ...model.layout.yaxis,
+        range: [bracketLayout.yMin, bracketLayout.yMax],
+      };
+    }
+  }
+}
+
+/* -------------------------------- entrypoint ----------------------------- */
+
+export function buildPlotModel(
+  spec: GraphSpec,
+  table: SheetData,
+  project: Project,
+  graphTitle = "",
+): PlotModelResult {
+  const style = resolveGraphStyle(spec);
+  let result: PlotModelResult;
+  switch (spec.graphType) {
+    case "scatter":
+      result = buildScatter(spec, table, project, "markers", style, graphTitle);
+      break;
+    case "line":
+      result = buildScatter(
+        spec,
+        table,
+        project,
+        "lines+markers",
+        style,
+        graphTitle,
+      );
+      break;
+    case "bar":
+      result = buildBar(spec, table, project, style, graphTitle);
+      break;
+    case "groupedBar":
+      result = buildGroupedBar(spec, table, project, style, graphTitle);
+      break;
+    case "paired":
+      result = buildPaired(spec, table, project, style, graphTitle);
+      break;
+    case "box":
+      result = buildDistribution(spec, table, "box", style, graphTitle);
+      break;
+    case "violin":
+      result = buildDistribution(spec, table, "violin", style, graphTitle);
+      break;
+    case "survival":
+      result = buildSurvival(spec, style, graphTitle);
+      break;
+    default:
+      return { ok: false, error: "Unsupported graph type." };
+  }
+  if (!result.ok) {
+    return result;
+  }
+  applySignificance(result.model, spec, project, style);
+  return result;
+}

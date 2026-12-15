@@ -1,0 +1,546 @@
+import {
+  DEFAULT_OPTIONS,
+  buildAnalysisRequest,
+  methodById,
+  type AnalysisOptions,
+  type AnalysisRequest,
+  type AnalysisSelection,
+  type NlregModel,
+  type PAdjSetting,
+} from "../lib/analysis";
+import {
+  numericValues,
+  type AnalysisOptionsSnapshot,
+  type AnalysisSelectionSnapshot,
+  type AnalysisSourceSnapshot,
+  type Column,
+  type Project,
+  type SheetData,
+  type SheetResults,
+} from "../lib/model";
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Stable fingerprint of a Data sheet. It is stored with refreshed results so
+ * an autosave written between a data edit and its recompute can be detected
+ * as stale after a crash/restart.
+ */
+export function dataSheetHash(table: SheetData): string {
+  const text = JSON.stringify(table);
+  let h1 = 0xdeadbeef ^ text.length;
+  let h2 = 0x41c6ce57 ^ text.length;
+  for (let index = 0; index < text.length; index += 1) {
+    const code = text.charCodeAt(index);
+    h1 = Math.imul(h1 ^ code, 2654435761);
+    h2 = Math.imul(h2 ^ code, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507);
+  h1 ^= Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507);
+  h2 ^= Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return `${(h2 >>> 0).toString(16).padStart(8, "0")}${(h1 >>> 0)
+    .toString(16)
+    .padStart(8, "0")}`;
+}
+
+function deepEqual(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) {
+    return true;
+  }
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) {
+      return false;
+    }
+    return a.every((entry, index) => deepEqual(entry, b[index]));
+  }
+  if (isRecord(a) && isRecord(b)) {
+    const aKeys = Object.keys(a).sort();
+    const bKeys = Object.keys(b).sort();
+    if (!deepEqual(aKeys, bKeys)) {
+      return false;
+    }
+    return aKeys.every((key) => deepEqual(a[key], b[key]));
+  }
+  return false;
+}
+
+function numberOption(
+  params: Record<string, unknown>,
+  key: string,
+  fallback: number,
+): number {
+  const value = params[key];
+  return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+}
+
+function nlregModel(value: unknown): NlregModel | undefined {
+  return value === "fourPL" ||
+    value === "exponentialDecay" ||
+    value === "oneSiteBinding" ||
+    value === "quadratic" ||
+    value === "gaussian" ||
+    value === "twoPhaseDecay"
+    ? value
+    : undefined;
+}
+
+function legacyNlregModel(
+  value: NlregModel | undefined,
+): AnalysisOptions["nlregModel"] {
+  return value === "fourPL" ||
+    value === "exponentialDecay" ||
+    value === "oneSiteBinding"
+    ? value
+    : DEFAULT_OPTIONS.nlregModel;
+}
+
+function pAdjSetting(value: unknown): PAdjSetting | undefined {
+  return value === "tukey" ||
+    value === "bh" ||
+    value === "holm" ||
+    value === "bonferroni" ||
+    value === "none" ||
+    value === "default"
+    ? value
+    : undefined;
+}
+
+function optionsFromParams(params: unknown): AnalysisOptions {
+  const record = isRecord(params) ? params : {};
+  const model = nlregModel(record.model);
+  const q =
+    typeof record.q === "number" && Number.isFinite(record.q)
+      ? record.q
+      : undefined;
+  return {
+    ciWidth: numberOption(record, "ciWidth", DEFAULT_OPTIONS.ciWidth),
+    welch:
+      typeof record.welch === "boolean" ? record.welch : DEFAULT_OPTIONS.welch,
+    tails: numberOption(record, "tails", DEFAULT_OPTIONS.tails),
+    mu: numberOption(record, "mu", DEFAULT_OPTIONS.mu),
+    correlationMethod:
+      record.method === "spearman" || record.method === "pearson"
+        ? record.method
+        : DEFAULT_OPTIONS.correlationMethod,
+    nlregModel: legacyNlregModel(model),
+    ...(model !== undefined ? { nlregModelExtended: model } : {}),
+    pAdj: pAdjSetting(record.pAdj) ?? DEFAULT_OPTIONS.pAdj,
+    exact: record.exact === true,
+    // Rout's request builder only emits q when it is a finite number. Keep it
+    // absent for older documents instead of injecting a new parameter.
+    q,
+    interaction: record.interaction === true,
+  };
+}
+
+function selectionWith(
+  partial: Partial<AnalysisSelectionSnapshot>,
+): AnalysisSelection {
+  return {
+    primary: partial.primary ?? null,
+    secondary: partial.secondary ?? null,
+    tertiary: partial.tertiary ?? null,
+    many: partial.many ?? [],
+    time: partial.time ?? null,
+    status: partial.status ?? null,
+    group: partial.group ?? null,
+    subject: partial.subject ?? null,
+  };
+}
+
+function alignedNumbers(
+  column: Column,
+  length: number,
+): (number | null)[] {
+  return Array.from({ length }, (_, index) => {
+    const value = column.values[index];
+    return typeof value === "number" && Number.isFinite(value) ? value : null;
+  });
+}
+
+function groupMatches(table: SheetData, group: unknown): Column[] {
+  if (!isRecord(group) || typeof group.name !== "string") {
+    return [];
+  }
+  const values = group.values;
+  if (!Array.isArray(values)) {
+    return [];
+  }
+  const matches = table.columns.filter((column) => {
+    return (
+      deepEqual(numericValues(column), values) ||
+      deepEqual(alignedNumbers(column, values.length), values)
+    );
+  });
+  if (matches.length <= 1) {
+    return matches;
+  }
+  // Duplicate values are common (e.g. two groups sharing a column copy);
+  // the embedded group title disambiguates.
+  const named = matches.filter((column) => column.title === group.name);
+  return named.length > 0 ? named : matches;
+}
+
+function derivedMany(
+  table: SheetData,
+  params: Record<string, unknown>,
+): string[] | null {
+  for (const key of ["groups", "columns"] as const) {
+    const entries = params[key];
+    if (!Array.isArray(entries)) {
+      continue;
+    }
+    const ids: string[] = [];
+    for (const entry of entries) {
+      const match = groupMatches(table, entry)[0];
+      if (match === undefined) {
+        ids.length = 0;
+        break;
+      }
+      ids.push(match.id);
+    }
+    if (ids.length > 0) {
+      return ids;
+    }
+  }
+  return null;
+}
+
+function tableColumnsMatchingAligned(
+  table: SheetData,
+  expected: unknown[],
+): string[] {
+  return table.columns
+    .filter((column) =>
+      deepEqual(alignedNumbers(column, expected.length), expected),
+    )
+    .map((column) => column.id);
+}
+
+function derivedCovariates(
+  table: SheetData,
+  params: Record<string, unknown>,
+): string[] {
+  const matrix = params.covariates;
+  if (!Array.isArray(matrix) || matrix.length === 0) {
+    return [];
+  }
+  const rows = matrix.filter(Array.isArray);
+  if (rows.length !== matrix.length) {
+    return [];
+  }
+  const width = rows.reduce((max, row) => Math.max(max, row.length), 0);
+  const ids: string[] = [];
+  for (let columnIndex = 0; columnIndex < width; columnIndex += 1) {
+    const expected = rows.map((row) => row[columnIndex] ?? null);
+    const matches = tableColumnsMatchingAligned(table, expected);
+    if (matches.length === 0) {
+      return [];
+    }
+    ids.push(matches[0] as string);
+  }
+  return ids;
+}
+
+function candidateSelections(
+  sheet: SheetResults,
+  table: SheetData,
+): AnalysisSelection[] {
+  const def = methodById(sheet.analysis.method);
+  if (def === undefined) {
+    return [];
+  }
+  const ids = table.columns.map((column) => column.id);
+  const params = isRecord(sheet.analysis.params) ? sheet.analysis.params : {};
+  const candidates: AnalysisSelection[] = [];
+  const seen = new Set<string>();
+  const add = (partial: Partial<AnalysisSelectionSnapshot>) => {
+    const selection = selectionWith(partial);
+    const key = JSON.stringify(selection);
+    if (!seen.has(key)) {
+      seen.add(key);
+      candidates.push(selection);
+    }
+  };
+
+  switch (def.mode) {
+    case "one":
+      for (const id of ids) {
+        add({ primary: id });
+      }
+      break;
+    case "two":
+      for (const primary of ids) {
+        // routOutlier allows X to be omitted.
+        add({ primary, secondary: null });
+        for (const secondary of ids) {
+          add({ primary, secondary });
+        }
+      }
+      break;
+    case "three": {
+      // mixedModel stores the subject role in `subject`; ancova allows the
+      // group column to be omitted. Everything else requires all three
+      // columns, so the null-tertiary candidate is skipped for them.
+      const mixedModel = def.id === "mixedModel";
+      const optionalTertiary = def.id === "ancova";
+      for (const primary of ids) {
+        for (const secondary of ids) {
+          if (mixedModel) {
+            for (const subject of ids) {
+              add({ primary, secondary, subject });
+            }
+            continue;
+          }
+          if (optionalTertiary) {
+            add({ primary, secondary, tertiary: null });
+          }
+          for (const tertiary of ids) {
+            add({ primary, secondary, tertiary });
+          }
+        }
+      }
+      break;
+    }
+    case "many": {
+      const fromParams = derivedMany(table, params);
+      if (fromParams !== null && fromParams.length >= 2) {
+        add({ many: fromParams });
+      }
+      const yIds = table.columns
+        .filter((column) => column.kind === "y")
+        .map((column) => column.id);
+      if (yIds.length >= 2) {
+        add({ many: yIds });
+      }
+      if (ids.length >= 2) {
+        add({ many: ids });
+      }
+      break;
+    }
+    case "repeated": {
+      const fromParams = derivedMany(table, params);
+      const manyOptions =
+        fromParams !== null && fromParams.length >= 2 ? [fromParams] : [];
+      const yIds = table.columns
+        .filter((column) => column.kind === "y")
+        .map((column) => column.id);
+      if (yIds.length >= 2) {
+        manyOptions.push(yIds);
+      }
+      for (const many of manyOptions) {
+        for (const subject of [null, ...ids]) {
+          add({ many, subject });
+        }
+      }
+      break;
+    }
+    case "survival": {
+      const covariates = derivedCovariates(table, params);
+      for (const time of ids) {
+        for (const status of ids) {
+          add({ time, status, group: null, many: covariates });
+          for (const group of ids) {
+            add({ time, status, group, many: covariates });
+          }
+        }
+      }
+      break;
+    }
+  }
+  return candidates;
+}
+
+/**
+ * Recover the column selection and options that produced a Results sheet.
+ *
+ * AnalysisDialog stores R-ready values, so the binding is inferred by
+ * replaying the request builder against the current table and comparing the
+ * generated params to the stored ones. This is exact at creation time and
+ * also covers project files written before bindings were persisted.
+ */
+export function inferAnalysisSource(
+  sheet: SheetResults,
+  table: SheetData,
+): AnalysisSourceSnapshot | null {
+  const def = methodById(sheet.analysis.method);
+  if (def === undefined || table.columns.length === 0) {
+    return null;
+  }
+  const options = optionsFromParams(sheet.analysis.params);
+  for (const selection of candidateSelections(sheet, table)) {
+    try {
+      const request = buildAnalysisRequest(def, table, selection, options);
+      if (deepEqual(request.params, sheet.analysis.params)) {
+        return {
+          selection: {
+            primary: selection.primary,
+            secondary: selection.secondary,
+            tertiary: selection.tertiary ?? null,
+            many: [...selection.many],
+            time: selection.time,
+            status: selection.status,
+            group: selection.group,
+            subject: selection.subject ?? null,
+          },
+          options: { ...options },
+          dataHash: dataSheetHash(table),
+        };
+      }
+    } catch {
+      // Candidate did not satisfy the method's requirements; try the next.
+    }
+  }
+  return null;
+}
+
+/** Attach inferred bindings to results that predate persisted lineage. */
+export function withInferredSources(project: Project): Project {
+  let changed = false;
+  const sheets = project.sheets.map((sheet) => {
+    if (sheet.type !== "Results") {
+      return sheet;
+    }
+    const table = project.sheets.find(
+      (candidate) =>
+        candidate.id === sheet.analysis.tableId && candidate.type === "Data",
+    );
+    if (table === undefined || table.type !== "Data") {
+      return sheet;
+    }
+    if (sheet.analysis.source != null) {
+      if (sheet.analysis.source.dataHash !== undefined) {
+        return sheet;
+      }
+      // Documents written before hashes existed are assumed to be fresh.
+      changed = true;
+      return {
+        ...sheet,
+        analysis: {
+          ...sheet.analysis,
+          source: {
+            ...sheet.analysis.source,
+            dataHash: dataSheetHash(table),
+          },
+        },
+      };
+    }
+    const source = inferAnalysisSource(sheet, table);
+    if (source === null) {
+      return sheet;
+    }
+    changed = true;
+    return {
+      ...sheet,
+      analysis: { ...sheet.analysis, source },
+    };
+  });
+  return changed ? { ...project, sheets } : project;
+}
+
+export interface RefreshRequest extends AnalysisRequest {
+  source: AnalysisSourceSnapshot;
+}
+
+/** Build a fresh R request from the current source-table contents. */
+export function buildRefreshRequest(
+  sheet: SheetResults,
+  table: SheetData,
+): RefreshRequest {
+  const def = methodById(sheet.analysis.method);
+  if (def === undefined) {
+    throw new Error(`Unknown analysis method “${sheet.analysis.method}”.`);
+  }
+  const source =
+    sheet.analysis.source ?? inferAnalysisSource(sheet, table) ?? null;
+  if (source === null) {
+    throw new Error(
+      "Could not determine which columns this analysis used. Create the analysis again from the source table.",
+    );
+  }
+  const request = buildAnalysisRequest(
+    def,
+    table,
+    source.selection,
+    source.options,
+  );
+  return {
+    ...request,
+    source: { ...source, dataHash: dataSheetHash(table) },
+  };
+}
+
+function normalizeOptions(value: Record<string, unknown>): AnalysisOptions {
+  const model = nlregModel(value.nlregModelExtended);
+  const legacy = nlregModel(value.nlregModel);
+  const q =
+    typeof value.q === "number" && Number.isFinite(value.q)
+      ? value.q
+      : undefined;
+  return {
+    ciWidth:
+      typeof value.ciWidth === "number"
+        ? value.ciWidth
+        : DEFAULT_OPTIONS.ciWidth,
+    welch:
+      typeof value.welch === "boolean"
+        ? value.welch
+        : DEFAULT_OPTIONS.welch,
+    tails:
+      typeof value.tails === "number" ? value.tails : DEFAULT_OPTIONS.tails,
+    mu: typeof value.mu === "number" ? value.mu : DEFAULT_OPTIONS.mu,
+    correlationMethod:
+      value.correlationMethod === "spearman" ||
+      value.correlationMethod === "pearson"
+        ? value.correlationMethod
+        : DEFAULT_OPTIONS.correlationMethod,
+    nlregModel: legacyNlregModel(model ?? legacy),
+    ...(model !== undefined ? { nlregModelExtended: model } : {}),
+    pAdj: pAdjSetting(value.pAdj) ?? DEFAULT_OPTIONS.pAdj,
+    exact: value.exact === true,
+    q,
+    interaction: value.interaction === true,
+  };
+}
+
+/** Convert persisted/loose source JSON into the strict snapshot shape. */
+export function normalizeAnalysisSource(
+  value: unknown,
+): AnalysisSourceSnapshot | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const selection = isRecord(value.selection) ? value.selection : null;
+  const options = isRecord(value.options) ? value.options : null;
+  if (selection === null || options === null) {
+    return null;
+  }
+  const stringOrNull = (entry: unknown): string | null =>
+    typeof entry === "string" ? entry : null;
+  const many = Array.isArray(selection.many)
+    ? selection.many.filter(
+        (entry): entry is string => typeof entry === "string",
+      )
+    : [];
+  return {
+    selection: {
+      primary: stringOrNull(selection.primary),
+      secondary: stringOrNull(selection.secondary),
+      tertiary: stringOrNull(selection.tertiary),
+      many,
+      time: stringOrNull(selection.time),
+      status: stringOrNull(selection.status),
+      group: stringOrNull(selection.group),
+      subject: stringOrNull(selection.subject),
+    },
+    options: normalizeOptions(options),
+    dataHash: typeof value.dataHash === "string" ? value.dataHash : undefined,
+  };
+}
+
+// Keep the snapshot type referenced here so a model shape change is caught by
+// the compiler rather than silently dropping fields.
+export type { AnalysisOptionsSnapshot };

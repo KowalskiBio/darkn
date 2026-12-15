@@ -1,0 +1,245 @@
+import { Component, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
+import { exportGraph, graphDimensions, type ExportFormat } from "../lib/export";
+import { buildPlotModel } from "../lib/graphs";
+import {
+  GRAPH_TYPE_LABELS,
+  type GraphSpec,
+  type Project,
+  type SheetGraph,
+} from "../lib/model";
+import { StylePanel } from "./StylePanel";
+
+const Plot = lazy(() => import("./PlotlyPlot"));
+
+interface PlotErrorBoundaryProps {
+  children: ReactNode;
+}
+
+interface PlotErrorBoundaryState {
+  error: Error | null;
+}
+
+/** Keeps a Plotly load/render failure from unmounting the whole app. */
+class PlotErrorBoundary extends Component<
+  PlotErrorBoundaryProps,
+  PlotErrorBoundaryState
+> {
+  state: PlotErrorBoundaryState = { error: null };
+
+  static getDerivedStateFromError(error: unknown): PlotErrorBoundaryState {
+    return {
+      error: error instanceof Error ? error : new Error(String(error)),
+    };
+  }
+
+  render(): ReactNode {
+    const { error } = this.state;
+    if (error !== null) {
+      return (
+        <div className="empty-state">
+          <p>Chart failed to render: {error.message}</p>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+export interface GraphViewProps {
+  sheet: SheetGraph;
+  project: Project;
+  /**
+   * Persist style/spec edits. App should dispatch a graph-spec update here
+   * (or mount StylePanel itself and pass showStylePanel={false}).
+   */
+  onSpecChange?: (spec: GraphSpec) => void;
+  /** Set false when App mounts StylePanel in its own right-hand dock. */
+  showStylePanel?: boolean;
+}
+
+function fileStem(title: string): string {
+  const stem = title
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return stem === "" ? "graph" : stem;
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+export function GraphView({
+  sheet,
+  project,
+  onSpecChange,
+  showStylePanel = true,
+}: GraphViewProps) {
+  const [draftSpec, setDraftSpec] = useState(sheet.spec);
+  const [panelOpen, setPanelOpen] = useState(true);
+  const [pngScale, setPngScale] = useState(4);
+  const [exportStatus, setExportStatus] = useState("");
+  const graphDivRef = useRef<HTMLElement | null>(null);
+  const exportMenuRef = useRef<HTMLDetailsElement | null>(null);
+
+  useEffect(() => {
+    setDraftSpec(sheet.spec);
+  }, [sheet.id, sheet.spec]);
+
+  const table = project.sheets.find(
+    (candidate) =>
+      candidate.id === sheet.tableId && candidate.type === "Data",
+  );
+
+  if (table === undefined || table.type !== "Data") {
+    return (
+      <div className="empty-state">
+        <p>The data table for this graph is no longer available.</p>
+      </div>
+    );
+  }
+
+  const handleSpecChange = (next: GraphSpec) => {
+    setDraftSpec(next);
+    onSpecChange?.(next);
+  };
+
+  const result = buildPlotModel(draftSpec, table, project, sheet.title);
+
+  const runExport = async (format: ExportFormat) => {
+    const graphDiv = graphDivRef.current;
+    if (graphDiv === null) {
+      setExportStatus("The plot is not ready to export yet.");
+      return;
+    }
+    setExportStatus(`Exporting ${format.toUpperCase()}…`);
+    try {
+      const { width, height } = graphDimensions(graphDiv);
+      const path = await exportGraph(format, graphDiv, {
+        width,
+        height,
+        dpiScale: pngScale,
+        defaultName: `${fileStem(sheet.title)}.${format}`,
+      });
+      setExportStatus(
+        path === null
+          ? "Export cancelled."
+          : `Saved ${format.toUpperCase()} to ${path}`,
+      );
+    } catch (error: unknown) {
+      setExportStatus(`Export failed: ${messageOf(error)}`);
+    } finally {
+      if (exportMenuRef.current !== null) {
+        exportMenuRef.current.open = false;
+      }
+    }
+  };
+
+  const panelVisible = showStylePanel && panelOpen;
+
+  return (
+    <div className="graph-view">
+      <header className="graph-header graph-header-row">
+        <div>
+          <h2>{sheet.title}</h2>
+          <p className="muted">
+            {GRAPH_TYPE_LABELS[draftSpec.graphType]} · {table.title}
+          </p>
+        </div>
+        <div className="graph-actions">
+          {showStylePanel && (
+            <button
+              type="button"
+              aria-pressed={panelOpen}
+              onClick={() => setPanelOpen((current) => !current)}
+            >
+              {panelOpen ? "Hide style" : "Show style"}
+            </button>
+          )}
+          <details className="export-menu" ref={exportMenuRef}>
+            <summary>Export ▾</summary>
+            <div className="export-menu-items">
+              <button type="button" onClick={() => void runExport("svg")}>
+                SVG (vector)
+              </button>
+              <div className="export-png-row">
+                <button type="button" onClick={() => void runExport("png")}>
+                  PNG
+                </button>
+                <select
+                  aria-label="PNG export scale"
+                  value={pngScale}
+                  onChange={(event) =>
+                    setPngScale(Number(event.target.value))
+                  }
+                >
+                  {[1, 2, 3, 4, 5, 6, 7, 8].map((scale) => (
+                    <option key={scale} value={scale}>
+                      {scale}× · {150 * scale} DPI
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <button type="button" onClick={() => void runExport("pdf")}>
+                PDF (vector)
+              </button>
+            </div>
+          </details>
+        </div>
+      </header>
+
+      {exportStatus !== "" && (
+        <p className="export-status" role="status">
+          {exportStatus}
+        </p>
+      )}
+
+      <div
+        className={`graph-layout ${panelVisible ? "" : "graph-layout-full"}`.trim()}
+      >
+        <div className="graph-main">
+          {result.ok ? (
+            <div className="plot-container">
+              <PlotErrorBoundary key={sheet.id}>
+                <Suspense
+                  fallback={<p className="placeholder">Loading plotting engine…</p>}
+                >
+                  <Plot
+                    data={result.model.data}
+                    layout={result.model.layout}
+                    config={result.model.config}
+                    style={{ width: "100%", height: "100%" }}
+                    useResizeHandler
+                    onInitialized={(_figure, graphDiv) => {
+                      graphDivRef.current = graphDiv;
+                    }}
+                    onUpdate={(_figure, graphDiv) => {
+                      graphDivRef.current = graphDiv;
+                    }}
+                    onPurge={() => {
+                      graphDivRef.current = null;
+                    }}
+                  />
+                </Suspense>
+              </PlotErrorBoundary>
+            </div>
+          ) : (
+            <div className="empty-state">
+              <p>Cannot draw this graph.</p>
+              <p className="muted">{result.error}</p>
+            </div>
+          )}
+        </div>
+        {panelVisible && (
+          <StylePanel
+            spec={draftSpec}
+            table={table}
+            project={project}
+            onSpecChange={handleSpecChange}
+          />
+        )}
+      </div>
+    </div>
+  );
+}

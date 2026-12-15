@@ -1,0 +1,16 @@
+months,status,group
+6,1,DrugA
+9,1,DrugA
+13,0,DrugA
+18,1,DrugA
+22,1,DrugA
+28,0,DrugA
+33,1,DrugA
+41,1,DrugA
+5,1,Vehicle
+8,1,Vehicle
+10,1,Vehicle
+15,1,Vehicle
+19,0,Vehicle
+24,1,Vehicle
+29,1,Vehicle

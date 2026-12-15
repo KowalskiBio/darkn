@@ -1,0 +1,903 @@
+import { useEffect, useState, type ReactNode } from "react";
+import {
+  createDefaultGraphStyle,
+  findErrorColumn,
+  FONT_FAMILIES,
+  PALETTES,
+  resolveGraphStyle,
+  resolvePairedMode,
+  withGraphStyle,
+} from "../lib/graphs";
+import {
+  GRAPH_TYPE_LABELS,
+  resultsSheets,
+  type AxisScale,
+  type AxisStyle,
+  type ErrorBarMode,
+  type ErrorBarSource,
+  type GraphBackground,
+  type GraphSpec,
+  type GraphStyle,
+  type GraphType,
+  type LegendPosition,
+  type PairedMode,
+  type PaletteId,
+  type Project,
+  type SheetData,
+} from "../lib/model";
+
+export interface StylePanelProps {
+  spec: GraphSpec;
+  table: SheetData;
+  project: Project;
+  /** Persist the next spec. App should update the graph sheet's spec. */
+  onSpecChange: (spec: GraphSpec) => void;
+  className?: string;
+}
+
+const GRAPH_TYPE_OPTIONS: GraphType[] = [
+  "scatter",
+  "line",
+  "bar",
+  "groupedBar",
+  "paired",
+  "box",
+  "violin",
+];
+
+const SURVIVAL_GRAPH_TYPE_OPTION: GraphType[] = ["survival"];
+
+function formatNumber(value: number | null): string {
+  return value === null ? "" : String(value);
+}
+
+interface NumberFieldProps {
+  label: string;
+  value: number | null;
+  onChange: (value: number | null) => void;
+  min?: number;
+  max?: number;
+  step?: number;
+  disabled?: boolean;
+  placeholder?: string;
+  title?: string;
+}
+
+/** Number input that keeps a local draft while focused so decimals/signs type cleanly. */
+function NumberField({
+  label,
+  value,
+  onChange,
+  min,
+  max,
+  step = 1,
+  disabled,
+  placeholder,
+  title,
+}: NumberFieldProps) {
+  const [text, setText] = useState(() => formatNumber(value));
+  const [focused, setFocused] = useState(false);
+
+  useEffect(() => {
+    if (!focused) {
+      setText(formatNumber(value));
+    }
+  }, [value, focused]);
+
+  const commit = (raw: string) => {
+    if (raw.trim() === "") {
+      onChange(null);
+      return;
+    }
+    const parsed = Number(raw);
+    if (Number.isFinite(parsed)) {
+      onChange(parsed);
+    }
+  };
+
+  return (
+    <label className="style-field" title={title}>
+      <span className="style-field-label">{label}</span>
+      <input
+        type="number"
+        value={text}
+        min={min}
+        max={max}
+        step={step}
+        disabled={disabled}
+        placeholder={placeholder}
+        onFocus={() => setFocused(true)}
+        onBlur={() => {
+          setFocused(false);
+          commit(text);
+        }}
+        onChange={(event) => {
+          const raw = event.target.value;
+          setText(raw);
+          commit(raw);
+        }}
+      />
+    </label>
+  );
+}
+
+function TextField({
+  label,
+  value,
+  onChange,
+  placeholder,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  placeholder?: string;
+}) {
+  return (
+    <label className="style-field">
+      <span className="style-field-label">{label}</span>
+      <input
+        type="text"
+        value={value}
+        placeholder={placeholder}
+        onChange={(event) => onChange(event.target.value)}
+      />
+    </label>
+  );
+}
+
+function CheckField({
+  label,
+  checked,
+  onChange,
+  disabled,
+}: {
+  label: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <label className="checkbox-row style-check">
+      <input
+        type="checkbox"
+        checked={checked}
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.checked)}
+      />
+      <span>{label}</span>
+    </label>
+  );
+}
+
+function SelectField<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: T;
+  options: { value: T; label: string }[];
+  onChange: (value: T) => void;
+}) {
+  return (
+    <label className="style-field">
+      <span className="style-field-label">{label}</span>
+      <select
+        value={value}
+        onChange={(event) => onChange(event.target.value as T)}
+      >
+        {options.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+function Section({
+  title,
+  children,
+  defaultOpen = false,
+}: {
+  title: string;
+  children: ReactNode;
+  defaultOpen?: boolean;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <section className="style-section">
+      <button
+        type="button"
+        className="style-section-toggle"
+        aria-expanded={open}
+        onClick={() => setOpen((current) => !current)}
+      >
+        <span aria-hidden="true">{open ? "▾" : "▸"}</span> {title}
+      </button>
+      {open && <div className="style-section-body">{children}</div>}
+    </section>
+  );
+}
+
+const AXIS_SCALE_OPTIONS: { value: AxisScale; label: string }[] = [
+  { value: "linear", label: "Linear" },
+  { value: "log10", label: "Log10" },
+  { value: "log2", label: "Log2" },
+];
+
+const PALETTE_OPTIONS: { value: PaletteId; label: string }[] = [
+  { value: "colorblind", label: "Colorblind-safe" },
+  { value: "grayscale", label: "Grayscale" },
+  { value: "classic", label: "Classic journal" },
+];
+
+const ERROR_SOURCE_OPTIONS: { value: ErrorBarSource; label: string }[] = [
+  { value: "none", label: "None" },
+  { value: "results", label: "Linked Results group stats" },
+  { value: "column", label: "Dedicated SD column(s)" },
+];
+
+const ERROR_MODE_OPTIONS: { value: ErrorBarMode; label: string }[] = [
+  { value: "sd", label: "SD" },
+  { value: "sem", label: "SEM" },
+  { value: "ci95", label: "95% CI" },
+];
+
+const LEGEND_POSITION_OPTIONS: { value: LegendPosition; label: string }[] = [
+  { value: "top", label: "Top" },
+  { value: "right", label: "Right" },
+  { value: "bottom", label: "Bottom" },
+  { value: "inside", label: "Inside" },
+];
+
+const BACKGROUND_OPTIONS: { value: GraphBackground; label: string }[] = [
+  { value: "white", label: "White" },
+  { value: "transparent", label: "Transparent" },
+  { value: "lightGray", label: "Light gray" },
+];
+
+export function StylePanel({
+  spec,
+  table,
+  project,
+  onSpecChange,
+  className,
+}: StylePanelProps) {
+  const style = resolveGraphStyle(spec);
+  const pairedMode = resolvePairedMode(spec);
+  const graphTypeOptions =
+    spec.graphType === "survival"
+      ? [...GRAPH_TYPE_OPTIONS, ...SURVIVAL_GRAPH_TYPE_OPTION]
+      : GRAPH_TYPE_OPTIONS;
+  const results = resultsSheets(project).filter(
+    (sheet) => sheet.analysis.tableId === table.id,
+  );
+  const labelColumns = table.columns.filter(
+    (column) => column.kind === "label" || column.kind === "x",
+  );
+  const yColumns = table.columns.filter((column) => column.kind === "y");
+
+  const updateStyle = (next: GraphStyle) => {
+    onSpecChange(withGraphStyle(spec, next));
+  };
+
+  const patchStyle = (patch: Partial<GraphStyle>) => {
+    updateStyle({ ...style, ...patch });
+  };
+
+  const patchAxis = (key: "xAxis" | "yAxis", patch: Partial<AxisStyle>) => {
+    updateStyle({ ...style, [key]: { ...style[key], ...patch } });
+  };
+
+  const changeGraphType = (graphType: GraphType) => {
+    const next: GraphSpec = { ...spec, graphType };
+    if (
+      (graphType === "scatter" || graphType === "line") &&
+      next.xColumnId === null
+    ) {
+      next.xColumnId =
+        table.columns.find((column) => column.kind === "x")?.id ??
+        table.columns[0]?.id ??
+        null;
+    }
+    if (
+      (graphType === "bar" ||
+        graphType === "groupedBar" ||
+        graphType === "box" ||
+        graphType === "violin") &&
+      next.yColumnIds.length === 0
+    ) {
+      next.yColumnIds = yColumns.map((column) => column.id);
+    }
+    if (graphType === "groupedBar") {
+      next.groupColumnId =
+        next.groupColumnId ??
+        table.columns.find((column) => column.kind === "label")?.id ??
+        table.columns.find((column) => column.kind === "x")?.id ??
+        null;
+    }
+    if (graphType === "paired") {
+      const mode = resolvePairedMode(next);
+      next.pairedMode = mode;
+      if (mode === "columns") {
+        const ids = next.yColumnIds.filter((id) =>
+          table.columns.some((column) => column.id === id),
+        );
+        if (ids.length < 2) {
+          next.yColumnIds = yColumns.slice(0, 2).map((column) => column.id);
+        }
+      } else {
+        next.yColumnIds = next.yColumnIds.slice(0, 1);
+        if (next.yColumnIds.length === 0 && yColumns[0] !== undefined) {
+          next.yColumnIds = [yColumns[0].id];
+        }
+        next.groupColumnId =
+          next.groupColumnId ??
+          table.columns.find((column) => column.kind === "label")?.id ??
+          null;
+      }
+    }
+    onSpecChange(next);
+  };
+
+  const setPairedMode = (mode: PairedMode) => {
+    const next: GraphSpec = { ...spec, pairedMode: mode };
+    if (mode === "columns") {
+      if (next.yColumnIds.length < 2) {
+        next.yColumnIds = yColumns.slice(0, 2).map((column) => column.id);
+      }
+    } else {
+      next.yColumnIds = next.yColumnIds.slice(0, 1);
+      if (next.yColumnIds.length === 0 && yColumns[0] !== undefined) {
+        next.yColumnIds = [yColumns[0].id];
+      }
+      next.groupColumnId =
+        next.groupColumnId ??
+        table.columns.find((column) => column.kind === "label")?.id ??
+        null;
+    }
+    onSpecChange(next);
+  };
+
+  const setYColumnAt = (index: number, columnId: string | null) => {
+    const ids = spec.yColumnIds.slice();
+    if (columnId === null) {
+      ids.splice(index, 1);
+    } else {
+      ids[index] = columnId;
+    }
+    onSpecChange({ ...spec, yColumnIds: ids });
+  };
+
+  const axisControls = (key: "xAxis" | "yAxis", label: string) => {
+    const axis = style[key];
+    return (
+      <Section title={`${label} axis`}>
+        <TextField
+          label="Title"
+          value={axis.title}
+          placeholder="Auto"
+          onChange={(value) => patchAxis(key, { title: value })}
+        />
+        <CheckField
+          label="Automatic range"
+          checked={axis.autoRange}
+          onChange={(checked) => patchAxis(key, { autoRange: checked })}
+        />
+        <div className="style-row-2">
+          <NumberField
+            label="Min"
+            value={axis.min}
+            disabled={axis.autoRange}
+            onChange={(value) => patchAxis(key, { min: value })}
+          />
+          <NumberField
+            label="Max"
+            value={axis.max}
+            disabled={axis.autoRange}
+            onChange={(value) => patchAxis(key, { max: value })}
+          />
+        </div>
+        <SelectField
+          label="Scale"
+          value={axis.scale}
+          options={AXIS_SCALE_OPTIONS}
+          onChange={(value) => patchAxis(key, { scale: value })}
+        />
+        <NumberField
+          label="Tick interval"
+          value={axis.tickInterval}
+          min={0}
+          step={0.1}
+          placeholder="Auto"
+          title="Linear: data units. Log10: exponent step. Log2: powers of two."
+          onChange={(value) => patchAxis(key, { tickInterval: value })}
+        />
+        <NumberField
+          label="Tick font size"
+          value={axis.tickFontSize}
+          min={6}
+          max={48}
+          onChange={(value) =>
+            patchAxis(key, { tickFontSize: value ?? axis.tickFontSize })
+          }
+        />
+        <CheckField
+          label="Minor ticks (log scales)"
+          checked={axis.minorTicks}
+          disabled={axis.scale === "linear"}
+          onChange={(checked) => patchAxis(key, { minorTicks: checked })}
+        />
+        <CheckField
+          label="Axis line"
+          checked={axis.showLine}
+          onChange={(checked) => patchAxis(key, { showLine: checked })}
+        />
+        <CheckField
+          label="Gridlines"
+          checked={axis.showGrid}
+          onChange={(checked) => patchAxis(key, { showGrid: checked })}
+        />
+      </Section>
+    );
+  };
+
+  const errorMatches = spec.yColumnIds
+    .map((id) => table.columns.find((column) => column.id === id))
+    .filter((column) => column !== undefined)
+    .map((column) => {
+      const match = findErrorColumn(table, column.title);
+      return `${column.title} → ${match?.title ?? "no match"}`;
+    });
+
+  return (
+    <aside className={`style-panel ${className ?? ""}`.trim()}>
+      <div className="style-panel-header">
+        <h3>Graph style</h3>
+        <button
+          type="button"
+          className="link-button"
+          onClick={() => updateStyle(createDefaultGraphStyle())}
+        >
+          Reset
+        </button>
+      </div>
+
+      <Section title="Data" defaultOpen>
+        <SelectField
+          label="Graph type"
+          value={spec.graphType}
+          options={graphTypeOptions.map((type) => ({
+            value: type,
+            label: GRAPH_TYPE_LABELS[type],
+          }))}
+          onChange={changeGraphType}
+        />
+        <label className="style-field">
+          <span className="style-field-label">Linked Results sheet</span>
+          <select
+            value={spec.linkedResultId ?? ""}
+            onChange={(event) =>
+              onSpecChange({
+                ...spec,
+                linkedResultId:
+                  event.target.value === "" ? null : event.target.value,
+              })
+            }
+          >
+            <option value="">— none —</option>
+            {results.map((sheet) => (
+              <option key={sheet.id} value={sheet.id}>
+                {sheet.title}
+              </option>
+            ))}
+          </select>
+        </label>
+        {results.length === 0 && (
+          <p className="style-hint">
+            Run an analysis on this table to link error bars and significance
+            brackets.
+          </p>
+        )}
+
+        {spec.graphType === "groupedBar" && (
+          <>
+            <label className="style-field">
+              <span className="style-field-label">Group (label) column</span>
+              <select
+                value={spec.groupColumnId ?? ""}
+                onChange={(event) =>
+                  onSpecChange({
+                    ...spec,
+                    groupColumnId:
+                      event.target.value === "" ? null : event.target.value,
+                  })
+                }
+              >
+                <option value="">— choose —</option>
+                {labelColumns.map((column) => (
+                  <option key={column.id} value={column.id}>
+                    {column.title}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <fieldset className="style-fieldset">
+              <legend>Value columns (series)</legend>
+              {yColumns.map((column) => (
+                <CheckField
+                  key={column.id}
+                  label={column.title}
+                  checked={spec.yColumnIds.includes(column.id)}
+                  onChange={(checked) => {
+                    const ids = checked
+                      ? [...spec.yColumnIds, column.id]
+                      : spec.yColumnIds.filter((id) => id !== column.id);
+                    onSpecChange({ ...spec, yColumnIds: ids });
+                  }}
+                />
+              ))}
+            </fieldset>
+          </>
+        )}
+
+        {spec.graphType === "paired" && (
+          <>
+            <SelectField
+              label="Pairing"
+              value={pairedMode}
+              options={[
+                { value: "columns", label: "Two Y columns" },
+                { value: "label", label: "Two-level label column" },
+              ]}
+              onChange={setPairedMode}
+            />
+            {pairedMode === "columns" ? (
+              <>
+                <label className="style-field">
+                  <span className="style-field-label">Before column</span>
+                  <select
+                    value={spec.yColumnIds[0] ?? ""}
+                    onChange={(event) =>
+                      setYColumnAt(
+                        0,
+                        event.target.value === "" ? null : event.target.value,
+                      )
+                    }
+                  >
+                    <option value="">— choose —</option>
+                    {yColumns.map((column) => (
+                      <option key={column.id} value={column.id}>
+                        {column.title}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="style-field">
+                  <span className="style-field-label">After column</span>
+                  <select
+                    value={spec.yColumnIds[1] ?? ""}
+                    onChange={(event) =>
+                      setYColumnAt(
+                        1,
+                        event.target.value === "" ? null : event.target.value,
+                      )
+                    }
+                  >
+                    <option value="">— choose —</option>
+                    {yColumns.map((column) => (
+                      <option key={column.id} value={column.id}>
+                        {column.title}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </>
+            ) : (
+              <>
+                <label className="style-field">
+                  <span className="style-field-label">Value column</span>
+                  <select
+                    value={spec.yColumnIds[0] ?? ""}
+                    onChange={(event) =>
+                      setYColumnAt(
+                        0,
+                        event.target.value === "" ? null : event.target.value,
+                      )
+                    }
+                  >
+                    <option value="">— choose —</option>
+                    {yColumns.map((column) => (
+                      <option key={column.id} value={column.id}>
+                        {column.title}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="style-field">
+                  <span className="style-field-label">
+                    Label column (two levels)
+                  </span>
+                  <select
+                    value={spec.groupColumnId ?? ""}
+                    onChange={(event) =>
+                      onSpecChange({
+                        ...spec,
+                        groupColumnId:
+                          event.target.value === "" ? null : event.target.value,
+                      })
+                    }
+                  >
+                    <option value="">— choose —</option>
+                    {labelColumns.map((column) => (
+                      <option key={column.id} value={column.id}>
+                        {column.title}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </>
+            )}
+          </>
+        )}
+      </Section>
+
+      {axisControls("xAxis", "X")}
+      {axisControls("yAxis", "Y")}
+
+      <Section title="Fonts">
+        <SelectField
+          label="Font family"
+          value={style.font.family}
+          options={FONT_FAMILIES.map((family) => ({
+            value: family.id,
+            label: family.label,
+          }))}
+          onChange={(value) =>
+            patchStyle({ font: { ...style.font, family: value } })
+          }
+        />
+        <NumberField
+          label="Base size"
+          value={style.font.baseSize}
+          min={6}
+          max={48}
+          onChange={(value) =>
+            patchStyle({
+              font: { ...style.font, baseSize: value ?? style.font.baseSize },
+            })
+          }
+        />
+        <NumberField
+          label="Title size"
+          value={style.font.titleSize}
+          min={8}
+          max={72}
+          onChange={(value) =>
+            patchStyle({
+              font: { ...style.font, titleSize: value ?? style.font.titleSize },
+            })
+          }
+        />
+      </Section>
+
+      <Section title="Series">
+        <SelectField
+          label="Color palette"
+          value={style.series.palette}
+          options={PALETTE_OPTIONS}
+          onChange={(value) =>
+            patchStyle({ series: { ...style.series, palette: value } })
+          }
+        />
+        <div
+          className="palette-preview"
+          aria-hidden="true"
+          title={PALETTE_OPTIONS.find(
+            (option) => option.value === style.series.palette,
+          )?.label}
+        >
+          {PALETTES[style.series.palette].map((color) => (
+            <span key={color} style={{ background: color }} />
+          ))}
+        </div>
+        <NumberField
+          label="Marker size"
+          value={style.series.markerSize}
+          min={1}
+          max={40}
+          onChange={(value) =>
+            patchStyle({
+              series: {
+                ...style.series,
+                markerSize: value ?? style.series.markerSize,
+              },
+            })
+          }
+        />
+        <NumberField
+          label="Marker opacity"
+          value={style.series.markerOpacity}
+          min={0}
+          max={1}
+          step={0.05}
+          onChange={(value) =>
+            patchStyle({
+              series: {
+                ...style.series,
+                markerOpacity: value ?? style.series.markerOpacity,
+              },
+            })
+          }
+        />
+        <NumberField
+          label="Line width"
+          value={style.series.lineWidth}
+          min={0.5}
+          max={12}
+          step={0.5}
+          onChange={(value) =>
+            patchStyle({
+              series: {
+                ...style.series,
+                lineWidth: value ?? style.series.lineWidth,
+              },
+            })
+          }
+        />
+        <NumberField
+          label="Bar gap"
+          value={style.series.barGap}
+          min={0}
+          max={0.95}
+          step={0.05}
+          onChange={(value) =>
+            patchStyle({
+              series: {
+                ...style.series,
+                barGap: value ?? style.series.barGap,
+              },
+            })
+          }
+        />
+      </Section>
+
+      <Section title="Error bars">
+        <SelectField
+          label="Source"
+          value={style.errorBars.source}
+          options={ERROR_SOURCE_OPTIONS}
+          onChange={(value) =>
+            patchStyle({ errorBars: { ...style.errorBars, source: value } })
+          }
+        />
+        {style.errorBars.source === "results" && (
+          <>
+            <SelectField
+              label="Statistic"
+              value={style.errorBars.mode}
+              options={ERROR_MODE_OPTIONS}
+              onChange={(value) =>
+                patchStyle({ errorBars: { ...style.errorBars, mode: value } })
+              }
+            />
+            <p className="style-hint">
+              Uses the linked Results sheet's groupStats (mean, SD, SEM or CI).
+            </p>
+          </>
+        )}
+        {style.errorBars.source === "column" && (
+          <>
+            <p className="style-hint">
+              Matches "&lt;series&gt; SD", "SD &lt;series&gt;" or a single SD
+              column by title.
+            </p>
+            {errorMatches.length > 0 && (
+              <ul className="style-match-list">
+                {errorMatches.map((match) => (
+                  <li key={match}>{match}</li>
+                ))}
+              </ul>
+            )}
+          </>
+        )}
+      </Section>
+
+      <Section title="Legend">
+        <CheckField
+          label="Show legend"
+          checked={style.legend.show}
+          onChange={(checked) =>
+            patchStyle({ legend: { ...style.legend, show: checked } })
+          }
+        />
+        <SelectField
+          label="Position"
+          value={style.legend.position}
+          options={LEGEND_POSITION_OPTIONS}
+          onChange={(value) =>
+            patchStyle({ legend: { ...style.legend, position: value } })
+          }
+        />
+        <NumberField
+          label="Font size"
+          value={style.legend.fontSize}
+          min={6}
+          max={48}
+          onChange={(value) =>
+            patchStyle({
+              legend: {
+                ...style.legend,
+                fontSize: value ?? style.legend.fontSize,
+              },
+            })
+          }
+        />
+      </Section>
+
+      <Section title="Title">
+        <CheckField
+          label="Show title"
+          checked={style.title.show}
+          onChange={(checked) =>
+            patchStyle({ title: { ...style.title, show: checked } })
+          }
+        />
+        <TextField
+          label="Title override"
+          value={style.title.text}
+          placeholder="Sheet title"
+          onChange={(value) =>
+            patchStyle({ title: { ...style.title, text: value } })
+          }
+        />
+        <TextField
+          label="Subtitle"
+          value={style.title.subtitle}
+          placeholder="Optional"
+          onChange={(value) =>
+            patchStyle({ title: { ...style.title, subtitle: value } })
+          }
+        />
+      </Section>
+
+      <Section title="Background">
+        <SelectField
+          label="Background"
+          value={style.background}
+          options={BACKGROUND_OPTIONS}
+          onChange={(value) => patchStyle({ background: value })}
+        />
+      </Section>
+
+      <Section title="Significance brackets">
+        <CheckField
+          label="Show brackets"
+          checked={style.significance.show}
+          onChange={(checked) =>
+            patchStyle({
+              significance: { ...style.significance, show: checked },
+            })
+          }
+        />
+        <CheckField
+          label={'Label non-significant as "ns"'}
+          checked={style.significance.showNs}
+          onChange={(checked) =>
+            patchStyle({
+              significance: { ...style.significance, showNs: checked },
+            })
+          }
+        />
+        <p className="style-hint">
+          Uses pairwise comparisons from the linked Results sheet (Tukey rows,
+          t-test pairs, or a t-test matrix). * p&lt;0.05, ** p&lt;0.01, ***
+          p&lt;0.001.
+        </p>
+      </Section>
+    </aside>
+  );
+}

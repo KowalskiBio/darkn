@@ -1,0 +1,1265 @@
+#!/usr/bin/env Rscript
+# Functional checks for the Tessera R method registry. Each method is called
+# through the same dispatch() entry point used by the JSON-lines runner and
+# compared with the corresponding base R / survival reference implementation.
+
+cmd <- commandArgs(trailingOnly = FALSE)
+file_arg <- grep("^--file=", cmd, value = TRUE)
+r_dir <- if (length(file_arg)) {
+  dirname(normalizePath(sub("^--file=", "", file_arg[1L])))
+} else {
+  file.path(getwd(), "r")
+}
+source(file.path(r_dir, "tessera.R"))
+
+passes <- 0L
+failures <- 0L
+
+run_test <- function(name, expr) {
+  err <- NULL
+  ok <- tryCatch({
+    force(expr)
+    TRUE
+  }, error = function(e) {
+    err <<- conditionMessage(e)
+    FALSE
+  })
+  if (isTRUE(ok)) {
+    passes <<- passes + 1L
+    cat(sprintf("[PASS] %s\n", name))
+  } else {
+    failures <<- failures + 1L
+    cat(sprintf("[FAIL] %s: %s\n", name, err))
+  }
+}
+
+assert_true <- function(value, label = "condition") {
+  if (!isTRUE(value)) stop(sprintf("%s was not TRUE", label), call. = FALSE)
+}
+
+assert_close <- function(actual, expected, label = "value", tol = 1e-7) {
+  a <- as.numeric(actual)
+  e <- as.numeric(expected)
+  if (length(a) != length(e)) {
+    stop(sprintf("%s: length %d != expected %d", label, length(a), length(e)), call. = FALSE)
+  }
+  if (length(a) == 0L) return(invisible(TRUE))
+  if (any(is.na(a) != is.na(e))) {
+    stop(sprintf("%s: missingness differs", label), call. = FALSE)
+  }
+  keep <- !is.na(e)
+  if (any(abs(a[keep] - e[keep]) > tol * pmax(1, abs(e[keep])))) {
+    stop(sprintf(
+      "%s: max difference %.3g (actual %s, expected %s)",
+      label, max(abs(a[keep] - e[keep])),
+      paste(format(a, digits = 8), collapse = ","),
+      paste(format(e, digits = 8), collapse = ",")
+    ), call. = FALSE)
+  }
+  invisible(TRUE)
+}
+
+assert_chr <- function(actual, expected, label = "value") {
+  a <- as.character(actual)
+  e <- as.character(expected)
+  if (length(a) != length(e) || any(a != e)) {
+    stop(sprintf(
+      "%s: got [%s], expected [%s]",
+      label, paste(a, collapse = ","), paste(e, collapse = ",")
+    ), call. = FALSE)
+  }
+  invisible(TRUE)
+}
+
+assert_error <- function(expr, label = "call") {
+  err <- tryCatch({
+    force(expr)
+    NULL
+  }, error = function(e) e)
+  if (is.null(err)) {
+    stop(sprintf("%s did not produce an error", label), call. = FALSE)
+  }
+  invisible(TRUE)
+}
+
+# ping -----------------------------------------------------------------------
+run_test("ping", {
+  res <- dispatch("ping", list())
+  assert_true(res$ok, "ping result")
+})
+
+# describe -------------------------------------------------------------------
+run_test("describe", {
+  x <- c(2.1, 2.5, 2.8, 3.0, 3.4, NA)
+  xc <- x[!is.na(x)]
+  res <- dispatch("describe", list(values = x, ciWidth = 95))
+  n <- length(xc)
+  m <- mean(xc)
+  s <- sd(xc)
+  half <- qt(0.975, n - 1) * s / sqrt(n)
+  lx <- log(xc)
+  ghalf <- qt(0.975, n - 1) * sd(lx) / sqrt(n)
+  assert_close(res$n, n, "n")
+  assert_close(res$mean, m, "mean")
+  assert_close(res$sd, s, "sd")
+  assert_close(res$sem, s / sqrt(n), "sem")
+  assert_close(res$ciLow, m - half, "ciLow")
+  assert_close(res$ciHigh, m + half, "ciHigh")
+  assert_close(res$median, median(xc), "median")
+  assert_close(res$p25, unname(quantile(xc, 0.25)), "p25")
+  assert_close(res$p75, unname(quantile(xc, 0.75)), "p75")
+  assert_close(res$min, min(xc), "min")
+  assert_close(res$max, max(xc), "max")
+  assert_close(res$geoMean, exp(mean(lx)), "geoMean")
+  assert_close(res$geoCiLow, exp(mean(lx) - ghalf), "geoCiLow")
+  assert_close(res$geoCiHigh, exp(mean(lx) + ghalf), "geoCiHigh")
+  assert_error(dispatch("describe", list(values = numeric())), "empty describe")
+})
+
+# normality ------------------------------------------------------------------
+run_test("normality", {
+  x <- c(1.1, 1.4, 1.8, 2.0, 2.2, 2.7, 3.1, 3.5)
+  ref <- shapiro.test(x)
+  res <- dispatch("normality", list(values = x))
+  assert_chr(res$method, "Shapiro-Wilk", "method")
+  assert_close(res$w, unname(ref$statistic), "W")
+  assert_close(res$p, ref$p.value, "p")
+  assert_error(dispatch("normality", list(values = c(1, 2))), "n < 3")
+})
+
+# ttestOne -------------------------------------------------------------------
+run_test("ttestOne", {
+  x <- c(5.1, 4.9, 5.4, 5.0, 5.2, 5.3)
+  mu <- 5
+  ref <- t.test(x, mu = mu, conf.level = 0.95)
+  res <- dispatch("ttestOne", list(values = x, mu = mu, tails = 2, ciWidth = 95))
+  assert_close(res$t, unname(ref$statistic), "t")
+  assert_close(res$df, unname(ref$parameter), "df")
+  assert_close(res$p, ref$p.value, "p")
+  assert_close(res$meanDiff, mean(x) - mu, "meanDiff")
+  assert_close(c(res$ciLow, res$ciHigh), unname(ref$conf.int), "CI")
+  one <- dispatch("ttestOne", list(values = x, mu = mu, tails = 1))
+  assert_close(one$p, ref$p.value / 2, "one-tailed p")
+})
+
+# ttestUnpaired --------------------------------------------------------------
+run_test("ttestUnpaired", {
+  a <- c(5.1, 4.9, 5.4, 5.0, 5.2, 6.1)
+  b <- c(4.2, 4.5, 4.0, 4.8, 4.3)
+  ref <- t.test(a, b, var.equal = FALSE, conf.level = 0.95)
+  vres <- var.test(a, b, conf.level = 0.95)
+  res <- dispatch("ttestUnpaired", list(a = a, b = b, welch = TRUE, tails = 2, ciWidth = 95))
+  assert_close(res$t, unname(ref$statistic), "Welch t")
+  assert_close(res$df, unname(ref$parameter), "Welch df")
+  assert_close(res$p, ref$p.value, "Welch p")
+  assert_close(res$meanDiff, mean(a) - mean(b), "meanDiff")
+  assert_close(c(res$ciLow, res$ciHigh), unname(ref$conf.int), "Welch CI")
+  assert_close(res$varRatioF, unname(vres$statistic), "variance F")
+  assert_close(res$varRatioP, vres$p.value, "variance p")
+
+  ref_student <- t.test(a, b, var.equal = TRUE, conf.level = 0.95)
+  student <- dispatch("ttestUnpaired", list(a = a, b = b, welch = FALSE))
+  assert_close(student$t, unname(ref_student$statistic), "Student t")
+  assert_close(student$df, unname(ref_student$parameter), "Student df")
+})
+
+# wilcoxonRankSum ------------------------------------------------------------
+run_test("wilcoxonRankSum", {
+  a <- c(1, 2, 4, 5, 8)
+  b <- c(3, 4, 6, 9)
+  ref <- suppressWarnings(wilcox.test(a, b, paired = FALSE))
+  res <- dispatch("wilcoxonRankSum", list(a = a, b = b, tails = 2))
+  u_ref <- unname(ref$statistic)
+  assert_close(res$u, u_ref, "Mann-Whitney U")
+  assert_close(res$w, u_ref + length(a) * (length(a) + 1) / 2, "rank-sum W")
+  assert_close(res$p, ref$p.value, "p")
+  assert_close(res$nA, length(a), "nA")
+  assert_close(res$nB, length(b), "nB")
+})
+
+# ttestPaired ----------------------------------------------------------------
+run_test("ttestPaired", {
+  a <- c(5.1, 4.9, 5.4, 5.0, 5.2)
+  b <- c(4.8, 4.7, 5.1, 5.2, 5.0)
+  ref <- t.test(a, b, paired = TRUE, conf.level = 0.95)
+  res <- dispatch("ttestPaired", list(a = a, b = b, tails = 2, ciWidth = 95))
+  assert_close(res$t, unname(ref$statistic), "t")
+  assert_close(res$df, unname(ref$parameter), "df")
+  assert_close(res$p, ref$p.value, "p")
+  assert_close(res$meanDiff, mean(a - b), "meanDiff")
+  assert_close(c(res$ciLow, res$ciHigh), unname(ref$conf.int), "CI")
+  assert_error(dispatch("ttestPaired", list(a = 1:3, b = 1:4)), "mismatched pairs")
+})
+
+# wilcoxonSigned -------------------------------------------------------------
+run_test("wilcoxonSigned", {
+  a <- c(5.1, 4.9, 5.4, 5.0, 5.2, 6.0)
+  b <- c(4.8, 4.7, 5.1, 5.2, 5.0, 5.9)
+  ref <- suppressWarnings(wilcox.test(a, b, paired = TRUE))
+  res <- dispatch("wilcoxonSigned", list(a = a, b = b, tails = 2))
+  assert_close(res$v, unname(ref$statistic), "V")
+  assert_close(res$p, ref$p.value, "p")
+  assert_close(res$nPairs, length(a), "nPairs")
+})
+
+# anovaOne -------------------------------------------------------------------
+run_test("anovaOne", {
+  groups <- list(
+    list(name = "Control", values = c(5.1, 4.9, 5.4, 5.0)),
+    list(name = "DrugA", values = c(6.1, 6.4, 5.9, 6.2)),
+    list(name = "DrugB", values = c(7.1, 7.4, 6.9, 7.2))
+  )
+  vals <- unlist(lapply(groups, `[[`, "values"))
+  grp <- factor(rep(vapply(groups, `[[`, character(1), "name"),
+                    vapply(groups, function(g) length(g$values), integer(1))),
+                levels = vapply(groups, `[[`, character(1), "name"))
+  fit <- aov(vals ~ grp)
+  tab <- summary(fit)[[1]]
+  res <- dispatch("anovaOne", list(groups = groups, ciWidth = 95))
+  assert_close(res$f, unname(tab[1, "F value"]), "F")
+  assert_close(res$df1, unname(tab[1, "Df"]), "df1")
+  assert_close(res$df2, unname(tab[2, "Df"]), "df2")
+  assert_close(res$p, unname(tab[1, "Pr(>F)"]), "p")
+  assert_chr(vapply(res$table, function(z) as.character(z$source), character(1)),
+             c("Between groups", "Within groups", "Total"), "table sources")
+  assert_close(res$table[[3]]$ss, tab[1, "Sum Sq"] + tab[2, "Sum Sq"], "total SS")
+
+  tk <- TukeyHSD(fit, "grp", conf.level = 0.95)$grp
+  assert_true(length(res$tukey) == nrow(tk), "Tukey row count")
+  for (j in seq_len(nrow(tk))) {
+    assert_close(res$tukey[[j]]$diff, unname(tk[j, "diff"]), paste("Tukey diff", j))
+    assert_close(res$tukey[[j]]$ciLow, unname(tk[j, "lwr"]), paste("Tukey low", j))
+    assert_close(res$tukey[[j]]$ciHigh, unname(tk[j, "upr"]), paste("Tukey high", j))
+    assert_close(res$tukey[[j]]$pAdj, unname(tk[j, "p adj"]), paste("Tukey p", j))
+  }
+  assert_chr(vapply(res$groupStats, function(z) as.character(z$name), character(1)),
+             c("Control", "DrugA", "DrugB"), "groupStats names")
+})
+
+# anovaTwo -------------------------------------------------------------------
+run_test("anovaTwo", {
+  y <- c(1, 2, 2, 3, 2, 3, 3, 4, 5, 6, 6, 7, 6, 7, 7, 8)
+  a <- rep(c("low", "high"), each = 8)
+  b <- rep(rep(c("ctrl", "trt"), each = 4), 2)
+  dat <- data.frame(y = y, A = factor(a), B = factor(b))
+  fit <- aov(y ~ A * B, data = dat)
+  ref <- anova(fit)
+  res <- dispatch("anovaTwo", list(values = y, factorA = a, factorB = b, replication = "auto"))
+  assert_chr(vapply(res$rows, function(z) as.character(z$source), character(1)),
+             c("A", "B", "A:B interaction", "Residuals"), "interaction row sources")
+  assert_close(res$rows[[1]]$df, unname(ref["A", "Df"]), "A df")
+  assert_close(res$rows[[2]]$ss, unname(ref["B", "Sum Sq"]), "B SS")
+  assert_close(res$rows[[3]]$f, unname(ref["A:B", "F value"]), "interaction F")
+  assert_close(res$rows[[4]]$ms, unname(ref["Residuals", "Mean Sq"]), "residual MS")
+  assert_close(res$r2, summary.lm(fit)$r.squared, "r2")
+
+  # One observation in every A x B cell: use the additive model because the
+  # interaction is aliased with the residual error.
+  y2 <- c(1, 2, 4, 6)
+  a2 <- c("low", "low", "high", "high")
+  b2 <- c("ctrl", "trt", "ctrl", "trt")
+  fit2 <- aov(y2 ~ factor(a2) + factor(b2))
+  ref2 <- anova(fit2)
+  res2 <- dispatch("anovaTwo", list(values = y2, factorA = a2, factorB = b2))
+  assert_chr(vapply(res2$rows, function(z) as.character(z$source), character(1)),
+             c("A", "B", "Residuals"), "unreplicated row sources")
+  assert_close(res2$rows[[1]]$ss, unname(ref2[1, "Sum Sq"]), "unreplicated A SS")
+  assert_close(res2$rows[[2]]$ss, unname(ref2[2, "Sum Sq"]), "unreplicated B SS")
+  assert_close(res2$r2, summary.lm(fit2)$r.squared, "unreplicated r2")
+})
+
+# linreg ---------------------------------------------------------------------
+run_test("linreg", {
+  x <- c(1, 2, 3, 4, 5, 6, 7)
+  y <- c(2.1, 4.0, 6.2, 8.1, 9.8, 12.2, 13.7)
+  ref <- lm(y ~ x)
+  sm <- summary(ref)
+  cf <- sm$coefficients
+  ci <- confint(ref, level = 0.95)
+  res <- dispatch("linreg", list(x = x, y = y, ciWidth = 95))
+  assert_close(res$intercept, unname(cf["(Intercept)", 1]), "intercept")
+  assert_close(res$slope, unname(cf["x", 1]), "slope")
+  assert_close(res$seIntercept, unname(cf["(Intercept)", 2]), "SE intercept")
+  assert_close(res$seSlope, unname(cf["x", 2]), "SE slope")
+  assert_close(c(res$ciInterceptLow, res$ciInterceptHigh),
+               unname(ci["(Intercept)", ]), "intercept CI")
+  assert_close(c(res$ciSlopeLow, res$ciSlopeHigh), unname(ci["x", ]), "slope CI")
+  assert_close(res$r2, sm$r.squared, "r2")
+  assert_close(res$r2Adj, sm$adj.r.squared, "adjusted r2")
+  assert_close(res$f, unname(sm$fstatistic[1]), "F")
+  assert_close(res$df, unname(sm$fstatistic[3]), "residual df")
+  assert_close(res$p, pf(sm$fstatistic[1], sm$fstatistic[2], sm$fstatistic[3],
+                         lower.tail = FALSE), "overall p")
+  assert_close(res$n, length(x), "n")
+  assert_close(res$fitted, unname(fitted(ref)), "fitted")
+  assert_close(res$residuals, unname(residuals(ref)), "residuals")
+  assert_chr(vapply(res$pValues, function(z) as.character(z$name), character(1)),
+             c("Intercept", "Slope"), "pValues names")
+  assert_close(vapply(res$pValues, function(z) as.numeric(z$p), numeric(1)),
+               unname(cf[, 4]), "coefficient p values")
+})
+
+# nlreg ----------------------------------------------------------------------
+run_test("nlreg", {
+  ctrl <- nls.control(maxiter = 200, tol = 1e-6, minFactor = 1 / 2^20,
+                      printEval = FALSE, warnOnly = FALSE)
+
+  # Four-parameter logistic (SSfpl).
+  x4 <- c(-2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10)
+  y4 <- c(1.1, 1.2, 1.1, 1.4, 2, 3.5, 5.2, 7, 8.3, 9.1, 9.4, 9.6, 9.5)
+  fit4 <- nls(y4 ~ SSfpl(x4, A, B, xmid, scal), control = ctrl)
+  res4 <- dispatch("nlreg", list(x = x4, y = y4, model = "fourPL", ciWidth = 95))
+  assert_chr(res4$model, "fourPL", "fourPL model")
+  assert_true(res4$converged, "fourPL converged")
+  assert_chr(vapply(res4$params, function(z) as.character(z$name), character(1)),
+             c("A", "B", "xmid", "scal"), "fourPL parameter names")
+  assert_close(vapply(res4$params, function(z) as.numeric(z$estimate), numeric(1)),
+               unname(coef(fit4)), "fourPL estimates", tol = 1e-4)
+  assert_close(res4$fitted, unname(fitted(fit4)), "fourPL fitted", tol = 1e-4)
+  assert_close(res4$residuals, unname(residuals(fit4)), "fourPL residuals", tol = 1e-4)
+  assert_close(res4$r2, 1 - sum(residuals(fit4)^2) / sum((y4 - mean(y4))^2),
+               "fourPL r2", tol = 1e-4)
+
+  # Exponential approach/decay (SSasymp).
+  xe <- c(0, 0.5, 1, 1.5, 2, 3, 4, 5, 6, 8, 10)
+  ye <- c(100, 82, 67, 55, 45, 30, 20, 14, 10, 6, 4)
+  fite <- nls(ye ~ SSasymp(xe, Asym, R0, lrc), control = ctrl)
+  rese <- dispatch("nlreg", list(x = xe, y = ye, model = "exponentialDecay"))
+  assert_chr(vapply(rese$params, function(z) as.character(z$name), character(1)),
+             c("Asym", "R0", "lrc"), "exponential parameter names")
+  assert_close(vapply(rese$params, function(z) as.numeric(z$estimate), numeric(1)),
+               unname(coef(fite)), "exponential estimates", tol = 1e-4)
+  assert_true(rese$converged, "exponential converged")
+
+  # One-site specific binding (Bmax*x/(Kd+x), the base-R stand-in for SSbio).
+  xb <- c(0, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20)
+  yb <- c(0, 1.8, 3.3, 8, 17, 31, 55, 70, 83)
+  fitb <- nls(yb ~ Bmax * xb / (Kd + xb), start = list(Bmax = 100, Kd = 5),
+              control = ctrl)
+  resb <- dispatch("nlreg", list(x = xb, y = yb, model = "oneSiteBinding"))
+  assert_chr(vapply(resb$params, function(z) as.character(z$name), character(1)),
+             c("Bmax", "Kd"), "binding parameter names")
+  assert_close(vapply(resb$params, function(z) as.numeric(z$estimate), numeric(1)),
+               unname(coef(fitb)), "binding estimates", tol = 1e-4)
+  assert_true(resb$converged, "binding converged")
+
+  resb2 <- dispatch("nlreg", list(
+    x = xb, y = yb, model = "oneSiteBinding",
+    startOverrides = list(Bmax = 90, Kd = 4)
+  ))
+  assert_close(vapply(resb2$params, function(z) as.numeric(z$estimate), numeric(1)),
+               unname(coef(fitb)), "binding estimates with overrides", tol = 1e-4)
+  assert_error(dispatch("nlreg", list(x = xb, y = yb, model = "notAModel")),
+               "unknown nonlinear model")
+})
+
+# nlreg fourPL robustness ------------------------------------------------------
+# Dose-response payloads with a zero dose and log-spaced positive doses: the
+# raw SSfpl self-start fails, so the log-logistic heuristic/PORT fallbacks must
+# produce a converged four-parameter fit.
+run_test("nlreg fourPL robustness", {
+  check_fourpl <- function(res, label) {
+    assert_true(res$converged, paste(label, "converged"))
+    assert_true(length(res$params) == 4L, paste(label, "parameter count"))
+    for (param in res$params) {
+      assert_true(
+        all(c("name", "estimate", "se", "ciLow", "ciHigh") %in% names(param)),
+        paste(label, "parameter fields")
+      )
+      assert_true(is.finite(as.numeric(param$estimate)),
+                  paste(label, "finite estimate"))
+      assert_true(is.finite(as.numeric(param$se)), paste(label, "finite SE"))
+      assert_true(
+        is.finite(as.numeric(param$ciLow)) && is.finite(as.numeric(param$ciHigh)),
+        paste(label, "finite CI")
+      )
+    }
+    assert_true(is.finite(as.numeric(res$r2)) && res$r2 > 0.99,
+                paste(label, "r2"))
+  }
+
+  e2e <- dispatch("nlreg", list(
+    x = c(0, 0.1, 0.3, 1, 3, 10, 100, 1000),
+    y = c(4.9, 5.2, 6.1, 8.7, 14.2, 19.6, 23.1, 23.5),
+    model = "fourPL", ciWidth = 95
+  ))
+  check_fourpl(e2e, "e2e fourPL")
+
+  dose <- dispatch("nlreg", list(
+    x = c(0, 0.1, 0.3, 1, 3, 10, 30, 100, 300, 1000),
+    y = c(4.9, 5.2, 6.1, 8.7, 14.2, 19.6, 22.4, 23.1, 23.4, 23.5),
+    model = "fourPL", ciWidth = 95
+  ))
+  check_fourpl(dose, "dose-response fourPL")
+})
+
+# correlate ------------------------------------------------------------------
+run_test("correlate", {
+  x <- c(1, 2, 3, 4, 5, 6, 7)
+  y <- c(2.1, 4.0, 6.2, 8.1, 9.8, 12.2, 13.7)
+  ref <- cor.test(x, y, method = "pearson", conf.level = 0.95)
+  res <- dispatch("correlate", list(x = x, y = y, method = "pearson", ciWidth = 95))
+  assert_close(res$r, unname(ref$estimate), "Pearson r")
+  assert_close(c(res$ciLow, res$ciHigh), unname(ref$conf.int), "Pearson CI")
+  assert_close(res$p, ref$p.value, "Pearson p")
+  assert_close(res$n, length(x), "Pearson n")
+
+  refs <- suppressWarnings(cor.test(x, y, method = "spearman"))
+  ress <- dispatch("correlate", list(x = x, y = y, method = "spearman"))
+  assert_close(ress$r, unname(refs$estimate), "Spearman rho")
+  assert_close(ress$p, refs$p.value, "Spearman p")
+  assert_true(is.null(ress$ciLow) && is.null(ress$ciHigh), "Spearman CI omitted")
+})
+
+# contingency ----------------------------------------------------------------
+run_test("contingency", {
+  mat <- matrix(c(10, 20, 30, 40), nrow = 2, byrow = TRUE)
+  ref <- suppressWarnings(chisq.test(mat))
+  fres <- fisher.test(mat)
+  res <- dispatch("contingency", list(matrix = mat, expected = TRUE))
+  assert_close(res$chi2, unname(ref$statistic), "chi-square")
+  assert_close(res$df, unname(ref$parameter), "df")
+  assert_close(res$p, ref$p.value, "p")
+  assert_close(as.numeric(t(res$expectedCounts)), as.numeric(t(ref$expected)),
+               "expected counts")
+  obs <- as.numeric(t(mat))
+  exp <- as.numeric(t(ref$expected))
+  rr <- as.numeric(t(ref$residuals))
+  sr <- as.numeric(t(ref$stdres))
+  assert_true(length(res$cells) == length(obs), "cell count")
+  for (i in seq_along(obs)) {
+    assert_close(res$cells[[i]]$observed, obs[i], paste("observed", i))
+    assert_close(res$cells[[i]]$expected, exp[i], paste("expected", i))
+    assert_close(res$cells[[i]]$residual, rr[i], paste("residual", i))
+    assert_close(res$cells[[i]]$stdResidual, sr[i], paste("std residual", i))
+  }
+  assert_close(res$fisher$p, fres$p.value, "Fisher p")
+  assert_close(res$fisher$oddsRatio, unname(fres$estimate), "odds ratio")
+  assert_close(c(res$fisher$ciLow, res$fisher$ciHigh), unname(fres$conf.int), "Fisher CI")
+
+  mat3 <- matrix(c(10, 20, 30, 20, 25, 35), nrow = 2, byrow = TRUE)
+  res3 <- dispatch("contingency", list(matrix = mat3))
+  assert_true(is.null(res3$fisher), "Fisher omitted for non-2x2")
+})
+
+# survival -------------------------------------------------------------------
+run_test("survival", {
+  time <- c(5, 8, 10, 12, 15, 20, 25, 30)
+  status <- c(1, 1, 0, 1, 1, 0, 1, 0)
+  groups <- c("A", "A", "A", "A", "B", "B", "B", "B")
+  dat <- data.frame(time = time, status = status, group = factor(groups))
+  fit <- survival::survfit(survival::Surv(time, status) ~ group, data = dat)
+  res <- dispatch("survival", list(time = time, status = status, groups = groups))
+  assert_chr(vapply(res$curves, function(z) as.character(z$name), character(1)),
+             c("A", "B"), "curve names")
+  ends <- cumsum(fit$strata)
+  starts <- c(1L, head(ends, -1L) + 1L)
+  for (i in seq_along(res$curves)) {
+    idx <- starts[i]:ends[i]
+    assert_close(res$curves[[i]]$times, fit$time[idx], paste("times", i))
+    assert_close(res$curves[[i]]$surv, fit$surv[idx], paste("surv", i))
+    assert_close(res$curves[[i]]$nCensor, fit$n.censor[idx], paste("censors", i))
+    assert_close(res$atRisk[[i]]$atRisk, fit$n.risk[idx], paste("at risk", i))
+  }
+  lr <- survival::survdiff(survival::Surv(time, status) ~ group, data = dat)
+  lrdf <- length(lr$n) - 1L
+  assert_close(res$logrank$chisq, lr$chisq, "logrank chi-square")
+  assert_close(res$logrank$df, lrdf, "logrank df")
+  assert_close(res$logrank$p, pchisq(lr$chisq, lrdf, lower.tail = FALSE), "logrank p")
+  med_ref <- summary(fit)$table[, "median"]
+  assert_close(vapply(res$medians, function(z) as.numeric(z$median), numeric(1)),
+               unname(med_ref), "medians")
+
+  all_res <- dispatch("survival", list(time = time, status = status))
+  assert_chr(all_res$curves[[1]]$name, "All", "single-group name")
+  assert_true(is.null(all_res$logrank), "logrank omitted without groups")
+})
+
+# anovaRepeated ---------------------------------------------------------------
+run_test("anovaRepeated", {
+  subject_ids <- paste0("S", 1:6)
+  groups <- list(
+    list(name = "T1", values = c(5.1, 4.8, 5.5, 4.9, 5.2, 5.0)),
+    list(name = "T2", values = c(6.0, 5.9, 6.4, 6.1, 6.3, 6.2)),
+    list(name = "T3", values = c(7.2, 7.0, 7.5, 7.1, 7.4, 7.3))
+  )
+  res <- dispatch("anovaRepeated", list(groups = groups, subjectIds = subject_ids))
+  group_names <- vapply(groups, function(g) as.character(g$name), character(1))
+  wide <- vapply(groups, function(g) as.numeric(g$values), numeric(length(subject_ids)))
+  k <- length(groups)
+  n_subj <- nrow(wide)
+  long <- data.frame(
+    value = as.numeric(t(wide)),
+    measure = factor(rep(group_names, times = n_subj), levels = group_names),
+    subject = factor(rep(subject_ids, each = k), levels = subject_ids)
+  )
+  ref <- summary(aov(value ~ measure + Error(subject / measure), data = long))
+  factor_tab <- NULL
+  subject_tab <- NULL
+  for (stratum in ref) {
+    for (tab in stratum) {
+      rn <- trimws(rownames(tab))
+      if ("measure" %in% rn) {
+        factor_tab <- tab
+      } else if (length(rn) == 1L && identical(rn, "Residuals") &&
+                 is.null(subject_tab)) {
+        subject_tab <- tab
+      }
+    }
+  }
+  assert_true(!is.null(factor_tab) && !is.null(subject_tab), "reference strata")
+  fr <- trimws(rownames(factor_tab))
+  f_row <- match("measure", fr)
+  r_row <- match("Residuals", fr)
+  assert_close(res$f, unname(factor_tab[f_row, "F value"]), "repeated F")
+  assert_close(res$df1, unname(factor_tab[f_row, "Df"]), "repeated df1")
+  assert_close(res$df2, unname(factor_tab[r_row, "Df"]), "repeated df2")
+  assert_close(res$p, unname(factor_tab[f_row, "Pr(>F)"]), "repeated p")
+  assert_chr(vapply(res$table, function(z) as.character(z$source), character(1)),
+             c("Subject (between)", "Measure (within)", "Residual (within)"),
+             "repeated table sources")
+  assert_close(res$table[[1]]$df, unname(subject_tab[1L, "Df"]), "subject df")
+  assert_close(res$table[[1]]$ss, unname(subject_tab[1L, "Sum Sq"]), "subject SS")
+  assert_close(res$table[[3]]$ms, unname(factor_tab[r_row, "Mean Sq"]),
+               "within residual MS")
+  assert_chr(vapply(res$groupStats, function(z) as.character(z$name), character(1)),
+             group_names, "repeated group names")
+  assert_close(vapply(res$groupStats, function(z) as.numeric(z$mean), numeric(1)),
+               colMeans(wide), "repeated group means")
+
+  # One missing measurement drops that subject from every condition.
+  incomplete <- groups
+  incomplete[[2]]$values[6L] <- NA_real_
+  res2 <- dispatch("anovaRepeated", list(
+    groups = incomplete, subjectIds = subject_ids
+  ))
+  assert_close(res2$table[[1]]$df, 4, "complete-subject df")
+})
+
+# friedman --------------------------------------------------------------------
+run_test("friedman", {
+  wide <- cbind(
+    c(5.1, 4.8, 5.5, 4.9, 5.2, 5.0),
+    c(6.0, 5.9, 6.4, 6.1, 6.3, 6.2),
+    c(7.2, 7.0, 7.5, 7.1, 7.4, 7.3)
+  )
+  colnames(wide) <- c("T1", "T2", "T3")
+  groups <- lapply(seq_len(ncol(wide)), function(j) {
+    list(name = colnames(wide)[j], values = unname(wide[, j]))
+  })
+  subjects <- paste0("S", seq_len(nrow(wide)))
+  res <- dispatch("friedman", list(groups = groups, subjectIds = subjects))
+  ref <- friedman.test(wide)
+  assert_close(res$chi2, unname(ref$statistic), "Friedman chi-square")
+  assert_close(res$df, unname(ref$parameter), "Friedman df")
+  assert_close(res$p, ref$p.value, "Friedman p")
+  assert_close(res$nSubjects, nrow(wide), "Friedman subjects")
+  assert_close(res$nGroups, ncol(wide), "Friedman groups")
+})
+
+# kruskalWallis ---------------------------------------------------------------
+run_test("kruskalWallis", {
+  groups <- list(
+    list(name = "A", values = c(2.1, 2.4, 2.0, 2.8, 2.3, 2.5)),
+    list(name = "B", values = c(3.1, 3.5, 3.0, 3.8, 3.4)),
+    list(name = "C", values = c(4.2, 4.0, 4.8, 4.5, 4.7, 4.1, 4.4))
+  )
+  group_names <- vapply(groups, function(g) as.character(g$name), character(1))
+  sizes <- vapply(groups, function(g) length(g$values), integer(1))
+  y <- unlist(lapply(groups, function(g) as.numeric(g$values)), use.names = FALSE)
+  grp <- factor(rep(group_names, sizes), levels = group_names)
+  ref <- kruskal.test(y ~ grp)
+  res <- dispatch("kruskalWallis", list(groups = groups, pAdj = "holm"))
+  assert_close(res$h, unname(ref$statistic), "Kruskal H")
+  assert_close(res$df, unname(ref$parameter), "Kruskal df")
+  assert_close(res$p, ref$p.value, "Kruskal p")
+  assert_chr(res$pAdj, "holm", "Dunn adjustment name")
+
+  ranks <- base::rank(y)
+  tie_counts <- as.numeric(table(y))
+  n_total <- length(y)
+  sigma2 <- n_total * (n_total + 1) / 12 -
+    sum(tie_counts^3 - tie_counts) / (12 * (n_total - 1))
+  mean_ranks <- vapply(group_names, function(nm) mean(ranks[grp == nm]), numeric(1))
+  pairs <- utils::combn(seq_along(groups), 2L)
+  raw_p <- numeric(ncol(pairs))
+  for (j in seq_len(ncol(pairs))) {
+    i1 <- pairs[1L, j]
+    i2 <- pairs[2L, j]
+    se <- sqrt(sigma2 * (1 / sizes[i1] + 1 / sizes[i2]))
+    z <- (mean_ranks[i2] - mean_ranks[i1]) / se
+    raw_p[j] <- 2 * pnorm(-abs(z))
+    assert_chr(res$dunn[[j]]$group1, group_names[i2], paste("Dunn group1", j))
+    assert_chr(res$dunn[[j]]$group2, group_names[i1], paste("Dunn group2", j))
+    assert_close(res$dunn[[j]]$z, z, paste("Dunn z", j))
+    assert_close(res$dunn[[j]]$p, raw_p[j], paste("Dunn p", j))
+  }
+  adjusted <- p.adjust(raw_p, method = "holm")
+  assert_close(vapply(res$dunn, function(z) as.numeric(z$pAdj), numeric(1)),
+               adjusted, "Dunn adjusted p")
+})
+
+# ancova ----------------------------------------------------------------------
+run_test("ancova", {
+  set.seed(11)
+  x <- c(1:8, 1:8 + 0.2, 1:8 - 0.1)
+  groups <- rep(c("A", "B", "C"), each = 8)
+  y <- 1.5 + 0.7 * x + rep(c(0, 1.2, 2.4), each = 8) + rnorm(24, 0, 0.4)
+  grp <- factor(groups, levels = sort(unique(groups)))
+  dat <- data.frame(y = y, x = x, grp = grp)
+  fit <- lm(y ~ x + grp, data = dat)
+  sm <- summary(fit)
+  res <- dispatch("ancova", list(x = x, y = y, groups = groups, ciWidth = 95))
+  assert_chr(res$model, "y ~ x + group", "ANCOVA model")
+  assert_close(res$n, length(y), "ANCOVA n")
+  assert_close(res$r2, sm$r.squared, "ANCOVA r2")
+  assert_close(res$r2Adj, sm$adj.r.squared, "ANCOVA adjusted r2")
+  assert_close(res$f, unname(sm$fstatistic[1L]), "ANCOVA F")
+  assert_close(res$p, pf(sm$fstatistic[1L], sm$fstatistic[2L],
+                         sm$fstatistic[3L], lower.tail = FALSE), "ANCOVA p")
+  ref_coef <- sm$coefficients
+  assert_chr(vapply(res$coefTable, function(z) as.character(z$name), character(1)),
+             rownames(ref_coef), "ANCOVA coefficient names")
+  assert_close(vapply(res$coefTable, function(z) as.numeric(z$estimate), numeric(1)),
+               unname(ref_coef[, 1L]), "ANCOVA estimates")
+  assert_close(vapply(res$coefTable, function(z) as.numeric(z$se), numeric(1)),
+               unname(ref_coef[, 2L]), "ANCOVA SEs")
+  assert_close(vapply(res$coefTable, function(z) as.numeric(z$p), numeric(1)),
+               unname(ref_coef[, 4L]), "ANCOVA coefficient p")
+
+  # For the additive model the adjusted means are predictions at mean(x).
+  lev <- levels(grp)
+  nd <- data.frame(x = mean(x), grp = factor(lev, levels = lev))
+  pred <- predict(fit, newdata = nd, se.fit = TRUE)
+  for (i in seq_along(lev)) {
+    row <- res$groupAdjMeans[[i]]
+    assert_chr(row$name, lev[i], paste("adjusted mean name", i))
+    assert_close(row$mean, unname(pred$fit[i]), paste("adjusted mean", i))
+    assert_close(row$se, unname(pred$se.fit[i]), paste("adjusted mean SE", i))
+  }
+
+  fit_i <- lm(y ~ x * grp, data = dat)
+  res_i <- dispatch("ancova", list(
+    x = x, y = y, groups = groups, interaction = TRUE
+  ))
+  assert_chr(res_i$model, "y ~ x * group", "interaction ANCOVA model")
+  assert_close(res_i$r2, summary(fit_i)$r.squared, "interaction r2")
+  assert_chr(vapply(res_i$coefTable, function(z) as.character(z$name), character(1)),
+             rownames(summary(fit_i)$coefficients), "interaction coefficients")
+  assert_close(vapply(res_i$coefTable, function(z) as.numeric(z$estimate), numeric(1)),
+               unname(summary(fit_i)$coefficients[, 1L]), "interaction estimates")
+})
+
+# mixedModel ------------------------------------------------------------------
+run_test("mixedModel", {
+  set.seed(3)
+  subject <- rep(paste0("S", 1:10), each = 2)
+  group <- rep(c("ctrl", "trt"), times = 10)
+  subject_effect <- rep(rnorm(10, 0, 1.2), each = 2)
+  y <- subject_effect + ifelse(group == "trt", 1.1, 0) + rnorm(20, 0, 0.5)
+  res <- dispatch("mixedModel", list(y = y, group = group, subject = subject))
+  dat <- data.frame(
+    y = y,
+    group = factor(group, levels = sort(unique(group))),
+    subject = factor(subject, levels = sort(unique(subject)))
+  )
+  fit <- lme4::lmer(y ~ group + (1 | subject), data = dat, REML = TRUE)
+  sm <- summary(fit)
+  ref_coef <- sm$coefficients
+  assert_chr(vapply(res$fixedEffects, function(z) as.character(z$name), character(1)),
+             rownames(ref_coef), "mixed fixed-effect names")
+  assert_close(vapply(res$fixedEffects, function(z) as.numeric(z$estimate), numeric(1)),
+               unname(ref_coef[, 1L]), "mixed estimates")
+  assert_close(vapply(res$fixedEffects, function(z) as.numeric(z$se), numeric(1)),
+               unname(ref_coef[, 2L]), "mixed SEs")
+  assert_close(vapply(res$fixedEffects, function(z) as.numeric(z$t), numeric(1)),
+               unname(ref_coef[, 3L]), "mixed t values")
+  assert_close(res$aic, AIC(fit), "mixed AIC")
+  assert_close(res$bic, BIC(fit), "mixed BIC")
+  assert_close(res$logLik, as.numeric(logLik(fit)), "mixed logLik")
+  vc <- as.data.frame(lme4::VarCorr(fit))
+  assert_close(res$varSubject,
+               vc$vcov[vc$grp == "subject" & vc$var1 == "(Intercept)"],
+               "subject variance")
+  assert_close(res$sdSubject,
+               vc$sdcor[vc$grp == "subject" & vc$var1 == "(Intercept)"],
+               "subject SD")
+  assert_close(res$varResidual, vc$vcov[vc$grp == "Residual"],
+               "residual variance")
+  assert_close(res$n, length(y), "mixed n")
+  assert_close(res$nSubjects, length(unique(subject)), "mixed subject count")
+  assert_close(res$nGroups, length(unique(group)), "mixed group count")
+  assert_true(identical(as.logical(res$singular), isTRUE(lme4::isSingular(fit))),
+              "singular flag")
+  if (requireNamespace("emmeans", quietly = TRUE)) {
+    jt <- as.data.frame(emmeans::joint_tests(fit))
+    row <- jt[jt[["model term"]] == "group", , drop = FALSE]
+    assert_true(nrow(row) == 1L, "emmeans group row")
+    assert_close(res$groupEffect$f, unname(row$F.ratio), "joint F")
+    assert_close(res$groupEffect$df1, unname(row$df1), "joint df1")
+    assert_close(res$groupEffect$df2, unname(row$df2), "joint df2")
+    assert_close(res$groupEffect$p, unname(row$p.value), "joint p")
+  }
+})
+
+# logistic --------------------------------------------------------------------
+run_test("logistic", {
+  x <- rep(1:10, each = 2)
+  y <- c(0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0, 1, 1, 1, 0, 1, 1, 1, 1)
+  fit <- suppressWarnings(glm(y ~ x, family = binomial()))
+  sm <- summary(fit)
+  res <- dispatch("logistic", list(x = x, y = y))
+  ref_coef <- sm$coefficients
+  assert_chr(res$predictor, "numeric", "logistic predictor")
+  assert_chr(vapply(res$coefTable, function(z) as.character(z$name), character(1)),
+             rownames(ref_coef), "logistic coefficient names")
+  assert_close(vapply(res$coefTable, function(z) as.numeric(z$estimate), numeric(1)),
+               unname(ref_coef[, 1L]), "logistic estimates")
+  assert_close(vapply(res$coefTable, function(z) as.numeric(z$se), numeric(1)),
+               unname(ref_coef[, 2L]), "logistic SEs")
+  assert_close(vapply(res$coefTable, function(z) as.numeric(z$p), numeric(1)),
+               unname(ref_coef[, 4L]), "logistic p")
+  assert_close(vapply(res$coefTable, function(z) as.numeric(z$oddsRatio), numeric(1)),
+               exp(unname(ref_coef[, 1L])), "odds ratios")
+  ci <- suppressMessages(confint(fit, level = 0.95))
+  assert_close(vapply(res$coefTable, function(z) as.numeric(z$orLow), numeric(1)),
+               exp(unname(ci[, 1L])), "OR lower CI", tol = 1e-5)
+  assert_close(vapply(res$coefTable, function(z) as.numeric(z$orHigh), numeric(1)),
+               exp(unname(ci[, 2L])), "OR upper CI", tol = 1e-5)
+  assert_close(res$deviance, fit$deviance, "deviance")
+  assert_close(res$nullDeviance, fit$null.deviance, "null deviance")
+  assert_close(res$aic, AIC(fit), "logistic AIC")
+  assert_close(res$lrChi2, fit$null.deviance - fit$deviance, "LR chi-square")
+  assert_close(res$lrDf, fit$df.null - fit$df.residual, "LR df")
+  assert_close(res$lrP, pchisq(fit$null.deviance - fit$deviance,
+                               df = fit$df.null - fit$df.residual,
+                               lower.tail = FALSE), "LR p")
+  probs <- as.numeric(predict(fit, type = "response"))
+  pos <- probs[y == 1]
+  neg <- probs[y == 0]
+  concordance <- mean(vapply(pos, function(p) (sum(p > neg) + 0.5 * sum(p == neg)) /
+                               length(neg), numeric(1)))
+  assert_close(res$concordance, concordance, "concordance")
+  predicted <- as.integer(probs >= 0.5)
+  tp <- sum(predicted == 1L & y == 1L)
+  tn <- sum(predicted == 0L & y == 0L)
+  fp <- sum(predicted == 1L & y == 0L)
+  fn <- sum(predicted == 0L & y == 1L)
+  assert_close(res$confusion$truePositive, tp, "true positives")
+  assert_close(res$confusion$trueNegative, tn, "true negatives")
+  assert_close(res$confusion$falsePositive, fp, "false positives")
+  assert_close(res$confusion$falseNegative, fn, "false negatives")
+  assert_close(res$confusion$accuracy, (tp + tn) / length(y), "accuracy")
+  assert_close(res$n, length(y), "logistic n")
+
+  # Binary predictors can be relabelled through the optional xLabels path.
+  xb <- rep(0:1, 10)
+  res_b <- dispatch("logistic", list(
+    x = xb, y = y, xLabels = c("Control", "Treated")
+  ))
+  xf <- factor(xb, levels = c(0, 1), labels = c("Control", "Treated"))
+  fit_b <- suppressWarnings(glm(
+    y ~ x, family = binomial(), data = data.frame(y = y, x = xf)
+  ))
+  assert_chr(res_b$predictor, "factor", "binary predictor label")
+  assert_chr(vapply(res_b$coefTable, function(z) as.character(z$name), character(1)),
+             rownames(summary(fit_b)$coefficients), "labelled coefficients")
+  assert_close(vapply(res_b$coefTable, function(z) as.numeric(z$estimate), numeric(1)),
+               unname(summary(fit_b)$coefficients[, 1L]), "labelled estimates")
+})
+
+# cox -------------------------------------------------------------------------
+run_test("cox", {
+  suppressPackageStartupMessages(library(survival))
+  veteran <- get("veteran", envir = as.environment("package:survival"))
+  time <- veteran$time
+  status <- veteran$status
+  groups <- ifelse(veteran$trt == 1, "standard", "test")
+  age <- veteran$age
+  karno <- veteran$karno
+  covariates <- lapply(seq_along(time), function(i) list(karno[i], age[i]))
+  res <- dispatch("cox", list(
+    time = time, status = status, groups = groups, covariates = covariates
+  ))
+  grp <- factor(groups, levels = sort(unique(groups)))
+  cox_dat <- data.frame(
+    time = time, status = status, group = grp, x1 = karno, x2 = age
+  )
+  fit <- suppressWarnings(survival::coxph(
+    survival::Surv(time, status) ~ group + x1 + x2, data = cox_dat
+  ))
+  sm <- summary(fit)
+  ref_coef <- sm$coefficients
+  assert_chr(vapply(res$coefTable, function(z) as.character(z$name), character(1)),
+             rownames(ref_coef), "Cox coefficient names")
+  assert_close(vapply(res$coefTable, function(z) as.numeric(z$coef), numeric(1)),
+               unname(ref_coef[, 1L]), "Cox coefficients")
+  assert_close(vapply(res$coefTable, function(z) as.numeric(z$expCoef), numeric(1)),
+               unname(ref_coef[, 2L]), "Cox hazard ratios")
+  assert_close(vapply(res$coefTable, function(z) as.numeric(z$se), numeric(1)),
+               unname(ref_coef[, 3L]), "Cox SEs")
+  assert_close(vapply(res$coefTable, function(z) as.numeric(z$p), numeric(1)),
+               unname(ref_coef[, 5L]), "Cox p")
+  assert_close(res$concordance, unname(sm$concordance[["C"]]), "Cox concordance")
+  assert_close(res$n, fit$n, "Cox n")
+  assert_close(res$nEvent, fit$nevent, "Cox events")
+  assert_close(res$logLik, as.numeric(logLik(fit)), "Cox logLik")
+
+  # A single binary group also returns the log-rank reference test.
+  aml <- get("aml", envir = as.environment("package:survival"))
+  res_g <- dispatch("cox", list(
+    time = aml$time, status = aml$status, groups = as.character(aml$x)
+  ))
+  fit_g <- survival::coxph(survival::Surv(time, status) ~ x, data = aml)
+  assert_close(res_g$coefTable[[1]]$expCoef,
+               unname(summary(fit_g)$coefficients[1L, 2L]), "Cox group HR")
+  lr <- survival::survdiff(survival::Surv(time, status) ~ x, data = aml)
+  assert_close(res_g$logrankP,
+               pchisq(lr$chisq, df = length(lr$n) - 1L, lower.tail = FALSE),
+               "Cox group log-rank p")
+})
+
+# ttestMatrix -----------------------------------------------------------------
+run_test("ttestMatrix", {
+  columns <- list(
+    list(name = "A", values = c(5.1, 4.9, 5.4, 5.0, 5.2, 6.1)),
+    list(name = "B", values = c(4.2, 4.5, 4.0, 4.8, 4.3, 4.6)),
+    list(name = "C", values = c(6.2, 6.5, 6.0, 6.8, 6.3, 6.6))
+  )
+  res <- dispatch("ttestMatrix", list(
+    columns = columns, welch = TRUE, ciWidth = 95, pAdj = "holm"
+  ))
+  assert_chr(res$pAdj, "holm", "matrix adjustment")
+  assert_close(res$welch, TRUE, "matrix Welch")
+  assert_close(res$nComparisons, 3, "matrix comparisons")
+  pairs <- utils::combn(seq_along(columns), 2L)
+  raw_p <- numeric(ncol(pairs))
+  for (j in seq_len(ncol(pairs))) {
+    i1 <- pairs[1L, j]
+    i2 <- pairs[2L, j]
+    a <- columns[[i1]]$values
+    b <- columns[[i2]]$values
+    ref <- t.test(a, b, var.equal = FALSE, conf.level = 0.95)
+    row <- res$comparisons[[j]]
+    raw_p[j] <- ref$p.value
+    assert_chr(row$group1, columns[[i2]]$name, paste("matrix group1", j))
+    assert_chr(row$group2, columns[[i1]]$name, paste("matrix group2", j))
+    assert_close(row$meanDiff, mean(a) - mean(b), paste("matrix mean diff", j))
+    assert_close(row$t, unname(ref$statistic), paste("matrix t", j))
+    assert_close(row$df, unname(ref$parameter), paste("matrix df", j))
+    assert_close(row$p, ref$p.value, paste("matrix p", j))
+    assert_close(c(row$ciLow, row$ciHigh), unname(ref$conf.int),
+                 paste("matrix CI", j))
+  }
+  assert_close(vapply(res$comparisons, function(z) as.numeric(z$pAdj), numeric(1)),
+               p.adjust(raw_p, "holm"), "matrix adjusted p")
+
+  # Pair references accept column names and 1-based indices.
+  selected <- dispatch("ttestMatrix", list(
+    columns = columns,
+    pairs = list(list("A", "C"), list(2, 3)),
+    pAdj = "none"
+  ))
+  assert_close(selected$nComparisons, 2, "selected comparison count")
+  assert_chr(vapply(selected$comparisons,
+                    function(z) paste(z$group1, z$group2, sep = "-"),
+                    character(1)),
+             c("C-A", "C-B"), "selected pair order")
+})
+
+# corrmatrix ------------------------------------------------------------------
+run_test("corrmatrix", {
+  columns <- list(
+    list(name = "A", values = c(1, 2, 3, 4, 5, NA)),
+    list(name = "B", values = c(2, 1, 4, 3, 6, 7)),
+    list(name = "C", values = c(1, 0, 1, 0, 1, 1))
+  )
+  res <- dispatch("corrmatrix", list(columns = columns, method = "pearson"))
+  nms <- vapply(columns, function(z) as.character(z$name), character(1))
+  assert_chr(unlist(res$names), nms, "correlation names")
+  assert_chr(res$method, "pearson", "correlation method")
+  expected <- matrix(1, nrow = 3, ncol = 3,
+                     dimnames = list(nms, nms))
+  k <- length(columns)
+  pair_index <- 0L
+  for (i in seq_len(k - 1L)) {
+    for (j in seq(i + 1L, k)) {
+      pair_index <- pair_index + 1L
+      xi <- as.numeric(columns[[i]]$values)
+      yj <- as.numeric(columns[[j]]$values)
+      keep <- !is.na(xi) & !is.na(yj)
+      ref <- cor.test(xi[keep], yj[keep], method = "pearson")
+      expected[i, j] <- unname(ref$estimate)
+      expected[j, i] <- unname(ref$estimate)
+      row <- res$pairs[[pair_index]]
+      assert_chr(row$var1, nms[i], paste("correlation var1", pair_index))
+      assert_chr(row$var2, nms[j], paste("correlation var2", pair_index))
+      assert_close(row$r, unname(ref$estimate), paste("correlation r", pair_index))
+      assert_close(row$p, ref$p.value, paste("correlation p", pair_index))
+      assert_close(row$n, sum(keep), paste("correlation n", pair_index))
+    }
+  }
+  assert_close(as.numeric(res$matrix), as.numeric(expected), "correlation matrix")
+
+  res_s <- dispatch("corrmatrix", list(columns = columns, method = "spearman"))
+  xi <- as.numeric(columns[[1]]$values)
+  yj <- as.numeric(columns[[2]]$values)
+  keep <- !is.na(xi) & !is.na(yj)
+  ref_s <- suppressWarnings(cor.test(xi[keep], yj[keep], method = "spearman"))
+  assert_close(res_s$pairs[[1]]$r, unname(ref_s$estimate), "Spearman r")
+  assert_close(res_s$pairs[[1]]$p, ref_s$p.value, "Spearman p")
+})
+
+# partialCorr -----------------------------------------------------------------
+run_test("partialCorr", {
+  set.seed(19)
+  z <- rnorm(30)
+  x <- 0.8 * z + rnorm(30, 0, 0.7)
+  y <- 0.5 * z + 0.4 * x + rnorm(30, 0, 0.6)
+  x[5] <- NA_real_
+  y[12] <- NA_real_
+  res <- dispatch("partialCorr", list(x = x, y = y, z = z))
+  keep <- !is.na(x) & !is.na(y) & !is.na(z)
+  rx <- residuals(lm(x[keep] ~ z[keep]))
+  ry <- residuals(lm(y[keep] ~ z[keep]))
+  r <- unname(cor(rx, ry))
+  df <- sum(keep) - 3L
+  tval <- r * sqrt(df / (1 - r^2))
+  assert_close(res$r, r, "partial r")
+  assert_close(res$t, tval, "partial t")
+  assert_close(res$df, df, "partial df")
+  assert_close(res$p, 2 * pt(-abs(tval), df = df), "partial p")
+  assert_close(res$n, sum(keep), "partial n")
+})
+
+# grubbs ----------------------------------------------------------------------
+run_test("grubbs", {
+  # NIST/SEMATECH reference data with one high outlier.
+  x <- c(199.31, 199.53, 200.19, 200.82, 201.93, 201.95, 202.18, 245.57)
+  n <- length(x)
+  g <- max(abs(x - mean(x))) / sd(x)
+  tcrit <- qt(1 - 0.05 / (2 * n), n - 2)
+  critical <- ((n - 1) / sqrt(n)) * sqrt(tcrit^2 / (n - 2 + tcrit^2))
+  denom <- (n - 1)^2 - n * g^2
+  tstat <- g * sqrt(n * (n - 2) / denom)
+  p <- min(1, 2 * n * pt(-tstat, n - 2))
+  res <- dispatch("grubbs", list(values = x))
+  assert_close(res$g, g, "Grubbs G")
+  assert_close(res$critical, critical, "Grubbs critical")
+  assert_close(res$p, p, "Grubbs p")
+  assert_close(res$outlierIndex, which.max(abs(x - mean(x))), "Grubbs index")
+  assert_close(res$outlierValue, x[which.max(abs(x - mean(x)))], "Grubbs value")
+  assert_true(res$isOutlier, "Grubbs outlier flag")
+  assert_close(res$n, n, "Grubbs n")
+
+  # Critical-value anchors are independent of the observations.
+  anchors <- c(`5` = 1.715037, `6` = 1.887145, `10` = 2.289954)
+  for (n_text in names(anchors)) {
+    n_value <- as.integer(n_text)
+    res_n <- dispatch("grubbs", list(values = seq_len(n_value)))
+    assert_close(res_n$critical, unname(anchors[n_text]),
+                 paste("Grubbs critical anchor", n_text), tol = 1e-6)
+  }
+  one <- dispatch("grubbs", list(values = 1:5, twoSided = FALSE))
+  assert_close(one$critical, 1.671386, "Grubbs one-sided anchor", tol = 1e-6)
+})
+
+# routOutlier -----------------------------------------------------------------
+run_test("routOutlier", {
+  set.seed(42)
+  x <- 1:30
+  y <- 3 + 1.5 * x + rnorm(30, 0, 0.8)
+  y[15L] <- y[15L] + 18
+  res <- dispatch("routOutlier", list(x = x, y = y, q = 0.01))
+  assert_true(15L %in% as.integer(res$outlierIndices), "ROUT regression outlier")
+  assert_close(res$q, 0.01, "ROUT q")
+  assert_close(res$n, 30, "ROUT n")
+  assert_true(as.integer(res$rounds) >= 1L, "ROUT rounds")
+  assert_chr(res$method, "ROUT (Motulsky & Brown 2006)", "ROUT method")
+  assert_close(res$outlierValues,
+               y[as.integer(res$outlierIndices)], "ROUT outlier values")
+
+  set.seed(42)
+  z <- rnorm(30, 10, 2)
+  z[7L] <- z[7L] + 15
+  res_z <- dispatch("routOutlier", list(y = z))
+  assert_true(7L %in% as.integer(res_z$outlierIndices), "ROUT single-sample outlier")
+  assert_close(res_z$outlierValues,
+               z[as.integer(res_z$outlierIndices)], "ROUT single-sample values")
+})
+
+# fisherRxC -------------------------------------------------------------------
+run_test("fisherRxC", {
+  mat <- matrix(c(8, 3, 2, 7), nrow = 2, byrow = TRUE)
+  ref <- fisher.test(mat)
+  res <- dispatch("fisherRxC", list(matrix = mat))
+  assert_close(res$p, ref$p.value, "Fisher 2x2 p")
+  assert_close(res$oddsRatio, unname(ref$estimate), "Fisher odds ratio")
+  assert_close(c(res$ciLow, res$ciHigh), unname(ref$conf.int), "Fisher CI")
+  assert_true(grepl("2x2", as.character(res$note)), "Fisher 2x2 note")
+
+  mat3 <- matrix(c(4, 1, 3, 2, 5, 2, 1, 3, 4), nrow = 3, byrow = TRUE)
+  ref3 <- fisher.test(mat3)
+  res3 <- dispatch("fisherRxC", list(matrix = mat3))
+  assert_close(res3$p, ref3$p.value, "Fisher 3x3 p")
+  assert_true(is.null(res3$oddsRatio), "RxC odds ratio omitted")
+  assert_error(dispatch("fisherRxC", list(matrix = matrix(c(1.5, 2, 3, 4),
+                                                         nrow = 2))),
+               "fractional Fisher counts")
+})
+
+# mcnemar ---------------------------------------------------------------------
+run_test("mcnemar", {
+  mat <- matrix(c(40, 12, 5, 30), nrow = 2, byrow = TRUE)
+  ref <- mcnemar.test(mat, correct = TRUE)
+  res <- dispatch("mcnemar", list(matrix = mat))
+  assert_close(res$stat, unname(ref$statistic), "McNemar statistic")
+  assert_close(res$p, ref$p.value, "McNemar p")
+  assert_close(res$nDiscordant, 17, "McNemar discordant count")
+  assert_true(!as.logical(res$exact), "McNemar asymptotic flag")
+
+  ref_nc <- suppressWarnings(mcnemar.test(mat, correct = FALSE))
+  res_nc <- dispatch("mcnemar", list(matrix = mat, correct = FALSE))
+  assert_close(res_nc$stat, unname(ref_nc$statistic), "McNemar no-correction statistic")
+  assert_close(res_nc$p, unname(ref_nc$p.value), "McNemar no-correction p")
+
+  exact_ref <- binom.test(min(mat[1L, 2L], mat[2L, 1L]),
+                          mat[1L, 2L] + mat[2L, 1L], p = 0.5)
+  exact <- dispatch("mcnemar", list(matrix = mat, exact = TRUE))
+  assert_close(exact$p, exact_ref$p.value, "McNemar exact p")
+  assert_close(exact$stat, (mat[1L, 2L] - mat[2L, 1L])^2 /
+                 (mat[1L, 2L] + mat[2L, 1L]), "McNemar exact statistic")
+  assert_true(as.logical(exact$exact), "McNemar exact flag")
+})
+
+# Exact variants of the existing t-test / Wilcoxon methods --------------------
+run_test("exact nonparametric variants", {
+  x <- c(5.1, 4.9, 5.4, 5.0, 5.2, 5.3)
+  one_ref <- suppressWarnings(wilcox.test(x, mu = 5, exact = TRUE))
+  one <- dispatch("ttestOne", list(values = x, mu = 5, exact = TRUE))
+  assert_chr(one$nonparametric$test, "wilcoxonSigned", "one-sample companion")
+  assert_close(one$nonparametric$statistic, unname(one_ref$statistic),
+               "one-sample companion statistic")
+  assert_close(one$nonparametric$p, one_ref$p.value, "one-sample companion p")
+  assert_true(as.logical(one$nonparametric$exact), "one-sample companion exact")
+
+  a <- c(5.1, 4.9, 5.4, 5.0, 5.2, 6.1)
+  b <- c(4.2, 4.5, 4.0, 4.8, 4.3)
+  unpaired_ref <- suppressWarnings(wilcox.test(a, b, paired = FALSE, exact = TRUE))
+  unpaired <- dispatch("ttestUnpaired", list(a = a, b = b, exact = TRUE))
+  assert_chr(unpaired$nonparametric$test, "wilcoxonRankSum", "unpaired companion")
+  assert_close(unpaired$nonparametric$statistic,
+               unname(unpaired_ref$statistic), "unpaired companion statistic")
+  assert_close(unpaired$nonparametric$p, unpaired_ref$p.value,
+               "unpaired companion p")
+
+  a <- c(5.1, 4.9, 5.4, 5.0, 5.2)
+  b <- c(4.8, 4.7, 5.1, 5.2, 5.0)
+  paired_ref <- suppressWarnings(wilcox.test(a, b, paired = TRUE, exact = TRUE))
+  paired <- dispatch("ttestPaired", list(a = a, b = b, exact = TRUE))
+  assert_chr(paired$nonparametric$test, "wilcoxonSigned", "paired companion")
+  assert_close(paired$nonparametric$statistic,
+               unname(paired_ref$statistic), "paired companion statistic")
+  assert_close(paired$nonparametric$p, paired_ref$p.value, "paired companion p")
+
+  a <- c(1, 2, 4, 5, 8)
+  b <- c(3, 4, 6, 9)
+  rank_ref <- suppressWarnings(wilcox.test(a, b, exact = TRUE))
+  rank_exact <- dispatch("wilcoxonRankSum", list(a = a, b = b, exact = TRUE))
+  assert_close(rank_exact$p, rank_ref$p.value, "exact rank-sum p")
+  assert_close(rank_exact$u, unname(rank_ref$statistic), "exact rank-sum U")
+  assert_true(as.logical(rank_exact$exact), "rank-sum exact flag")
+
+  a <- c(5.1, 4.9, 5.4, 5.0, 5.2, 6.0)
+  b <- c(4.8, 4.7, 5.1, 5.2, 5.0, 5.9)
+  signed_ref <- suppressWarnings(wilcox.test(a, b, paired = TRUE, exact = TRUE))
+  signed_exact <- dispatch("wilcoxonSigned", list(a = a, b = b, exact = TRUE))
+  assert_close(signed_exact$p, signed_ref$p.value, "exact signed-rank p")
+  assert_close(signed_exact$v, unname(signed_ref$statistic),
+               "exact signed-rank V")
+  assert_true(as.logical(signed_exact$exact), "signed-rank exact flag")
+})
+
+# anovaOne non-Tukey adjustment ----------------------------------------------
+run_test("anovaOne pAdj", {
+  groups <- list(
+    list(name = "Control", values = c(5.1, 4.9, 5.4, 5.0)),
+    list(name = "DrugA", values = c(6.1, 6.4, 5.9, 6.2)),
+    list(name = "DrugB", values = c(7.1, 7.4, 6.9, 7.2))
+  )
+  res <- dispatch("anovaOne", list(groups = groups, pAdj = "bh", ciWidth = 95))
+  assert_chr(res$pAdj, "bh", "ANOVA adjustment name")
+  group_names <- vapply(groups, function(g) as.character(g$name), character(1))
+  means <- vapply(groups, function(g) mean(g$values), numeric(1))
+  sizes <- vapply(groups, function(g) length(g$values), integer(1))
+  vals <- unlist(lapply(groups, function(g) as.numeric(g$values)), use.names = FALSE)
+  grp <- factor(rep(group_names, sizes), levels = group_names)
+  fit <- aov(vals ~ grp)
+  tab <- summary(fit)[[1L]]
+  ms_within <- unname(tab[2L, "Mean Sq"])
+  df_within <- unname(tab[2L, "Df"])
+  pairs <- utils::combn(seq_along(groups), 2L)
+  raw_p <- numeric(ncol(pairs))
+  for (j in seq_len(ncol(pairs))) {
+    i1 <- pairs[1L, j]
+    i2 <- pairs[2L, j]
+    diff <- means[i1] - means[i2]
+    se <- sqrt(ms_within * (1 / sizes[i1] + 1 / sizes[i2]))
+    raw_p[j] <- 2 * pt(-abs(diff / se), df = df_within)
+    row <- res$tukey[[j]]
+    assert_chr(row$group1, group_names[i2], paste("adjusted ANOVA group1", j))
+    assert_chr(row$group2, group_names[i1], paste("adjusted ANOVA group2", j))
+    assert_close(row$diff, diff, paste("adjusted ANOVA diff", j))
+    assert_close(c(row$ciLow, row$ciHigh),
+                 diff + c(-1, 1) * qt(0.975, df_within) * se,
+                 paste("adjusted ANOVA CI", j))
+  }
+  assert_close(vapply(res$tukey, function(z) as.numeric(z$pAdj), numeric(1)),
+               p.adjust(raw_p, method = "BH"), "adjusted ANOVA p")
+})
+
+# anovaTwo posthoc adjustment -------------------------------------------------
+run_test("anovaTwo pAdj", {
+  y <- c(1, 2, 2, 3, 2, 3, 3, 4, 5, 6, 6, 7, 6, 7, 7, 8)
+  a <- rep(c("low", "high"), each = 8)
+  b <- rep(rep(c("ctrl", "trt"), each = 4), 2)
+  res <- dispatch("anovaTwo", list(
+    values = y, factorA = a, factorB = b, replication = "auto", pAdj = "holm"
+  ))
+  assert_chr(res$pAdj, "holm", "two-way adjustment name")
+  dat <- data.frame(y = y, A = factor(a), B = factor(b))
+  fit <- aov(y ~ A * B, data = dat)
+  tab <- anova(fit)
+  ms_resid <- unname(tab["Residuals", "Mean Sq"])
+  df_resid <- unname(tab["Residuals", "Df"])
+  raw_p <- numeric(0)
+  expected_rows <- list()
+  for (factor_name in c("A", "B")) {
+    values <- if (identical(factor_name, "A")) a else b
+    lev <- sort(unique(values))
+    means <- vapply(lev, function(lv) mean(y[values == lv]), numeric(1))
+    counts <- vapply(lev, function(lv) sum(values == lv), integer(1))
+    pairs <- utils::combn(seq_along(lev), 2L)
+    for (j in seq_len(ncol(pairs))) {
+      i1 <- pairs[1L, j]
+      i2 <- pairs[2L, j]
+      diff <- means[i2] - means[i1]
+      se <- sqrt(ms_resid * (1 / counts[i1] + 1 / counts[i2]))
+      raw_p <- c(raw_p, 2 * pt(-abs(diff / se), df = df_resid))
+      expected_rows[[length(expected_rows) + 1L]] <- list(
+        factor = factor_name, group1 = lev[i2], group2 = lev[i1], diff = diff
+      )
+    }
+  }
+  assert_true(length(res$posthoc) == length(expected_rows), "two-way posthoc rows")
+  for (j in seq_along(expected_rows)) {
+    assert_chr(res$posthoc[[j]]$factor, expected_rows[[j]]$factor,
+               paste("two-way posthoc factor", j))
+    assert_chr(res$posthoc[[j]]$group1, expected_rows[[j]]$group1,
+               paste("two-way posthoc group1", j))
+    assert_chr(res$posthoc[[j]]$group2, expected_rows[[j]]$group2,
+               paste("two-way posthoc group2", j))
+    assert_close(res$posthoc[[j]]$diff, expected_rows[[j]]$diff,
+                 paste("two-way posthoc diff", j))
+  }
+  assert_close(vapply(res$posthoc, function(z) as.numeric(z$pAdj), numeric(1)),
+               p.adjust(raw_p, method = "holm"), "two-way adjusted p")
+
+  no_posthoc <- dispatch("anovaTwo", list(values = y, factorA = a, factorB = b))
+  assert_true(is.null(no_posthoc$posthoc), "two-way default remains unchanged")
+})
+
+# nlreg quadratic -------------------------------------------------------------
+run_test("nlreg quadratic", {
+  x <- -3:3
+  y <- 1 + 2 * x + 0.5 * x^2 + c(0.1, -0.1, 0.2, -0.15, 0.05, 0.1, -0.05)
+  fit <- lm(y ~ x + I(x^2))
+  res <- dispatch("nlreg", list(x = x, y = y, model = "quadratic"))
+  assert_chr(res$model, "quadratic", "quadratic model")
+  assert_true(res$converged, "quadratic converged")
+  assert_chr(vapply(res$params, function(z) as.character(z$name), character(1)),
+             c("a", "b", "c"), "quadratic parameter names")
+  assert_close(vapply(res$params, function(z) as.numeric(z$estimate), numeric(1)),
+               unname(coef(fit)), "quadratic estimates", tol = 1e-6)
+  assert_close(res$fitted, unname(fitted(fit)), "quadratic fitted", tol = 1e-6)
+  assert_close(res$residuals, unname(residuals(fit)), "quadratic residuals",
+               tol = 1e-6)
+  assert_close(res$r2, summary(fit)$r.squared, "quadratic r2", tol = 1e-6)
+})
+
+# nlreg gaussian --------------------------------------------------------------
+run_test("nlreg gaussian", {
+  x <- seq(-5, 5, length.out = 25)
+  y <- 7 * exp(-(x - 1)^2 / (2 * 1.3^2)) +
+    c(0.03, -0.02, 0.01, 0.04, -0.03, 0.02, -0.01, 0.03, -0.02, 0.01,
+      0.02, -0.03, 0.01, -0.01, 0.02, -0.02, 0.03, -0.01, 0.02, -0.02,
+      0.01, -0.01, 0.02, -0.02, 0.01)
+  ctrl <- nls.control(maxiter = 500, tol = 1e-8, minFactor = 1 / 2^20)
+  fit <- nls(y ~ A * exp(-((x - mu)^2) / (2 * sigma^2)),
+             start = list(A = 7, mu = 1, sigma = 1.3), control = ctrl)
+  res <- dispatch("nlreg", list(x = x, y = y, model = "gaussian"))
+  assert_chr(res$model, "gaussian", "Gaussian model")
+  assert_true(res$converged, "Gaussian converged")
+  assert_chr(vapply(res$params, function(z) as.character(z$name), character(1)),
+             c("A", "mu", "sigma"), "Gaussian parameter names")
+  assert_close(vapply(res$params, function(z) as.numeric(z$estimate), numeric(1)),
+               unname(coef(fit)), "Gaussian estimates", tol = 1e-5)
+  assert_close(res$fitted, unname(fitted(fit)), "Gaussian fitted", tol = 1e-5)
+  assert_close(res$residuals, unname(residuals(fit)), "Gaussian residuals",
+               tol = 1e-5)
+})
+
+# nlreg twoPhaseDecay ---------------------------------------------------------
+run_test("nlreg twoPhaseDecay", {
+  x <- seq(0, 10, length.out = 31)
+  y <- 5 * exp(-2 * x) + 3 * exp(-0.3 * x) + 1 +
+    c(0.01, -0.02, 0.015, -0.01, 0.02, -0.015, 0.01, 0.02, -0.01, 0.015,
+      -0.02, 0.01, -0.015, 0.02, -0.01, 0.015, -0.02, 0.01, -0.015, 0.02,
+      -0.01, 0.015, -0.02, 0.01, -0.015, 0.02, -0.01, 0.015, -0.02, 0.01,
+      -0.015)
+  ctrl <- nls.control(maxiter = 500, tol = 1e-6, minFactor = 1 / 2^30)
+  fit <- nls(y ~ span1 * exp(-k1 * x) + span2 * exp(-k2 * x) + plateau,
+             start = list(span1 = 5, k1 = 2, span2 = 3, k2 = 0.3, plateau = 1),
+             control = ctrl)
+  res <- dispatch("nlreg", list(x = x, y = y, model = "twoPhaseDecay"))
+  assert_chr(res$model, "twoPhaseDecay", "two-phase model")
+  assert_true(res$converged, "two-phase converged")
+  assert_chr(vapply(res$params, function(z) as.character(z$name), character(1)),
+             c("span1", "k1", "span2", "k2", "plateau"),
+             "two-phase parameter names")
+  assert_close(vapply(res$params, function(z) as.numeric(z$estimate), numeric(1)),
+               unname(coef(fit)), "two-phase estimates", tol = 1e-4)
+  assert_close(res$fitted, unname(fitted(fit)), "two-phase fitted", tol = 1e-4)
+  assert_close(res$residuals, unname(residuals(fit)), "two-phase residuals",
+               tol = 1e-4)
+})
+
+# Non-base package guards -----------------------------------------------------
+run_test("optional package guards", {
+  original_require_namespace <- requireNamespace
+  assign("requireNamespace", function(package, ...) {
+    if (identical(package, "lme4") || identical(package, "survival")) {
+      FALSE
+    } else {
+      original_require_namespace(package, ...)
+    }
+  }, envir = .GlobalEnv)
+  on.exit(assign("requireNamespace", original_require_namespace,
+                 envir = .GlobalEnv), add = TRUE)
+  err_mixed <- tryCatch({
+    dispatch("mixedModel", list())
+    NULL
+  }, error = function(e) e)
+  assert_true(!is.null(err_mixed) && grepl("lme4", conditionMessage(err_mixed)),
+              "mixedModel missing-lme4 error")
+  err_cox <- tryCatch({
+    dispatch("cox", list())
+    NULL
+  }, error = function(e) e)
+  assert_true(!is.null(err_cox) && grepl("survival", conditionMessage(err_cox)),
+              "cox missing-survival error")
+})
+
+cat(sprintf("\n%d passed, %d failed\n", passes, failures))
+if (failures > 0L) quit(status = 1L)
+quit(status = 0L)

@@ -1,0 +1,1413 @@
+/** Analysis method metadata and request construction. */
+
+import {
+  findColumn,
+  numericValues,
+  type Cell,
+  type Column,
+  type SheetData,
+} from "./model";
+
+export type MethodId =
+  | "describe"
+  | "ttestUnpaired"
+  | "ttestPaired"
+  | "ttestOne"
+  | "wilcoxonRankSum"
+  | "wilcoxonSigned"
+  | "normality"
+  | "anovaOne"
+  | "anovaTwo"
+  | "linreg"
+  | "nlreg"
+  | "correlate"
+  | "contingency"
+  | "survival"
+  | "anovaRepeated"
+  | "friedman"
+  | "kruskalWallis"
+  | "ancova"
+  | "mixedModel"
+  | "logistic"
+  | "cox"
+  | "ttestMatrix"
+  | "corrmatrix"
+  | "partialCorr"
+  | "grubbs"
+  | "routOutlier"
+  | "fisherRxC"
+  | "mcnemar";
+
+export type SelectionMode =
+  | "one"
+  | "two"
+  | "three"
+  | "many"
+  | "survival"
+  | "repeated";
+
+export type LegacyNlregModel =
+  | "fourPL"
+  | "exponentialDecay"
+  | "oneSiteBinding";
+
+export type NlregModel =
+  | LegacyNlregModel
+  | "quadratic"
+  | "gaussian"
+  | "twoPhaseDecay";
+
+export type PAdjMethod = "tukey" | "bh" | "holm" | "bonferroni" | "none";
+export type PAdjSetting = PAdjMethod | "default";
+
+export interface MethodDef {
+  id: MethodId;
+  label: string;
+  category:
+    | "Description"
+    | "t-tests"
+    | "Nonparametric"
+    | "ANOVA"
+    | "Regression"
+    | "Correlation"
+    | "Contingency"
+    | "Survival"
+    | "Outliers";
+  description: string;
+  mode: SelectionMode;
+  roleLabels: string[];
+  supportsCiWidth: boolean;
+  supportsWelch: boolean;
+  supportsTails: boolean;
+  supportsMu: boolean;
+  supportsCorrelationMethod: boolean;
+  supportsNlregModel: boolean;
+  /** Optional capability flags are additive for older method definitions. */
+  supportsExact?: boolean;
+  supportsPAdj?: boolean;
+  supportsQ?: boolean;
+  supportsInteraction?: boolean;
+}
+
+export const METHODS: MethodDef[] = [
+  {
+    id: "describe",
+    label: "Descriptive statistics",
+    category: "Description",
+    description: "N, mean, SD, SEM, confidence interval, quartiles and geometric mean.",
+    mode: "one",
+    roleLabels: ["Values"],
+    supportsCiWidth: true,
+    supportsWelch: false,
+    supportsTails: false,
+    supportsMu: false,
+    supportsCorrelationMethod: false,
+    supportsNlregModel: false,
+  },
+  {
+    id: "normality",
+    label: "Normality test (Shapiro–Wilk)",
+    category: "Description",
+    description: "Tests whether a column is consistent with a normal distribution.",
+    mode: "one",
+    roleLabels: ["Values"],
+    supportsCiWidth: false,
+    supportsWelch: false,
+    supportsTails: false,
+    supportsMu: false,
+    supportsCorrelationMethod: false,
+    supportsNlregModel: false,
+  },
+  {
+    id: "ttestUnpaired",
+    label: "Unpaired t-test",
+    category: "t-tests",
+    description: "Compares the means of two independent groups.",
+    mode: "two",
+    roleLabels: ["Group A", "Group B"],
+    supportsCiWidth: true,
+    supportsWelch: true,
+    supportsTails: true,
+    supportsMu: false,
+    supportsCorrelationMethod: false,
+    supportsNlregModel: false,
+    supportsExact: true,
+  },
+  {
+    id: "ttestPaired",
+    label: "Paired t-test",
+    category: "t-tests",
+    description: "Compares two paired measurements (complete pairs only).",
+    mode: "two",
+    roleLabels: ["Before / condition A", "After / condition B"],
+    supportsCiWidth: true,
+    supportsWelch: false,
+    supportsTails: true,
+    supportsMu: false,
+    supportsCorrelationMethod: false,
+    supportsNlregModel: false,
+    supportsExact: true,
+  },
+  {
+    id: "ttestOne",
+    label: "One-sample t-test",
+    category: "t-tests",
+    description: "Tests whether the mean of one column differs from a value.",
+    mode: "one",
+    roleLabels: ["Values"],
+    supportsCiWidth: true,
+    supportsWelch: false,
+    supportsTails: true,
+    supportsMu: true,
+    supportsCorrelationMethod: false,
+    supportsNlregModel: false,
+    supportsExact: true,
+  },
+  {
+    id: "wilcoxonRankSum",
+    label: "Mann–Whitney U test",
+    category: "Nonparametric",
+    description: "Compares two independent groups without assuming normality.",
+    mode: "two",
+    roleLabels: ["Group A", "Group B"],
+    supportsCiWidth: true,
+    supportsWelch: false,
+    supportsTails: true,
+    supportsMu: false,
+    supportsCorrelationMethod: false,
+    supportsNlregModel: false,
+    supportsExact: true,
+  },
+  {
+    id: "wilcoxonSigned",
+    label: "Wilcoxon signed-rank test",
+    category: "Nonparametric",
+    description: "One-sample signed-rank test against a location value.",
+    mode: "one",
+    roleLabels: ["Values"],
+    supportsCiWidth: true,
+    supportsWelch: false,
+    supportsTails: true,
+    supportsMu: true,
+    supportsCorrelationMethod: false,
+    supportsNlregModel: false,
+    supportsExact: true,
+  },
+  {
+    id: "anovaOne",
+    label: "One-way ANOVA (+ Tukey)",
+    category: "ANOVA",
+    description: "Compares three or more groups, with Tukey pairwise comparisons.",
+    mode: "many",
+    roleLabels: ["Group columns"],
+    supportsCiWidth: true,
+    supportsWelch: false,
+    supportsTails: false,
+    supportsMu: false,
+    supportsCorrelationMethod: false,
+    supportsNlregModel: false,
+    supportsPAdj: true,
+  },
+  {
+    id: "anovaTwo",
+    label: "Two-way ANOVA",
+    category: "ANOVA",
+    description:
+      "Two-factor ANOVA with an interaction term when replication allows.",
+    mode: "three",
+    roleLabels: ["Y (values)", "Factor A (rows)", "Factor B (columns)"],
+    supportsCiWidth: false,
+    supportsWelch: false,
+    supportsTails: false,
+    supportsMu: false,
+    supportsCorrelationMethod: false,
+    supportsNlregModel: false,
+    supportsPAdj: true,
+  },
+  {
+    id: "linreg",
+    label: "Linear regression",
+    category: "Regression",
+    description: "Fits Y = intercept + slope · X with confidence intervals.",
+    mode: "two",
+    roleLabels: ["X (predictor)", "Y (response)"],
+    supportsCiWidth: true,
+    supportsWelch: false,
+    supportsTails: false,
+    supportsMu: false,
+    supportsCorrelationMethod: false,
+    supportsNlregModel: false,
+  },
+  {
+    id: "nlreg",
+    label: "Nonlinear regression",
+    category: "Regression",
+    description:
+      "4PL, exponential decay, binding, quadratic, Gaussian, or two-phase decay.",
+    mode: "two",
+    roleLabels: ["X (dose)", "Y (response)"],
+    supportsCiWidth: true,
+    supportsWelch: false,
+    supportsTails: false,
+    supportsMu: false,
+    supportsCorrelationMethod: false,
+    supportsNlregModel: true,
+  },
+  {
+    id: "correlate",
+    label: "Correlation",
+    category: "Correlation",
+    description: "Pearson or Spearman correlation with confidence interval.",
+    mode: "two",
+    roleLabels: ["X", "Y"],
+    supportsCiWidth: false,
+    supportsWelch: false,
+    supportsTails: false,
+    supportsMu: false,
+    supportsCorrelationMethod: true,
+    supportsNlregModel: false,
+  },
+  {
+    id: "contingency",
+    label: "Contingency table (chi-square)",
+    category: "Contingency",
+    description:
+      "Chi-square test of independence with expected counts and residuals; Fisher exact for 2×2.",
+    mode: "two",
+    roleLabels: ["Row factor (A)", "Column factor (B)"],
+    supportsCiWidth: false,
+    supportsWelch: false,
+    supportsTails: false,
+    supportsMu: false,
+    supportsCorrelationMethod: false,
+    supportsNlregModel: false,
+  },
+  {
+    id: "survival",
+    label: "Kaplan–Meier survival",
+    category: "Survival",
+    description: "Survival curves, log-rank test and median survival.",
+    mode: "survival",
+    roleLabels: ["Time", "Status (1 = event, 0 = censored)", "Group (optional)"],
+    supportsCiWidth: false,
+    supportsWelch: false,
+    supportsTails: false,
+    supportsMu: false,
+    supportsCorrelationMethod: false,
+    supportsNlregModel: false,
+  },
+  {
+    id: "ttestMatrix",
+    label: "Pairwise t-test matrix",
+    category: "t-tests",
+    description:
+      "All pairwise t-tests among selected columns, with family-wise p-value adjustment.",
+    mode: "many",
+    roleLabels: ["Value columns"],
+    supportsCiWidth: true,
+    supportsWelch: true,
+    supportsTails: false,
+    supportsMu: false,
+    supportsCorrelationMethod: false,
+    supportsNlregModel: false,
+    supportsPAdj: true,
+  },
+  {
+    id: "anovaRepeated",
+    label: "Repeated-measures one-way ANOVA",
+    category: "ANOVA",
+    description:
+      "Within-subject ANOVA with one row per subject and condition columns.",
+    mode: "repeated",
+    roleLabels: ["Measurement columns (conditions)", "Subject ID column"],
+    supportsCiWidth: false,
+    supportsWelch: false,
+    supportsTails: false,
+    supportsMu: false,
+    supportsCorrelationMethod: false,
+    supportsNlregModel: false,
+  },
+  {
+    id: "friedman",
+    label: "Friedman test",
+    category: "Nonparametric",
+    description: "Nonparametric repeated-measures test for complete subject blocks.",
+    mode: "repeated",
+    roleLabels: ["Measurement columns (conditions)", "Subject ID column"],
+    supportsCiWidth: false,
+    supportsWelch: false,
+    supportsTails: false,
+    supportsMu: false,
+    supportsCorrelationMethod: false,
+    supportsNlregModel: false,
+  },
+  {
+    id: "kruskalWallis",
+    label: "Kruskal–Wallis + Dunn",
+    category: "Nonparametric",
+    description: "Nonparametric one-way ANOVA with Dunn pairwise comparisons.",
+    mode: "many",
+    roleLabels: ["Group columns"],
+    supportsCiWidth: false,
+    supportsWelch: false,
+    supportsTails: false,
+    supportsMu: false,
+    supportsCorrelationMethod: false,
+    supportsNlregModel: false,
+    supportsPAdj: true,
+  },
+  {
+    id: "ancova",
+    label: "ANCOVA",
+    category: "Regression",
+    description:
+      "Compares a response across groups while adjusting for a numeric covariate.",
+    mode: "three",
+    roleLabels: ["Y (response)", "X (covariate)", "Group (optional)"],
+    supportsCiWidth: true,
+    supportsWelch: false,
+    supportsTails: false,
+    supportsMu: false,
+    supportsCorrelationMethod: false,
+    supportsNlregModel: false,
+    supportsInteraction: true,
+  },
+  {
+    id: "mixedModel",
+    label: "Mixed model (random intercept)",
+    category: "Regression",
+    description:
+      "Random-intercept model for repeated observations within subjects (lme4).",
+    mode: "three",
+    roleLabels: ["Y (response)", "Group (fixed factor)", "Subject (random intercept)"],
+    supportsCiWidth: false,
+    supportsWelch: false,
+    supportsTails: false,
+    supportsMu: false,
+    supportsCorrelationMethod: false,
+    supportsNlregModel: false,
+  },
+  {
+    id: "logistic",
+    label: "Logistic regression",
+    category: "Regression",
+    description: "Binary logistic regression with odds ratios and classification summaries.",
+    mode: "two",
+    roleLabels: ["Y (0/1 response)", "X (predictor)"],
+    supportsCiWidth: false,
+    supportsWelch: false,
+    supportsTails: false,
+    supportsMu: false,
+    supportsCorrelationMethod: false,
+    supportsNlregModel: false,
+  },
+  {
+    id: "corrmatrix",
+    label: "Correlation matrix",
+    category: "Correlation",
+    description: "Pairwise correlation coefficients and p-values for selected columns.",
+    mode: "many",
+    roleLabels: ["Numeric columns"],
+    supportsCiWidth: false,
+    supportsWelch: false,
+    supportsTails: false,
+    supportsMu: false,
+    supportsCorrelationMethod: true,
+    supportsNlregModel: false,
+  },
+  {
+    id: "partialCorr",
+    label: "Partial correlation",
+    category: "Correlation",
+    description: "Correlation between X and Y after removing the linear effect of Z.",
+    mode: "three",
+    roleLabels: ["X", "Y", "Z (control)"],
+    supportsCiWidth: false,
+    supportsWelch: false,
+    supportsTails: false,
+    supportsMu: false,
+    supportsCorrelationMethod: false,
+    supportsNlregModel: false,
+  },
+  {
+    id: "grubbs",
+    label: "Grubbs outlier test",
+    category: "Outliers",
+    description: "Tests the most extreme value in one column for being an outlier.",
+    mode: "one",
+    roleLabels: ["Values"],
+    supportsCiWidth: false,
+    supportsWelch: false,
+    supportsTails: false,
+    supportsMu: false,
+    supportsCorrelationMethod: false,
+    supportsNlregModel: false,
+  },
+  {
+    id: "routOutlier",
+    label: "ROUT outlier test",
+    category: "Outliers",
+    description:
+      "Robust outlier detection for a single sample or a straight-line fit (Q = 1%).",
+    mode: "two",
+    roleLabels: ["Y (response)", "X (predictor; optional)"],
+    supportsCiWidth: false,
+    supportsWelch: false,
+    supportsTails: false,
+    supportsMu: false,
+    supportsCorrelationMethod: false,
+    supportsNlregModel: false,
+    supportsQ: true,
+  },
+  {
+    id: "fisherRxC",
+    label: "Fisher exact test (R×C)",
+    category: "Contingency",
+    description: "Fisher exact test for a two-way table of any size.",
+    mode: "two",
+    roleLabels: ["Row factor", "Column factor"],
+    supportsCiWidth: false,
+    supportsWelch: false,
+    supportsTails: false,
+    supportsMu: false,
+    supportsCorrelationMethod: false,
+    supportsNlregModel: false,
+  },
+  {
+    id: "mcnemar",
+    label: "McNemar test",
+    category: "Contingency",
+    description: "Paired-proportions test for a 2×2 table of matched outcomes.",
+    mode: "two",
+    roleLabels: ["Before / condition A", "After / condition B"],
+    supportsCiWidth: false,
+    supportsWelch: false,
+    supportsTails: false,
+    supportsMu: false,
+    supportsCorrelationMethod: false,
+    supportsNlregModel: false,
+    supportsExact: true,
+  },
+  {
+    id: "cox",
+    label: "Cox proportional hazards",
+    category: "Survival",
+    description:
+      "Cox regression with an optional group factor and numeric covariates.",
+    mode: "survival",
+    roleLabels: [
+      "Time",
+      "Status (1 = event, 0 = censored)",
+      "Group (optional)",
+      "Covariate columns (optional)",
+    ],
+    supportsCiWidth: false,
+    supportsWelch: false,
+    supportsTails: false,
+    supportsMu: false,
+    supportsCorrelationMethod: false,
+    supportsNlregModel: false,
+  },
+];
+
+export function methodById(id: string): MethodDef | undefined {
+  return METHODS.find((method) => method.id === id);
+}
+
+export interface AnalysisSelection {
+  primary: string | null;
+  secondary: string | null;
+  tertiary?: string | null;
+  many: string[];
+  time: string | null;
+  status: string | null;
+  group: string | null;
+  /** Subject/block identifier for repeated and mixed-model methods. */
+  subject?: string | null;
+}
+
+export const EMPTY_SELECTION: AnalysisSelection = {
+  primary: null,
+  secondary: null,
+  tertiary: null,
+  many: [],
+  time: null,
+  status: null,
+  group: null,
+  subject: null,
+};
+
+export interface AnalysisOptions {
+  ciWidth: number;
+  welch: boolean;
+  tails: number;
+  mu: number;
+  correlationMethod: "pearson" | "spearman";
+  /** Legacy field retained so existing AnalysisOptions snapshots stay valid. */
+  nlregModel: LegacyNlregModel;
+  /**
+   * Additive optional extension for the new nonlinear models. Existing
+   * cross-agent code reads `nlregModel`; the request builder prefers this
+   * field when present.
+   */
+  nlregModelExtended?: NlregModel;
+  /** "default" keeps each R method's own default adjustment. */
+  pAdj?: PAdjSetting;
+  /** When true, request the exact variant (or companion test). */
+  exact?: boolean;
+  /** ROUT false-discovery-rate target. */
+  q?: number;
+  /** ANCOVA interaction term. */
+  interaction?: boolean;
+}
+
+export const DEFAULT_OPTIONS = {
+  ciWidth: 95,
+  welch: true,
+  tails: 2,
+  mu: 0,
+  correlationMethod: "pearson",
+  nlregModel: "fourPL",
+  pAdj: "default",
+  exact: false,
+  q: 0.01,
+  interaction: false,
+} as const satisfies AnalysisOptions;
+
+export interface AnalysisRequest {
+  method: MethodId;
+  params: Record<string, unknown>;
+  warnings: string[];
+}
+
+function requireColumn(
+  table: SheetData,
+  columnId: string | null,
+  role: string,
+): Column {
+  const column = findColumn(table, columnId);
+  if (column === undefined) {
+    throw new Error(`Choose a column for ${role}.`);
+  }
+  return column;
+}
+
+function requireNumbers(column: Column, role: string): number[] {
+  const values = numericValues(column);
+  if (values.length === 0) {
+    throw new Error(`“${column.title}” has no numeric values for ${role}.`);
+  }
+  return values;
+}
+
+function pairedNumbers(
+  first: Column,
+  second: Column,
+  role: string,
+): { a: number[]; b: number[] } {
+  const a: number[] = [];
+  const b: number[] = [];
+  const length = Math.min(first.values.length, second.values.length);
+  for (let index = 0; index < length; index += 1) {
+    const av = first.values[index];
+    const bv = second.values[index];
+    if (
+      typeof av === "number" &&
+      Number.isFinite(av) &&
+      typeof bv === "number" &&
+      Number.isFinite(bv)
+    ) {
+      a.push(av);
+      b.push(bv);
+    }
+  }
+  if (a.length === 0) {
+    throw new Error(`No complete numeric pairs for ${role}.`);
+  }
+  return { a, b };
+}
+
+function exclusionWarning(column: Column): string | null {
+  const nonEmpty = column.values.filter((value) => value !== null).length;
+  const numeric = numericValues(column).length;
+  if (numeric < nonEmpty) {
+    const excluded = nonEmpty - numeric;
+    return `“${column.title}”: ${excluded} non-numeric value${
+      excluded === 1 ? "" : "s"
+    } excluded.`;
+  }
+  return null;
+}
+
+function groupValue(value: Cell): number | string {
+  return value === null ? "" : value;
+}
+
+/** Label cells become strings so R's character-vector contract accepts them. */
+function labelValue(value: Cell | undefined): string | null {
+  if (value === null || value === undefined) {
+    return null;
+  }
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? String(value) : null;
+  }
+  return value;
+}
+
+function rawNumberValue(value: Cell | undefined): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function alignedNumbers(column: Column, length: number): (number | null)[] {
+  return Array.from({ length }, (_, index) =>
+    rawNumberValue(column.values[index]),
+  );
+}
+
+function alignedLabels(column: Column, length: number): (string | null)[] {
+  return Array.from({ length }, (_, index) =>
+    labelValue(column.values[index]),
+  );
+}
+
+function selectedColumns(table: SheetData, ids: string[]): Column[] {
+  return ids
+    .map((id) => findColumn(table, id))
+    .filter((column): column is Column => column !== undefined);
+}
+
+/** Only send non-default options so the R method contracts stay unchanged. */
+function exactOption(options: AnalysisOptions): Record<string, unknown> {
+  return options.exact === true ? { exact: true } : {};
+}
+
+function pAdjOption(options: AnalysisOptions): Record<string, unknown> {
+  return options.pAdj !== undefined && options.pAdj !== "default"
+    ? { pAdj: options.pAdj }
+    : {};
+}
+
+function qOption(options: AnalysisOptions): Record<string, unknown> {
+  return typeof options.q === "number" && Number.isFinite(options.q)
+    ? { q: options.q }
+    : {};
+}
+
+function completeRows(columns: (number | string | null)[][]): number {
+  if (columns.length === 0) {
+    return 0;
+  }
+  let complete = 0;
+  for (let index = 0; index < columns[0].length; index += 1) {
+    if (
+      columns.every((column) => {
+        const value = column[index];
+        return value !== null && value !== "";
+      })
+    ) {
+      complete += 1;
+    }
+  }
+  return complete;
+}
+
+function alignedAnovaInputs(
+  yColumn: Column,
+  aColumn: Column,
+  bColumn: Column,
+): {
+  values: (number | null)[];
+  factorA: (string | null)[];
+  factorB: (string | null)[];
+  excluded: number;
+} {
+  const length = Math.max(
+    yColumn.values.length,
+    aColumn.values.length,
+    bColumn.values.length,
+  );
+  const values: (number | null)[] = [];
+  const factorA: (string | null)[] = [];
+  const factorB: (string | null)[] = [];
+  let complete = 0;
+  for (let index = 0; index < length; index += 1) {
+    const rawY = yColumn.values[index];
+    const value =
+      typeof rawY === "number" && Number.isFinite(rawY) ? rawY : null;
+    const a = labelValue(aColumn.values[index]);
+    const b = labelValue(bColumn.values[index]);
+    values.push(value);
+    factorA.push(a);
+    factorB.push(b);
+    if (value !== null && a !== null && a !== "" && b !== null && b !== "") {
+      complete += 1;
+    }
+  }
+  if (complete === 0) {
+    throw new Error("No complete rows for two-way ANOVA.");
+  }
+  return { values, factorA, factorB, excluded: length - complete };
+}
+
+function contingencyMatrix(
+  rowColumn: Column,
+  columnColumn: Column,
+): { matrix: number[][]; excluded: number } {
+  const length = Math.max(rowColumn.values.length, columnColumn.values.length);
+  const rowLevels = new Set<string>();
+  const columnLevels = new Set<string>();
+  const pairs: [string, string][] = [];
+  let excluded = 0;
+  for (let index = 0; index < length; index += 1) {
+    const row = labelValue(rowColumn.values[index]);
+    const column = labelValue(columnColumn.values[index]);
+    if (row === null || row === "" || column === null || column === "") {
+      excluded += 1;
+      continue;
+    }
+    rowLevels.add(row);
+    columnLevels.add(column);
+    pairs.push([row, column]);
+  }
+  if (rowLevels.size < 2 || columnLevels.size < 2) {
+    throw new Error(
+      "Contingency table requires at least 2 categories in each label column.",
+    );
+  }
+  const rows = Array.from(rowLevels).sort();
+  const columns = Array.from(columnLevels).sort();
+  const rowIndex = new Map(rows.map((value, index) => [value, index]));
+  const columnIndex = new Map(columns.map((value, index) => [value, index]));
+  const matrix = rows.map(() => columns.map(() => 0));
+  for (const [row, column] of pairs) {
+    const r = rowIndex.get(row);
+    const c = columnIndex.get(column);
+    if (r !== undefined && c !== undefined) {
+      matrix[r][c] += 1;
+    }
+  }
+  return { matrix, excluded };
+}
+
+export function buildAnalysisRequest(
+  def: MethodDef,
+  table: SheetData,
+  selection: AnalysisSelection,
+  options: AnalysisOptions,
+): AnalysisRequest {
+  const warnings: string[] = [];
+  const noteExclusions = (column: Column) => {
+    const warning = exclusionWarning(column);
+    if (warning !== null) {
+      warnings.push(warning);
+    }
+  };
+
+  switch (def.id) {
+    case "describe": {
+      const column = requireColumn(table, selection.primary, "values");
+      noteExclusions(column);
+      const values = requireNumbers(column, "descriptive statistics");
+      return {
+        method: def.id,
+        params: {
+          values,
+          // `x` keeps compatibility with the original describe stub.
+          x: values,
+          ciWidth: options.ciWidth,
+        },
+        warnings,
+      };
+    }
+    case "normality": {
+      const column = requireColumn(table, selection.primary, "values");
+      noteExclusions(column);
+      const values = requireNumbers(column, "the normality test");
+      return {
+        method: def.id,
+        params: { x: values, values },
+        warnings,
+      };
+    }
+    case "ttestUnpaired": {
+      const aColumn = requireColumn(table, selection.primary, "group A");
+      const bColumn = requireColumn(table, selection.secondary, "group B");
+      noteExclusions(aColumn);
+      noteExclusions(bColumn);
+      return {
+        method: def.id,
+        params: {
+          a: requireNumbers(aColumn, "group A"),
+          b: requireNumbers(bColumn, "group B"),
+          welch: options.welch,
+          tails: options.tails,
+          ciWidth: options.ciWidth,
+          ...exactOption(options),
+        },
+        warnings,
+      };
+    }
+    case "ttestPaired": {
+      const aColumn = requireColumn(table, selection.primary, "condition A");
+      const bColumn = requireColumn(table, selection.secondary, "condition B");
+      noteExclusions(aColumn);
+      noteExclusions(bColumn);
+      const { a, b } = pairedNumbers(aColumn, bColumn, "the paired t-test");
+      return {
+        method: def.id,
+        params: {
+          a,
+          b,
+          tails: options.tails,
+          ciWidth: options.ciWidth,
+          ...exactOption(options),
+        },
+        warnings,
+      };
+    }
+    case "ttestOne": {
+      const column = requireColumn(table, selection.primary, "values");
+      noteExclusions(column);
+      const values = requireNumbers(column, "the one-sample t-test");
+      return {
+        method: def.id,
+        params: {
+          x: values,
+          values,
+          mu: options.mu,
+          tails: options.tails,
+          ciWidth: options.ciWidth,
+          ...exactOption(options),
+        },
+        warnings,
+      };
+    }
+    case "wilcoxonRankSum": {
+      const aColumn = requireColumn(table, selection.primary, "group A");
+      const bColumn = requireColumn(table, selection.secondary, "group B");
+      noteExclusions(aColumn);
+      noteExclusions(bColumn);
+      return {
+        method: def.id,
+        params: {
+          a: requireNumbers(aColumn, "group A"),
+          b: requireNumbers(bColumn, "group B"),
+          tails: options.tails,
+          ciWidth: options.ciWidth,
+          ...exactOption(options),
+        },
+        warnings,
+      };
+    }
+    case "wilcoxonSigned": {
+      const column = requireColumn(table, selection.primary, "values");
+      noteExclusions(column);
+      const values = requireNumbers(column, "the signed-rank test");
+      return {
+        method: def.id,
+        params: {
+          x: values,
+          values,
+          mu: options.mu,
+          tails: options.tails,
+          ciWidth: options.ciWidth,
+          ...exactOption(options),
+        },
+        warnings,
+      };
+    }
+    case "anovaOne": {
+      const selected = selection.many
+        .map((id) => findColumn(table, id))
+        .filter((column): column is Column => column !== undefined);
+      if (selected.length < 2) {
+        throw new Error("Select at least two group columns for one-way ANOVA.");
+      }
+      const groups = selected.map((column) => {
+        noteExclusions(column);
+        return {
+          name: column.title,
+          values: requireNumbers(column, `group “${column.title}”`),
+        };
+      });
+      return {
+        method: def.id,
+        params: { groups, ciWidth: options.ciWidth, ...pAdjOption(options) },
+        warnings,
+      };
+    }
+    case "anovaTwo": {
+      const yColumn = requireColumn(table, selection.primary, "Y values");
+      const aColumn = requireColumn(table, selection.secondary, "factor A");
+      const bColumn = requireColumn(
+        table,
+        selection.tertiary ?? null,
+        "factor B",
+      );
+      const { values, factorA, factorB, excluded } = alignedAnovaInputs(
+        yColumn,
+        aColumn,
+        bColumn,
+      );
+      if (excluded > 0) {
+        warnings.push(
+          `${excluded} row${excluded === 1 ? "" : "s"} with missing values or labels excluded.`,
+        );
+      }
+      return {
+        method: def.id,
+        params: { values, factorA, factorB, ...pAdjOption(options) },
+        warnings,
+      };
+    }
+    case "linreg": {
+      const xColumn = requireColumn(table, selection.primary, "X");
+      const yColumn = requireColumn(table, selection.secondary, "Y");
+      noteExclusions(xColumn);
+      noteExclusions(yColumn);
+      const { a: x, b: y } = pairedNumbers(xColumn, yColumn, "linear regression");
+      return {
+        method: def.id,
+        params: { x, y, ciWidth: options.ciWidth },
+        warnings,
+      };
+    }
+    case "nlreg": {
+      const xColumn = requireColumn(table, selection.primary, "X");
+      const yColumn = requireColumn(table, selection.secondary, "Y");
+      noteExclusions(xColumn);
+      noteExclusions(yColumn);
+      const { a: x, b: y } = pairedNumbers(
+        xColumn,
+        yColumn,
+        "nonlinear regression",
+      );
+      return {
+        method: def.id,
+        params: {
+          x,
+          y,
+          model: options.nlregModelExtended ?? options.nlregModel,
+          ciWidth: options.ciWidth,
+        },
+        warnings,
+      };
+    }
+    case "correlate": {
+      const xColumn = requireColumn(table, selection.primary, "X");
+      const yColumn = requireColumn(table, selection.secondary, "Y");
+      noteExclusions(xColumn);
+      noteExclusions(yColumn);
+      const { a: x, b: y } = pairedNumbers(xColumn, yColumn, "correlation");
+      return {
+        method: def.id,
+        params: { x, y, method: options.correlationMethod },
+        warnings,
+      };
+    }
+    case "contingency": {
+      const rowColumn = requireColumn(table, selection.primary, "row factor");
+      const columnColumn = requireColumn(
+        table,
+        selection.secondary,
+        "column factor",
+      );
+      const { matrix, excluded } = contingencyMatrix(rowColumn, columnColumn);
+      if (excluded > 0) {
+        warnings.push(
+          `${excluded} row${excluded === 1 ? "" : "s"} with missing labels excluded.`,
+        );
+      }
+      return {
+        method: def.id,
+        params: { matrix },
+        warnings,
+      };
+    }
+    case "survival": {
+      const timeColumn = requireColumn(table, selection.time, "time");
+      const statusColumn = requireColumn(table, selection.status, "status");
+      const time: number[] = [];
+      const status: number[] = [];
+      const groups: (number | string)[] = [];
+      const groupColumn = findColumn(table, selection.group);
+      const length = Math.min(timeColumn.values.length, statusColumn.values.length);
+      for (let index = 0; index < length; index += 1) {
+        const timeValue = timeColumn.values[index];
+        const statusValue = statusColumn.values[index];
+        if (
+          typeof timeValue === "number" &&
+          Number.isFinite(timeValue) &&
+          typeof statusValue === "number" &&
+          Number.isFinite(statusValue)
+        ) {
+          time.push(timeValue);
+          status.push(statusValue);
+          if (groupColumn !== undefined) {
+            groups.push(groupValue(groupColumn.values[index] ?? null));
+          }
+        }
+      }
+      if (time.length === 0) {
+        throw new Error("No rows with numeric time and status values.");
+      }
+      const params: Record<string, unknown> = { time, status };
+      if (groupColumn !== undefined) {
+        params.groups = groups;
+      }
+      return { method: def.id, params, warnings };
+    }
+    case "anovaRepeated":
+    case "friedman": {
+      const conditionColumns = selectedColumns(table, selection.many);
+      if (conditionColumns.length < 2) {
+        throw new Error("Select at least two measurement columns.");
+      }
+      const subjectColumn = requireColumn(
+        table,
+        selection.subject ?? null,
+        "subject IDs",
+      );
+      conditionColumns.forEach(noteExclusions);
+      const length = Math.max(
+        subjectColumn.values.length,
+        ...conditionColumns.map((column) => column.values.length),
+      );
+      const conditionValues = conditionColumns.map((column) =>
+        alignedNumbers(column, length),
+      );
+      const subjectIds = alignedLabels(subjectColumn, length);
+      const complete = completeRows([...conditionValues, subjectIds]);
+      if (complete === 0) {
+        throw new Error(
+          "No complete subject has a measurement in every condition.",
+        );
+      }
+      if (complete < length) {
+        const excluded = length - complete;
+        warnings.push(
+          `${excluded} row${excluded === 1 ? "" : "s"} with missing subjects or measurements excluded.`,
+        );
+      }
+      const groups = conditionColumns.map((column, index) => ({
+        name: column.title,
+        values: conditionValues[index],
+      }));
+      return {
+        method: def.id,
+        params: { groups, subjectIds },
+        warnings,
+      };
+    }
+    case "kruskalWallis": {
+      const groupColumns = selectedColumns(table, selection.many);
+      if (groupColumns.length < 2) {
+        throw new Error("Select at least two group columns.");
+      }
+      const groups = groupColumns.map((column) => {
+        noteExclusions(column);
+        return {
+          name: column.title,
+          values: alignedNumbers(column, column.values.length),
+        };
+      });
+      return {
+        method: def.id,
+        params: { groups, ...pAdjOption(options) },
+        warnings,
+      };
+    }
+    case "ancova": {
+      const yColumn = requireColumn(table, selection.primary, "Y response");
+      const xColumn = requireColumn(table, selection.secondary, "X covariate");
+      const groupColumn = findColumn(table, selection.tertiary ?? null);
+      noteExclusions(yColumn);
+      noteExclusions(xColumn);
+      const length = Math.max(
+        yColumn.values.length,
+        xColumn.values.length,
+        groupColumn?.values.length ?? 0,
+      );
+      const y = alignedNumbers(yColumn, length);
+      const x = alignedNumbers(xColumn, length);
+      const params: Record<string, unknown> = { x, y };
+      const completeColumns: (number | string | null)[][] = [x, y];
+      if (groupColumn !== undefined) {
+        params.groups = alignedLabels(groupColumn, length);
+        completeColumns.push(params.groups as (string | null)[]);
+      }
+      const complete = completeRows(completeColumns);
+      if (complete === 0) {
+        throw new Error("No complete rows for ANCOVA.");
+      }
+      if (complete < length) {
+        const excluded = length - complete;
+        warnings.push(
+          `${excluded} row${excluded === 1 ? "" : "s"} with missing values or labels excluded.`,
+        );
+      }
+      return {
+        method: def.id,
+        params: {
+          ...params,
+          ciWidth: options.ciWidth,
+          ...(options.interaction === true ? { interaction: true } : {}),
+        },
+        warnings,
+      };
+    }
+    case "mixedModel": {
+      const yColumn = requireColumn(table, selection.primary, "Y response");
+      const groupColumn = requireColumn(
+        table,
+        selection.secondary,
+        "fixed-factor group",
+      );
+      const subjectColumn = requireColumn(
+        table,
+        selection.subject ?? selection.tertiary ?? null,
+        "subject IDs",
+      );
+      noteExclusions(yColumn);
+      const length = Math.max(
+        yColumn.values.length,
+        groupColumn.values.length,
+        subjectColumn.values.length,
+      );
+      const y = alignedNumbers(yColumn, length);
+      const group = alignedLabels(groupColumn, length);
+      const subject = alignedLabels(subjectColumn, length);
+      const complete = completeRows([y, group, subject]);
+      if (complete === 0) {
+        throw new Error("No complete rows for the mixed model.");
+      }
+      if (complete < length) {
+        const excluded = length - complete;
+        warnings.push(
+          `${excluded} row${excluded === 1 ? "" : "s"} with missing values or labels excluded.`,
+        );
+      }
+      return {
+        method: def.id,
+        params: { y, group, subject },
+        warnings,
+      };
+    }
+    case "logistic": {
+      const yColumn = requireColumn(
+        table,
+        selection.primary,
+        "binary Y response",
+      );
+      const xColumn = requireColumn(table, selection.secondary, "X predictor");
+      noteExclusions(yColumn);
+      noteExclusions(xColumn);
+      const length = Math.max(yColumn.values.length, xColumn.values.length);
+      const y = alignedNumbers(yColumn, length);
+      const x = alignedNumbers(xColumn, length);
+      const complete = completeRows([y, x]);
+      if (complete === 0) {
+        throw new Error("No complete rows for logistic regression.");
+      }
+      if (complete < length) {
+        const excluded = length - complete;
+        warnings.push(
+          `${excluded} row${excluded === 1 ? "" : "s"} with missing values excluded.`,
+        );
+      }
+      return { method: def.id, params: { y, x }, warnings };
+    }
+    case "ttestMatrix": {
+      const valueColumns = selectedColumns(table, selection.many);
+      if (valueColumns.length < 2) {
+        throw new Error("Select at least two value columns.");
+      }
+      const columns = valueColumns.map((column) => {
+        noteExclusions(column);
+        return {
+          name: column.title,
+          values: alignedNumbers(column, column.values.length),
+        };
+      });
+      return {
+        method: def.id,
+        params: {
+          columns,
+          welch: options.welch,
+          ciWidth: options.ciWidth,
+          ...pAdjOption(options),
+        },
+        warnings,
+      };
+    }
+    case "corrmatrix": {
+      const valueColumns = selectedColumns(table, selection.many);
+      if (valueColumns.length < 2) {
+        throw new Error("Select at least two numeric columns.");
+      }
+      const columns = valueColumns.map((column) => {
+        noteExclusions(column);
+        return {
+          name: column.title,
+          values: alignedNumbers(column, column.values.length),
+        };
+      });
+      return {
+        method: def.id,
+        params: { columns, method: options.correlationMethod },
+        warnings,
+      };
+    }
+    case "partialCorr": {
+      const xColumn = requireColumn(table, selection.primary, "X");
+      const yColumn = requireColumn(table, selection.secondary, "Y");
+      const zColumn = requireColumn(
+        table,
+        selection.tertiary ?? null,
+        "control variable Z",
+      );
+      noteExclusions(xColumn);
+      noteExclusions(yColumn);
+      noteExclusions(zColumn);
+      const length = Math.max(
+        xColumn.values.length,
+        yColumn.values.length,
+        zColumn.values.length,
+      );
+      const x = alignedNumbers(xColumn, length);
+      const y = alignedNumbers(yColumn, length);
+      const z = alignedNumbers(zColumn, length);
+      const complete = completeRows([x, y, z]);
+      if (complete === 0) {
+        throw new Error("No complete rows for partial correlation.");
+      }
+      if (complete < length) {
+        const excluded = length - complete;
+        warnings.push(
+          `${excluded} row${excluded === 1 ? "" : "s"} with missing values excluded.`,
+        );
+      }
+      return { method: def.id, params: { x, y, z }, warnings };
+    }
+    case "grubbs": {
+      const column = requireColumn(table, selection.primary, "values");
+      noteExclusions(column);
+      return {
+        method: def.id,
+        params: {
+          values: alignedNumbers(column, column.values.length),
+        },
+        warnings,
+      };
+    }
+    case "routOutlier": {
+      const yColumn = requireColumn(table, selection.primary, "Y response");
+      const xColumn = findColumn(table, selection.secondary);
+      noteExclusions(yColumn);
+      const params: Record<string, unknown> = {
+        y: alignedNumbers(yColumn, yColumn.values.length),
+        ...qOption(options),
+      };
+      if (xColumn !== undefined) {
+        noteExclusions(xColumn);
+        const length = Math.max(yColumn.values.length, xColumn.values.length);
+        params.y = alignedNumbers(yColumn, length);
+        params.x = alignedNumbers(xColumn, length);
+      }
+      return { method: def.id, params, warnings };
+    }
+    case "fisherRxC": {
+      const rowColumn = requireColumn(table, selection.primary, "row factor");
+      const columnColumn = requireColumn(
+        table,
+        selection.secondary,
+        "column factor",
+      );
+      const { matrix, excluded } = contingencyMatrix(rowColumn, columnColumn);
+      if (excluded > 0) {
+        warnings.push(
+          `${excluded} row${excluded === 1 ? "" : "s"} with missing labels excluded.`,
+        );
+      }
+      return { method: def.id, params: { matrix }, warnings };
+    }
+    case "mcnemar": {
+      const firstColumn = requireColumn(
+        table,
+        selection.primary,
+        "condition A",
+      );
+      const secondColumn = requireColumn(
+        table,
+        selection.secondary,
+        "condition B",
+      );
+      const { matrix, excluded } = contingencyMatrix(
+        firstColumn,
+        secondColumn,
+      );
+      if (matrix.length !== 2 || matrix[0].length !== 2) {
+        throw new Error(
+          "McNemar's test requires exactly two outcome categories per condition.",
+        );
+      }
+      if (excluded > 0) {
+        warnings.push(
+          `${excluded} row${excluded === 1 ? "" : "s"} with missing labels excluded.`,
+        );
+      }
+      return {
+        method: def.id,
+        params: { matrix, ...exactOption(options) },
+        warnings,
+      };
+    }
+    case "cox": {
+      const timeColumn = requireColumn(table, selection.time, "time");
+      const statusColumn = requireColumn(table, selection.status, "status");
+      const groupColumn = findColumn(table, selection.group);
+      const covariateColumns = selectedColumns(table, selection.many);
+      if (groupColumn === undefined && covariateColumns.length === 0) {
+        throw new Error(
+          "Cox regression requires a group column or at least one covariate column.",
+        );
+      }
+      const length = Math.max(
+        timeColumn.values.length,
+        statusColumn.values.length,
+        groupColumn?.values.length ?? 0,
+        ...covariateColumns.map((column) => column.values.length),
+      );
+      const time = alignedNumbers(timeColumn, length);
+      const status = alignedNumbers(statusColumn, length);
+      const completeColumns: (number | string | null)[][] = [time, status];
+      const params: Record<string, unknown> = { time, status };
+      if (groupColumn !== undefined) {
+        const groups = alignedLabels(groupColumn, length);
+        params.groups = groups;
+        completeColumns.push(groups);
+      }
+      if (covariateColumns.length > 0) {
+        covariateColumns.forEach(noteExclusions);
+        const covariateValues = covariateColumns.map((column) =>
+          alignedNumbers(column, length),
+        );
+        completeColumns.push(...covariateValues);
+        params.covariates = Array.from({ length }, (_, rowIndex) =>
+          covariateValues.map((column) => column[rowIndex]),
+        );
+      }
+      const complete = completeRows(completeColumns);
+      if (complete === 0) {
+        throw new Error("No complete rows for Cox regression.");
+      }
+      if (complete < length) {
+        const excluded = length - complete;
+        warnings.push(
+          `${excluded} row${excluded === 1 ? "" : "s"} with missing values excluded.`,
+        );
+      }
+      return { method: def.id, params, warnings };
+    }
+  }
+}
