@@ -56,6 +56,9 @@ Q–Q plots, flagged observations), undo/redo, sheet reorder/duplicate,
 results export (copy TSV / download CSV), in-app help with R references,
 and autosave recovery.
 
+- **Multi-panel figure layouts:** compose existing graphs into publication
+  grids (1×1–2×3) as subplot figures with panel lettering (A, B, …) and
+  whole-figure SVG/PDF export.
 - **Report export:** build a self-contained HTML project report (data
   previews, analysis parameters and result tables, graph notes) from the
   Report dialog, then print it to PDF from any browser.
