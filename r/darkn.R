@@ -3095,6 +3095,253 @@ register_method("mcnemar", function(params) {
 })
 
 # ---------------------------------------------------------------------------
+# Agreement (Bland-Altman), ROC analysis, and principal components
+# ---------------------------------------------------------------------------
+
+register_method("blandAltman", function(params) {
+  ctx <- "blandAltman"
+  a_raw <- as_numeric_input(params$a, "a", ctx)
+  b_raw <- as_numeric_input(params$b, "b", ctx)
+  pair <- complete_pair(a_raw, b_raw, ctx, "a", "b")
+  if (pair$n < 2L) {
+    method_error(ctx, "at least 2 complete pairs are required")
+  }
+  level <- ci_param(params, ctx)
+  a <- pair$x
+  b <- pair$y
+  d <- a - b
+  m <- (a + b) / 2
+  n <- length(d)
+
+  mean_d <- mean(d)
+  sd_d <- stats::sd(d)
+  mean_se <- sd_d / sqrt(n)
+  t_crit <- stats::qt((1 + level) / 2, df = n - 1L)
+  ci_low <- mean_d - t_crit * mean_se
+  ci_high <- mean_d + t_crit * mean_se
+
+  # Textbook Bland-Altman limits of agreement: bias +/- 1.96 SD of the
+  # differences. The confidence intervals on the limits use the large-sample
+  # standard error sqrt(var(mean) + 1.96^2 * var(sd)).
+  z_loa <- 1.96
+  loa_low <- mean_d - z_loa * sd_d
+  loa_high <- mean_d + z_loa * sd_d
+  loa_se <- sqrt(sd_d^2 * (1 / n + z_loa^2 / (2 * (n - 1L))))
+  loa_low_ci <- loa_low + c(-1, 1) * t_crit * loa_se
+  loa_high_ci <- loa_high + c(-1, 1) * t_crit * loa_se
+
+  mean_m <- mean(m)
+  bias_percent <- if (is.finite(mean_m) && mean_m != 0) {
+    100 * mean_d / mean_m
+  } else {
+    NA_real_
+  }
+
+  pairs <- lapply(seq_len(n), function(i) {
+    list(mean = sc(m[i]), diff = sc(d[i]))
+  })
+
+  list(
+    meanDiff = sc(mean_d),
+    sdDiff = sc(sd_d),
+    ciLow = sc(ci_low),
+    ciHigh = sc(ci_high),
+    loaMean = sc(mean_d),
+    loaLow = sc(loa_low),
+    loaHigh = sc(loa_high),
+    loaCi = list(
+      loaLow = list(ciLow = sc(loa_low_ci[1L]), ciHigh = sc(loa_low_ci[2L])),
+      loaHigh = list(ciLow = sc(loa_high_ci[1L]), ciHigh = sc(loa_high_ci[2L]))
+    ),
+    pairs = pairs,
+    n = sc(as.integer(n)),
+    biasPercent = sc(bias_percent)
+  )
+})
+
+# Hanley-McNeil (1982) standard error for a binormal-free empirical AUC.
+# Q1 = P(two randomly chosen cases both exceed a random control),
+# Q2 = P(one case exceeds two randomly chosen controls).
+roc_auc_se_hanley <- function(auc, n_pos, n_neg) {
+  if (auc <= 0 || auc >= 1) {
+    q1 <- if (auc >= 1) 1 else 0
+    q2 <- if (auc >= 1) 1 else 0
+  } else {
+    q1 <- auc / (2 - auc)
+    q2 <- 2 * auc^2 / (1 + auc)
+  }
+  variance <- (
+    auc * (1 - auc) +
+      (n_pos - 1) * (q1 - auc^2) +
+      (n_neg - 1) * (q2 - auc^2)
+  ) / (n_pos * n_neg)
+  sqrt(max(0, variance))
+}
+
+register_method("roc", function(params) {
+  ctx <- "roc"
+  values_raw <- as_numeric_input(params$values, "values", ctx)
+  status_raw <- as_numeric_input(params$status, "status", ctx)
+  if (length(values_raw) != length(status_raw)) {
+    method_error(ctx, "'values' and 'status' must have the same length")
+  }
+  if (any(is.infinite(values_raw) | is.infinite(status_raw))) {
+    method_error(ctx, "inputs must contain only finite numbers or missing values")
+  }
+  keep <- !(is.na(values_raw) | is.na(status_raw))
+  values <- values_raw[keep]
+  status <- status_raw[keep]
+  if (length(values) < 2L) {
+    method_error(ctx, "at least 2 complete observations are required")
+  }
+  if (!all(status %in% c(0, 1))) {
+    method_error(ctx, "'status' must contain only 1 (case) or 0 (control)")
+  }
+  n_pos <- sum(status == 1)
+  n_neg <- sum(status == 0)
+  if (n_pos < 1L || n_neg < 1L) {
+    method_error(ctx, "both outcome classes (0 and 1) must be present")
+  }
+  level <- ci_param(params, ctx)
+
+  # One operating point per distinct threshold, classifying value >= threshold
+  # as positive. Grouping equal values handles ties exactly.
+  thresholds <- sort(unique(values), decreasing = TRUE)
+  curve <- lapply(thresholds, function(threshold) {
+    predicted_positive <- values >= threshold
+    tp <- sum(predicted_positive & status == 1)
+    fp <- sum(predicted_positive & status == 0)
+    list(
+      fpr = sc(fp / n_neg),
+      tpr = sc(tp / n_pos),
+      threshold = sc(threshold)
+    )
+  })
+
+  # The curve starts at the origin (no observation called positive); the
+  # trapezoid rule over the empirical points gives the AUC.
+  fpr <- c(0, vapply(curve, function(point) as.numeric(point$fpr), numeric(1)))
+  tpr <- c(0, vapply(curve, function(point) as.numeric(point$tpr), numeric(1)))
+  auc <- sum(diff(fpr) * (head(tpr, -1L) + tail(tpr, -1L)) / 2)
+  auc_se <- roc_auc_se_hanley(auc, n_pos, n_neg)
+  z_crit <- stats::qnorm((1 + level) / 2)
+  auc_ci <- auc + c(-1, 1) * z_crit * auc_se
+
+  youden <- tpr[-1L] - fpr[-1L]
+  best <- which.max(youden)
+
+  list(
+    auc = sc(auc),
+    aucSe = sc(auc_se),
+    aucCiLow = sc(auc_ci[1L]),
+    aucCiHigh = sc(auc_ci[2L]),
+    threshold = sc(thresholds[best]),
+    sensitivity = sc(tpr[best + 1L]),
+    specificity = sc(1 - fpr[best + 1L]),
+    curve = curve,
+    nPos = sc(as.integer(n_pos)),
+    nNeg = sc(as.integer(n_neg))
+  )
+})
+
+register_method("pca", function(params) {
+  ctx <- "pca"
+  columns <- params$columns
+  if (is.null(columns) || !is.list(columns) || length(columns) < 2L) {
+    method_error(ctx, "'columns' must contain at least 2 columns")
+  }
+  col_names <- character(length(columns))
+  col_values <- vector("list", length(columns))
+  for (i in seq_along(columns)) {
+    col <- columns[[i]]
+    if (is.null(col) || is.null(col$name) || is.null(col$values)) {
+      method_error(ctx, sprintf("column %d must have 'name' and 'values'", i))
+    }
+    col_names[i] <- string_param(col$name, sprintf("columns[[%d]]$name", i), ctx)
+    vals <- as_numeric_input(col$values, sprintf("columns[[%d]]$values", i), ctx)
+    if (any(is.infinite(vals))) {
+      method_error(ctx, sprintf(
+        "columns[[%d]]$values must contain only finite numbers or missing values", i
+      ))
+    }
+    col_values[[i]] <- vals
+  }
+  if (anyDuplicated(col_names)) {
+    method_error(ctx, "column names must be unique")
+  }
+  lengths <- vapply(col_values, length, integer(1))
+  if (length(unique(lengths)) != 1L) {
+    method_error(ctx, "all columns must have the same length")
+  }
+
+  mat <- do.call(cbind, col_values)
+  colnames(mat) <- col_names
+  # Listwise deletion: an observation with a missing value in any selected
+  # column is excluded from every part of the decomposition.
+  keep <- stats::complete.cases(mat)
+  n_used <- sum(keep)
+  if (n_used < 2L) {
+    method_error(ctx, "at least 2 complete observations are required")
+  }
+  mat <- mat[keep, , drop = FALSE]
+
+  center <- logical_param(params$center, "center", ctx, default = TRUE)
+  scale_opt <- string_param(params$scale, "scale", ctx, default = "none")
+  if (!(scale_opt %in% c("none", "unit"))) {
+    method_error(ctx, "'scale' must be 'none' or 'unit'")
+  }
+  if (identical(scale_opt, "unit")) {
+    col_sds <- apply(mat, 2L, stats::sd)
+    if (any(!is.finite(col_sds)) || any(col_sds == 0)) {
+      method_error(ctx, "'scale' = \"unit\" requires every column to have non-zero variance")
+    }
+  }
+
+  fit <- tryCatch(
+    stats::prcomp(mat, center = center, scale. = identical(scale_opt, "unit")),
+    error = function(err) method_error(ctx, conditionMessage(err))
+  )
+  sdev <- as.numeric(fit$sdev)
+  variance <- sdev^2
+  total_variance <- sum(variance)
+  if (!is.finite(total_variance) || total_variance <= 0) {
+    method_error(ctx, "the selected columns have zero total variance")
+  }
+  prop_var <- variance / total_variance
+  cum_var <- cumsum(prop_var)
+
+  rotation <- fit$rotation
+  n_loadings_pc <- ncol(rotation)
+  loadings <- lapply(seq_len(nrow(rotation)), function(i) {
+    row <- list(varName = sc(rownames(rotation)[i]))
+    for (j in seq_len(n_loadings_pc)) {
+      row[[paste0("pc", j)]] <- sc(unname(rotation[i, j]))
+    }
+    row
+  })
+
+  # Scores are limited to the first five components to keep the payload small.
+  n_score_pc <- min(5L, ncol(fit$x))
+  scores <- lapply(seq_len(nrow(fit$x)), function(i) {
+    row <- list(obsIndex = sc(as.integer(i)))
+    for (j in seq_len(n_score_pc)) {
+      row[[paste0("pc", j)]] <- sc(unname(fit$x[i, j]))
+    }
+    row
+  })
+
+  list(
+    sdev = num_vec(sdev),
+    propVar = num_vec(prop_var),
+    cumVar = num_vec(cum_var),
+    loadings = loadings,
+    scores = scores,
+    nObs = sc(as.integer(n_used)),
+    nUsed = sc(as.integer(n_used))
+  )
+})
+
+# ---------------------------------------------------------------------------
 # JSON-RPC plumbing
 # ---------------------------------------------------------------------------
 

@@ -64,6 +64,9 @@ function selectionFor(methodId: string): AnalysisSelection {
       if (methodId === "logistic") {
         return { ...base, primary: "binary", secondary: "x" };
       }
+      if (methodId === "roc") {
+        return { ...base, primary: "y1", secondary: "binary" };
+      }
       if (methodId === "routOutlier") {
         return { ...base, primary: "y1", secondary: null };
       }

@@ -1279,6 +1279,192 @@ run_test("optional package guards", {
               "cox missing-survival error")
 })
 
+# blandAltman -----------------------------------------------------------------
+run_test("blandAltman", {
+  a <- c(5.1, 4.9, 5.4, 5.0, 5.2, 5.3, 5.6, 4.8)
+  b <- c(4.8, 5.0, 5.1, 5.2, 5.0, 5.4, 5.3, 4.9)
+  res <- dispatch("blandAltman", list(a = a, b = b))
+  d <- a - b
+  m <- (a + b) / 2
+  n <- length(d)
+  mean_d <- mean(d)
+  sd_d <- sd(d)
+  half <- qt(0.975, n - 1) * sd_d / sqrt(n)
+  assert_close(res$meanDiff, mean_d, "meanDiff")
+  assert_close(res$meanDiff, mean(a - b), "meanDiff equals mean(a-b)")
+  assert_close(res$sdDiff, sd_d, "sdDiff")
+  assert_close(c(res$ciLow, res$ciHigh), mean_d + c(-1, 1) * half,
+               "mean-difference CI")
+  assert_close(res$loaMean, mean_d, "loaMean")
+  assert_close(c(res$loaLow, res$loaHigh),
+               mean_d + c(-1, 1) * 1.96 * sd_d, "limits of agreement")
+  assert_close(res$n, n, "n")
+  assert_close(res$biasPercent, 100 * mean_d / mean(m), "biasPercent")
+  assert_true(length(res$pairs) == n, "pairs length")
+  assert_close(vapply(res$pairs, function(p) as.numeric(p$mean), numeric(1)),
+               m, "pair means")
+  assert_close(vapply(res$pairs, function(p) as.numeric(p$diff), numeric(1)),
+               d, "pair differences")
+  assert_true(
+    as.numeric(res$loaCi$loaLow$ciLow) < as.numeric(res$loaLow) &&
+      as.numeric(res$loaCi$loaLow$ciHigh) > as.numeric(res$loaLow),
+    "lower LoA confidence interval"
+  )
+
+  # Incomplete pairs are dropped listwise.
+  res_na <- dispatch("blandAltman", list(a = c(a, NA), b = c(b, 5)))
+  assert_close(res_na$n, n, "NA pair dropped")
+  assert_error(dispatch("blandAltman", list(a = 1:3, b = 1:4)),
+               "mismatched pair lengths")
+  assert_error(dispatch("blandAltman", list(a = 1, b = 2)),
+               "fewer than 2 complete pairs")
+})
+
+# roc ---------------------------------------------------------------------------
+run_test("roc", {
+  # Perfect separation: every case exceeds every control.
+  values <- c(1, 2, 3, 4, 5, 6, 7, 8, 9, 10)
+  status <- c(0, 0, 0, 0, 0, 1, 1, 1, 1, 1)
+  res <- dispatch("roc", list(values = values, status = status))
+  assert_close(res$auc, 1, "perfect-separator AUC")
+  assert_close(res$aucSe, 0, "perfect-separator AUC SE")
+  assert_close(c(res$aucCiLow, res$aucCiHigh), c(1, 1), "perfect-separator AUC CI")
+  assert_close(res$threshold, 6, "Youden threshold")
+  assert_close(res$sensitivity, 1, "sensitivity")
+  assert_close(res$specificity, 1, "specificity")
+  assert_close(res$nPos, 5, "nPos")
+  assert_close(res$nNeg, 5, "nNeg")
+  assert_true(length(res$curve) == length(unique(values)), "curve point count")
+  assert_true(
+    all(vapply(res$curve, function(p) {
+      f <- as.numeric(p$fpr)
+      t <- as.numeric(p$tpr)
+      f >= 0 && f <= 1 && t >= 0 && t <= 1
+    }, logical(1))),
+    "curve coordinates in [0,1]"
+  )
+
+  # With ties the empirical AUC equals the tie-aware Mann-Whitney statistic.
+  v <- c(1, 2, 2, 3, 4, 5, 5, 6)
+  s <- c(0, 0, 1, 0, 1, 1, 0, 1)
+  tie_res <- dispatch("roc", list(values = v, status = s))
+  ranks <- rank(v)
+  n_pos <- sum(s == 1)
+  n_neg <- sum(s == 0)
+  auc_ref <- (sum(ranks[s == 1]) - n_pos * (n_pos + 1) / 2) / (n_pos * n_neg)
+  assert_close(tie_res$auc, auc_ref, "tie-aware AUC")
+  q1 <- auc_ref / (2 - auc_ref)
+  q2 <- 2 * auc_ref^2 / (1 + auc_ref)
+  se_ref <- sqrt((
+    auc_ref * (1 - auc_ref) +
+      (n_pos - 1) * (q1 - auc_ref^2) +
+      (n_neg - 1) * (q2 - auc_ref^2)
+  ) / (n_pos * n_neg))
+  assert_close(tie_res$aucSe, se_ref, "Hanley-McNeil SE")
+  assert_close(c(tie_res$aucCiLow, tie_res$aucCiHigh),
+               auc_ref + c(-1, 1) * qnorm(0.975) * se_ref, "AUC CI")
+  assert_close(res$curve[[1]]$threshold, 10, "first curve threshold")
+  assert_close(res$curve[[length(res$curve)]]$threshold, 1,
+               "last curve threshold")
+
+  assert_error(dispatch("roc", list(values = 1:3, status = c(0, 2, 1))),
+               "non-binary status")
+  assert_error(dispatch("roc", list(values = 1:3, status = c(1, 1, 1))),
+               "single outcome class")
+  assert_error(dispatch("roc", list(values = 1:3, status = c(0, 1))),
+               "mismatched values/status")
+})
+
+# pca ---------------------------------------------------------------------------
+run_test("pca", {
+  m <- cbind(
+    A = c(2.5, 0.5, 2.2, 1.9, 3.1, 2.3, 2.0, 1.0, 1.5, 1.1),
+    B = c(2.4, 0.7, 2.9, 2.2, 3.0, 2.7, 1.6, 1.1, 1.6, 0.9),
+    C = c(1.0, 0.2, 0.8, 0.5, 1.2, 0.9, 0.7, 0.3, 0.4, 0.2)
+  )
+  columns <- lapply(seq_len(ncol(m)), function(j) {
+    list(name = colnames(m)[j], values = unname(m[, j]))
+  })
+  ref <- prcomp(m, center = TRUE, scale. = FALSE)
+  res <- dispatch("pca", list(columns = columns))
+  assert_close(res$sdev, unname(ref$sdev), "sdev")
+  prop <- unname(ref$sdev^2 / sum(ref$sdev^2))
+  assert_close(res$propVar, prop, "propVar")
+  assert_close(res$cumVar, cumsum(prop), "cumVar")
+  assert_close(sum(as.numeric(res$propVar)), 1, "propVar sums to 1")
+  assert_close(as.numeric(res$nObs), nrow(m), "nObs")
+  assert_chr(vapply(res$loadings, function(r) as.character(r$varName), character(1)),
+             colnames(m), "loading names")
+  load_mat <- do.call(rbind, lapply(res$loadings, function(r) {
+    c(as.numeric(r$pc1), as.numeric(r$pc2), as.numeric(r$pc3))
+  }))
+  assert_close(as.numeric(load_mat), as.numeric(unname(ref$rotation)),
+               "rotation matrix")
+  assert_true(length(res$scores) == nrow(m), "score row count")
+  score_mat <- do.call(rbind, lapply(res$scores, function(r) {
+    c(as.numeric(r$pc1), as.numeric(r$pc2), as.numeric(r$pc3))
+  }))
+  assert_close(as.numeric(score_mat), as.numeric(unname(ref$x)), "scores")
+  assert_close(vapply(res$scores, function(r) as.numeric(r$obsIndex), numeric(1)),
+               seq_len(nrow(m)), "observation indices")
+
+  # Unit scaling and the five-component score cap.
+  wide <- cbind(
+    m,
+    D = c(1.2, 0.4, 1.1, 0.8, 1.4, 1.0, 0.9, 0.5, 0.6, 0.3),
+    E = c(0.5, 0.9, 0.4, 0.7, 0.3, 0.8, 0.6, 1.0, 0.2, 0.7),
+    F = c(3.0, 1.0, 2.5, 2.0, 3.5, 2.8, 2.1, 1.3, 1.7, 1.1)
+  )
+  wide_columns <- lapply(seq_len(ncol(wide)), function(j) {
+    list(name = colnames(wide)[j], values = unname(wide[, j]))
+  })
+  scaled_ref <- prcomp(wide, center = TRUE, scale. = TRUE)
+  scaled <- dispatch("pca", list(columns = wide_columns, scale = "unit"))
+  assert_close(scaled$sdev, unname(scaled_ref$sdev), "scaled sdev")
+  assert_true(
+    all(vapply(scaled$scores, function(r) {
+      all(c("pc1", "pc5") %in% names(r)) && !("pc6" %in% names(r))
+    }, logical(1))),
+    "scores limited to first five PCs"
+  )
+  assert_true(
+    all(vapply(scaled$loadings, function(r) "pc6" %in% names(r), logical(1))),
+    "loadings include every PC"
+  )
+
+  # Listwise deletion and center = FALSE.
+  m_na <- m
+  m_na[2L, 1L] <- NA_real_
+  m_na[5L, 3L] <- NA_real_
+  na_columns <- lapply(seq_len(ncol(m_na)), function(j) {
+    list(name = colnames(m_na)[j], values = unname(m_na[, j]))
+  })
+  na_res <- dispatch("pca", list(columns = na_columns))
+  complete <- m_na[stats::complete.cases(m_na), , drop = FALSE]
+  na_ref <- prcomp(complete, center = TRUE, scale. = FALSE)
+  assert_close(na_res$nUsed, nrow(complete), "nUsed after listwise deletion")
+  assert_close(na_res$nObs, nrow(complete), "nObs after listwise deletion")
+  assert_close(na_res$sdev, unname(na_ref$sdev), "listwise sdev")
+
+  no_center <- dispatch("pca", list(columns = columns, center = FALSE))
+  no_center_ref <- prcomp(m, center = FALSE, scale. = FALSE)
+  assert_close(no_center$sdev, unname(no_center_ref$sdev), "uncentered sdev")
+
+  assert_error(dispatch("pca", list(columns = columns[1L])), "one column")
+  assert_error(dispatch("pca", list(columns = columns, scale = "bogus")),
+               "unknown scale")
+  const_columns <- list(
+    list(name = "A", values = rep(1, 5)),
+    list(name = "B", values = 1:5)
+  )
+  assert_error(dispatch("pca", list(columns = const_columns, scale = "unit")),
+               "zero-variance column with unit scaling")
+  assert_error(dispatch("pca", list(columns = list(
+    list(name = "A", values = c(1, NA)),
+    list(name = "B", values = c(NA, 2))
+  ))), "no complete observations")
+})
+
 cat(sprintf("\n%d passed, %d failed\n", passes, failures))
 if (failures > 0L) quit(status = 1L)
 quit(status = 0L)

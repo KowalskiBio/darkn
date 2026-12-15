@@ -10,6 +10,7 @@ import { AnalysisDialog } from "./components/AnalysisDialog";
 import { DataSheetView } from "./components/DataSheetView";
 import { GraphDialog } from "./components/GraphDialog";
 import { GraphView } from "./components/GraphView";
+import { HelpDialog } from "./components/HelpDialog";
 import { ImportDialog } from "./components/ImportDialog";
 import { Modal } from "./components/Modal";
 import { ResultsView } from "./components/ResultsView";
@@ -149,6 +150,7 @@ export default function App() {
     () => project.sheets[0]?.id ?? null,
   );
   const [dialog, setDialog] = useState<DialogState>(null);
+  const [helpOpen, setHelpOpen] = useState(false);
   const [newTableKind, setNewTableKind] = useState<TableKind>("column");
   const [sigDigits, setSigDigits] = useState(6);
   const [backendStatus, setBackendStatus] = useState("checking backend…");
@@ -977,6 +979,15 @@ export default function App() {
         <button type="button" onClick={() => void onLoad()}>
           Load
         </button>
+        <button
+          type="button"
+          className="help-button"
+          onClick={() => setHelpOpen(true)}
+          title="Help, analysis reference, and keyboard shortcuts"
+          aria-label="Help"
+        >
+          ?
+        </button>
         <span className="toolbar-spacer" />
         <span className="toolbar-hint">
           Lab graphing &amp; statistics · R backend
@@ -1220,6 +1231,7 @@ export default function App() {
           onLoadDemo={onLoadDemoProject}
         />
       )}
+      {helpOpen && <HelpDialog onClose={() => setHelpOpen(false)} />}
     </div>
   );
 }

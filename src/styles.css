@@ -1555,3 +1555,125 @@ button:focus-visible {
   justify-content: space-between;
   align-items: center;
 }
+
+/* ----------------------- results export & help -------------------------- */
+
+.results-header-actions {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.results-export {
+  display: flex;
+  gap: 6px;
+}
+
+.small-button {
+  padding: 3px 8px;
+  font-size: 11px;
+}
+
+.results-export-note {
+  max-width: 320px;
+  margin: 0;
+  font-size: 11px;
+  text-align: right;
+}
+
+.results-export-note.success {
+  color: #177245;
+}
+
+.results-export-note.error {
+  color: var(--danger);
+}
+
+.help-button {
+  min-width: 28px;
+  padding-inline: 8px;
+  font-weight: 700;
+}
+
+.help-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.help-section h3 {
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+
+.help-section p {
+  margin: 6px 0;
+}
+
+.help-note {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.help-shortcuts {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.help-shortcuts li {
+  display: grid;
+  grid-template-columns: minmax(180px, auto) 1fr;
+  align-items: center;
+  gap: 12px;
+}
+
+.help-shortcuts kbd {
+  display: inline-block;
+  min-width: 22px;
+  padding: 1px 5px;
+  border: 1px solid var(--border-strong);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: var(--panel-subtle);
+  font: 11px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+  text-align: center;
+}
+
+.help-methods {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.help-method {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel-subtle);
+}
+
+.help-method h4 {
+  margin: 0 0 3px;
+  font-size: 13px;
+}
+
+.help-method p {
+  margin: 3px 0;
+  font-size: 12px;
+}
+
+.help-method .help-method-description {
+  color: var(--text-muted);
+}
+
+.help-method code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}

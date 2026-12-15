@@ -1,4 +1,11 @@
+import { useState } from "react";
 import { methodById } from "../lib/analysis";
+import {
+  copyToClipboard,
+  downloadTextFile,
+  resultsToCSV,
+  resultsToTSV,
+} from "../lib/exportUtils";
 import { formatCompact, formatNumber } from "../lib/format";
 import type { Project, Sheet, SheetResults } from "../lib/model";
 import {
@@ -1082,6 +1089,20 @@ interface ResultsViewProps {
   onOpenSheet: (sheet: Sheet) => void;
 }
 
+interface ExportNotice {
+  sheetId: string;
+  kind: "success" | "error";
+  text: string;
+}
+
+function exportFileStem(title: string): string {
+  const stem = title
+    .trim()
+    .replace(/[\\/:*?"<>|]+/g, "-")
+    .replace(/\s+/g, " ");
+  return stem === "" ? "darkn-results" : stem;
+}
+
 export function ResultsView({
   sheet,
   project,
@@ -1089,7 +1110,52 @@ export function ResultsView({
   onSigDigitsChange,
   onOpenSheet,
 }: ResultsViewProps) {
+  const [exportNotice, setExportNotice] = useState<ExportNotice | null>(null);
   const method = methodById(sheet.analysis.method);
+  const visibleNotice =
+    exportNotice?.sheetId === sheet.id ? exportNotice : null;
+
+  const copyResults = async () => {
+    try {
+      await copyToClipboard(resultsToTSV(sheet.output));
+      setExportNotice({
+        sheetId: sheet.id,
+        kind: "success",
+        text: "Copied results as tab-separated values.",
+      });
+    } catch (error: unknown) {
+      setExportNotice({
+        sheetId: sheet.id,
+        kind: "error",
+        text: `Could not copy results: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      });
+    }
+  };
+
+  const downloadResults = () => {
+    try {
+      downloadTextFile(
+        `${exportFileStem(sheet.title)}.csv`,
+        resultsToCSV(sheet.output),
+        "text/csv;charset=utf-8",
+      );
+      setExportNotice({
+        sheetId: sheet.id,
+        kind: "success",
+        text: "Downloaded results as CSV.",
+      });
+    } catch (error: unknown) {
+      setExportNotice({
+        sheetId: sheet.id,
+        kind: "error",
+        text: `Could not download results: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      });
+    }
+  };
   const source = project.sheets.find(
     (candidate) =>
       candidate.id === sheet.analysis.tableId && candidate.type === "Data",
@@ -1133,23 +1199,55 @@ export function ResultsView({
             )}
           </p>
         </div>
-        <label className="sig-digits">
-          <span>Significant digits</span>
-          <input
-            type="number"
-            min={1}
-            max={15}
-            value={sigDigits}
-            onChange={(event) => {
-              const next = Number(event.target.value);
-              if (Number.isFinite(next)) {
-                onSigDigitsChange(
-                  Math.min(15, Math.max(1, Math.round(next))),
-                );
-              }
-            }}
-          />
-        </label>
+        <div className="results-header-actions">
+          <div
+            className="results-export"
+            role="group"
+            aria-label="Export results"
+          >
+            <button
+              type="button"
+              className="small-button"
+              onClick={() => void copyResults()}
+              title="Copy the full result as tab-separated values"
+            >
+              Copy TSV
+            </button>
+            <button
+              type="button"
+              className="small-button"
+              onClick={downloadResults}
+              title="Download the full result as a CSV file"
+            >
+              Download CSV
+            </button>
+          </div>
+          <label className="sig-digits">
+            <span>Significant digits</span>
+            <input
+              type="number"
+              min={1}
+              max={15}
+              value={sigDigits}
+              onChange={(event) => {
+                const next = Number(event.target.value);
+                if (Number.isFinite(next)) {
+                  onSigDigitsChange(
+                    Math.min(15, Math.max(1, Math.round(next))),
+                  );
+                }
+              }}
+            />
+          </label>
+          {visibleNotice !== null && (
+            <p
+              className={`results-export-note ${visibleNotice.kind}`}
+              role="status"
+            >
+              {visibleNotice.text}
+            </p>
+          )}
+        </div>
       </header>
 
       {paramEntries.length > 0 && (

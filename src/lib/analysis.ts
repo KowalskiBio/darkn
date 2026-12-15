@@ -37,7 +37,10 @@ export type MethodId =
   | "grubbs"
   | "routOutlier"
   | "fisherRxC"
-  | "mcnemar";
+  | "mcnemar"
+  | "blandAltman"
+  | "roc"
+  | "pca";
 
 export type SelectionMode =
   | "one"
@@ -73,7 +76,10 @@ export interface MethodDef {
     | "Correlation"
     | "Contingency"
     | "Survival"
-    | "Outliers";
+    | "Outliers"
+    | "Agreement"
+    | "Diagnostic"
+    | "Multivariate";
   description: string;
   mode: SelectionMode;
   roleLabels: string[];
@@ -88,6 +94,7 @@ export interface MethodDef {
   supportsPAdj?: boolean;
   supportsQ?: boolean;
   supportsInteraction?: boolean;
+  supportsPcaScale?: boolean;
 }
 
 export const METHODS: MethodDef[] = [
@@ -509,6 +516,52 @@ export const METHODS: MethodDef[] = [
     supportsCorrelationMethod: false,
     supportsNlregModel: false,
   },
+  {
+    id: "blandAltman",
+    label: "Bland–Altman agreement",
+    category: "Agreement",
+    description:
+      "Mean bias, limits of agreement and confidence intervals for two measurement methods.",
+    mode: "two",
+    roleLabels: ["Method A", "Method B"],
+    supportsCiWidth: true,
+    supportsWelch: false,
+    supportsTails: false,
+    supportsMu: false,
+    supportsCorrelationMethod: false,
+    supportsNlregModel: false,
+  },
+  {
+    id: "roc",
+    label: "ROC curve + AUC",
+    category: "Diagnostic",
+    description:
+      "Empirical ROC curve, AUC with Hanley–McNeil confidence interval and Youden-optimal cutoff.",
+    mode: "two",
+    roleLabels: ["Values", "Status (1 = case, 0 = control)"],
+    supportsCiWidth: true,
+    supportsWelch: false,
+    supportsTails: false,
+    supportsMu: false,
+    supportsCorrelationMethod: false,
+    supportsNlregModel: false,
+  },
+  {
+    id: "pca",
+    label: "Principal component analysis",
+    category: "Multivariate",
+    description:
+      "PCA of numeric columns with variance explained, loadings and scores (listwise complete rows).",
+    mode: "many",
+    roleLabels: ["Numeric columns"],
+    supportsCiWidth: false,
+    supportsWelch: false,
+    supportsTails: false,
+    supportsMu: false,
+    supportsCorrelationMethod: false,
+    supportsNlregModel: false,
+    supportsPcaScale: true,
+  },
 ];
 
 export function methodById(id: string): MethodDef | undefined {
@@ -560,6 +613,8 @@ export interface AnalysisOptions {
   q?: number;
   /** ANCOVA interaction term. */
   interaction?: boolean;
+  /** PCA scaling: covariance (none) or correlation (unit) matrix. */
+  pcaScale?: "none" | "unit";
 }
 
 export const DEFAULT_OPTIONS = {
@@ -573,6 +628,7 @@ export const DEFAULT_OPTIONS = {
   exact: false,
   q: 0.01,
   interaction: false,
+  pcaScale: "none",
 } as const satisfies AnalysisOptions;
 
 export interface AnalysisRequest {
@@ -1586,6 +1642,117 @@ export function buildAnalysisRequest(
       return {
         method: def.id,
         params: { matrix, ...exactOption(options) },
+        warnings,
+      };
+    }
+    case "blandAltman": {
+      const aColumn = requireColumn(table, selection.primary, "method A");
+      const bColumn = requireColumn(table, selection.secondary, "method B");
+      noteExclusions(aColumn);
+      noteExclusions(bColumn);
+      const { a, b } = pairedNumbers(
+        aColumn,
+        bColumn,
+        "Bland–Altman agreement analysis",
+      );
+      if (a.length < 2) {
+        throw new Error(
+          "Bland–Altman analysis requires at least 2 complete pairs.",
+        );
+      }
+      return {
+        method: def.id,
+        params: { a, b, ciWidth: options.ciWidth },
+        warnings,
+      };
+    }
+    case "roc": {
+      const valuesColumn = requireColumn(table, selection.primary, "values");
+      const statusColumn = requireColumn(table, selection.secondary, "status");
+      noteExclusions(valuesColumn);
+      const length = Math.max(
+        valuesColumn.values.length,
+        statusColumn.values.length,
+      );
+      const values = alignedNumbers(valuesColumn, length);
+      const status = alignedNumbers(statusColumn, length);
+      const invalidStatus = statusColumn.values.some(
+        (value) =>
+          value !== null &&
+          value !== undefined &&
+          !(typeof value === "number" && (value === 0 || value === 1)),
+      );
+      if (invalidStatus) {
+        throw new Error(
+          `“${statusColumn.title}” must contain only 0 (control) or 1 (case) values for ROC analysis.`,
+        );
+      }
+      const complete = completeRows([values, status]);
+      if (complete === 0) {
+        throw new Error("No complete rows for ROC analysis.");
+      }
+      const completeStatus: number[] = [];
+      for (let index = 0; index < length; index += 1) {
+        const value = values[index];
+        const state = status[index];
+        if (value !== null && state !== null) {
+          completeStatus.push(state);
+        }
+      }
+      if (
+        !completeStatus.includes(0) ||
+        !completeStatus.includes(1)
+      ) {
+        throw new Error(
+          "ROC analysis requires at least one case (1) and one control (0).",
+        );
+      }
+      if (complete < length) {
+        const excluded = length - complete;
+        warnings.push(
+          `${excluded} row${excluded === 1 ? "" : "s"} with missing values excluded.`,
+        );
+      }
+      return {
+        method: def.id,
+        params: { values, status, ciWidth: options.ciWidth },
+        warnings,
+      };
+    }
+    case "pca": {
+      const valueColumns = selectedColumns(table, selection.many);
+      if (valueColumns.length < 2) {
+        throw new Error("Select at least two numeric columns for PCA.");
+      }
+      const length = Math.max(
+        ...valueColumns.map((column) => column.values.length),
+      );
+      const pcaColumns = valueColumns.map((column) => {
+        noteExclusions(column);
+        return {
+          name: column.title,
+          values: alignedNumbers(column, length),
+        };
+      });
+      const complete = completeRows(
+        pcaColumns.map((column) => column.values),
+      );
+      if (complete < 2) {
+        throw new Error("PCA requires at least 2 complete rows.");
+      }
+      if (complete < length) {
+        const excluded = length - complete;
+        warnings.push(
+          `${excluded} row${excluded === 1 ? "" : "s"} with missing values excluded (listwise).`,
+        );
+      }
+      return {
+        method: def.id,
+        params: {
+          columns: pcaColumns,
+          center: true,
+          scale: options.pcaScale ?? "none",
+        },
         warnings,
       };
     }

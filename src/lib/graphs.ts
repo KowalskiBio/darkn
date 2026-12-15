@@ -27,6 +27,31 @@ import {
   type GroupStat,
 } from "./rresults";
 
+/** XY replicate error-bar statistic. Stored on the graph spec as `yError`. */
+export type YErrorMode = "none" | "sd" | "sem" | "ci95";
+
+// The graph spec is persisted as JSON, so additive optional fields do not need
+// a migration. Augment the shared interface here rather than widening the
+// document model owned by the core model module.
+declare module "./model" {
+  interface GraphSpec {
+    /**
+     * Replicate error bars for XY scatter/line graphs. Y values are grouped by
+     * identical X; a point needs at least two replicates to receive a bar.
+     */
+    yError?: YErrorMode;
+  }
+
+  interface GraphStyle {
+    /**
+     * Persistence mirror for GraphSpec.yError. The document loader normalizes
+     * graph specs but preserves resolved styles, so keeping a copy here makes
+     * the additive option survive save/load without a migration.
+     */
+    yError?: YErrorMode;
+  }
+}
+
 export interface PlotGroupExtent {
   /** Names this x position can be matched by (column title / group label). */
   names: string[];
@@ -178,6 +203,15 @@ function asOneOf<T extends string>(
     : fallback;
 }
 
+function asOptionalYError(value: unknown): YErrorMode | undefined {
+  return value === "none" ||
+    value === "sd" ||
+    value === "sem" ||
+    value === "ci95"
+    ? value
+    : undefined;
+}
+
 function record(value: unknown): Record<string, unknown> {
   return isRecord(value) ? value : {};
 }
@@ -224,7 +258,7 @@ export function resolveGraphStyle(spec: GraphSpec): GraphStyle {
       ? "results"
       : "none";
 
-  return {
+  const resolved: GraphStyle = {
     xAxis: mergeAxis(raw.xAxis, defaults.xAxis),
     yAxis: mergeAxis(raw.yAxis, defaults.yAxis),
     font: {
@@ -289,6 +323,11 @@ export function resolveGraphStyle(spec: GraphSpec): GraphStyle {
       showNs: asBoolean(significance.showNs, defaults.significance.showNs),
     },
   };
+  const persistedYError = asOptionalYError(raw.yError);
+  if (persistedYError !== undefined) {
+    resolved.yError = persistedYError;
+  }
+  return resolved;
 }
 
 export function withGraphStyle(spec: GraphSpec, style: GraphStyle): GraphSpec {
@@ -379,7 +418,7 @@ function uniqueLevels(column: Column): string[] {
 
 /* ------------------------------- error bars ------------------------------ */
 
-interface ErrorAmount {
+export interface ErrorAmount {
   upper: number;
   lower: number;
 }
@@ -549,6 +588,157 @@ function errorBarTrace(
     width: 5,
     color,
   };
+}
+
+/** Resolve the optional XY replicate error-bar mode from a graph spec. */
+export function resolveYError(spec: GraphSpec): YErrorMode {
+  const direct = asOptionalYError((spec as { yError?: unknown }).yError);
+  if (direct !== undefined) {
+    return direct;
+  }
+  // Older project files (and the normalized loader) may only carry the
+  // persistence mirror stored alongside the graph style.
+  return asOptionalYError(spec.style?.yError) ?? "none";
+}
+
+/** Set both the public spec option and its persisted style mirror. */
+export function withYError(
+  spec: GraphSpec,
+  mode: YErrorMode,
+): GraphSpec {
+  const style = resolveGraphStyle(spec);
+  style.yError = mode;
+  return { ...spec, yError: mode, style };
+}
+
+/**
+ * Group finite Y values by identical X. Insertion order is the order each X is
+ * first seen, which keeps scatter output stable without sorting.
+ */
+export function groupYByX(
+  xValues: readonly unknown[],
+  yValues: readonly unknown[],
+): Map<number, number[]> {
+  const groups = new Map<number, number[]>();
+  const length = Math.min(xValues.length, yValues.length);
+  for (let index = 0; index < length; index += 1) {
+    const xv = xValues[index];
+    const yv = yValues[index];
+    if (
+      typeof xv !== "number" ||
+      !Number.isFinite(xv) ||
+      typeof yv !== "number" ||
+      !Number.isFinite(yv)
+    ) {
+      continue;
+    }
+    const existing = groups.get(xv);
+    if (existing === undefined) {
+      groups.set(xv, [yv]);
+    } else {
+      existing.push(yv);
+    }
+  }
+  return groups;
+}
+
+/**
+ * SD/SEM/95% CI half-width for replicate values at one X. Returns null unless
+ * there are at least two finite replicates (sample SD, n - 1 denominator).
+ */
+export function replicateErrorAmount(
+  values: readonly number[],
+  mode: Exclude<YErrorMode, "none">,
+): ErrorAmount | null {
+  const finite = values.filter((value) => Number.isFinite(value));
+  const n = finite.length;
+  if (n < 2) {
+    return null;
+  }
+  const avg = mean(finite) ?? 0;
+  const sumSquares = finite.reduce(
+    (sum, value) => sum + (value - avg) * (value - avg),
+    0,
+  );
+  const sd = Math.sqrt(sumSquares / (n - 1));
+  if (mode === "sd") {
+    return { upper: sd, lower: sd };
+  }
+  const sem = sd / Math.sqrt(n);
+  if (mode === "sem") {
+    return { upper: sem, lower: sem };
+  }
+  // Match the normal approximation used for linked Results error bars.
+  const halfWidth = 1.96 * sem;
+  return { upper: halfWidth, lower: halfWidth };
+}
+
+interface ReplicatePoint {
+  x: number;
+  mean: number;
+  amount: ErrorAmount | null;
+}
+
+function replicatePoints(
+  xValues: readonly unknown[],
+  yValues: readonly unknown[],
+  mode: Exclude<YErrorMode, "none">,
+): ReplicatePoint[] {
+  return Array.from(groupYByX(xValues, yValues), ([x, values]) => ({
+    x,
+    mean: mean(values) ?? 0,
+    amount: replicateErrorAmount(values, mode),
+  }));
+}
+
+/** True when one Y column already carries repeated X values. */
+function hasRepeatedX(xColumn: Column, yColumn: Column): boolean {
+  const seen = new Set<number>();
+  const length = Math.max(xColumn.values.length, yColumn.values.length);
+  for (let index = 0; index < length; index += 1) {
+    const xv = xColumn.values[index];
+    const yv = yColumn.values[index];
+    if (
+      typeof xv === "number" &&
+      Number.isFinite(xv) &&
+      typeof yv === "number" &&
+      Number.isFinite(yv)
+    ) {
+      if (seen.has(xv)) {
+        return true;
+      }
+      seen.add(xv);
+    }
+  }
+  return false;
+}
+
+/**
+ * Side-by-side replicate columns (X, Y1, Y2, …) share one set of X values, so
+ * the replicate for a point is the row of Y values at that X.
+ */
+function combinedReplicatePoints(
+  xColumn: Column,
+  yColumns: Column[],
+  mode: Exclude<YErrorMode, "none">,
+): ReplicatePoint[] {
+  const groups = new Map<number, number[]>();
+  for (const yColumn of yColumns) {
+    const { x, y } = pairedColumnValuesWithRows(xColumn, yColumn);
+    x.forEach((xv, index) => {
+      const existing = groups.get(xv);
+      if (existing === undefined) {
+        groups.set(xv, [y[index]]);
+      } else {
+        existing.push(y[index]);
+      }
+    });
+  }
+  return Array.from(groups, ([x, values]) => ({
+    x,
+    mean: mean(values) ?? 0,
+    amount: replicateErrorAmount(values, mode),
+  }));
 }
 
 /* -------------------------------- layout -------------------------------- */
@@ -760,6 +950,7 @@ function buildScatter(
     return { ok: false, error: "No Y columns are mapped for this graph." };
   }
 
+  const yError = resolveYError(spec);
   const groupStats =
     style.errorBars.source === "results" ? linkedGroupStats(spec, project) : null;
   const traces: Plotly.Data[] = [];
@@ -768,59 +959,134 @@ function buildScatter(
     { top: number; bottom: number; names: string[] }
   >();
 
-  yColumns.forEach((yColumn, index) => {
-    const { x, y, rows } = pairedColumnValuesWithRows(xColumn, yColumn);
-    if (x.length === 0) {
-      return;
-    }
-    let points = x.map((xv, pointIndex) => ({
-      x: xv,
-      y: y[pointIndex],
-      row: rows[pointIndex],
-    }));
-    if (mode === "lines+markers") {
-      points = points.sort((a, b) => a.x - b.x);
-    }
-    const color = colorAt(style.series.palette, index);
+  const addExtent = (x: number, top: number, bottom: number) => {
+    const existing = extentByX.get(x) ?? {
+      top,
+      bottom,
+      names: [String(x)],
+    };
+    existing.top = Math.max(existing.top, top);
+    existing.bottom = Math.min(existing.bottom, bottom);
+    extentByX.set(x, existing);
+  };
 
-    let errorAmounts: (ErrorAmount | null)[] | null = null;
-    if (style.errorBars.source === "column") {
-      const sdColumn = findErrorColumn(table, yColumn.title);
-      errorAmounts = points.map((point) => rowErrorAmount(sdColumn, point.row));
-    } else if (style.errorBars.source === "results") {
-      const stat = groupStatFor(groupStats, [yColumn.title], index);
-      const amount = errorFromStat(stat, style.errorBars.mode);
-      errorAmounts = points.map(() => amount);
+  if (yError !== "none") {
+    // A single Y column with repeated X values is the long layout; several
+    // side-by-side Y columns with one value per X are the wide layout. In the
+    // latter case all selected Y values at an X are replicates of one point.
+    const combineColumns =
+      yColumns.length > 1 &&
+      !yColumns.some((yColumn) => hasRepeatedX(xColumn, yColumn));
+    const series: {
+      name: string;
+      colorIndex: number;
+      points: ReplicatePoint[];
+    }[] = [];
+
+    if (combineColumns) {
+      series.push({
+        name: "Mean",
+        colorIndex: 0,
+        points: combinedReplicatePoints(xColumn, yColumns, yError),
+      });
+    } else {
+      yColumns.forEach((yColumn, index) => {
+        series.push({
+          name: yColumn.title,
+          colorIndex: index,
+          points: replicatePoints(
+            xColumn.values,
+            yColumn.values,
+            yError,
+          ),
+        });
+      });
     }
 
-    traces.push({
-      type: "scatter",
-      mode,
-      name: yColumn.title,
-      x: points.map((point) => point.x),
-      y: points.map((point) => point.y),
-      marker: {
-        color,
-        size: style.series.markerSize,
-        opacity: style.series.markerOpacity,
-        symbol: "circle-open",
-        line: { width: 1.5, color },
-      },
-      line: { color, width: style.series.lineWidth },
-      error_y: errorBarTrace(errorAmounts ?? [], color),
+    for (const entry of series) {
+      if (entry.points.length === 0) {
+        continue;
+      }
+      const points =
+        mode === "lines+markers"
+          ? [...entry.points].sort((a, b) => a.x - b.x)
+          : entry.points;
+      const color = colorAt(style.series.palette, entry.colorIndex);
+      traces.push({
+        type: "scatter",
+        mode,
+        name: entry.name,
+        x: points.map((point) => point.x),
+        y: points.map((point) => point.mean),
+        marker: {
+          color,
+          size: style.series.markerSize,
+          opacity: style.series.markerOpacity,
+          symbol: "circle-open",
+          line: { width: 1.5, color },
+        },
+        line: { color, width: style.series.lineWidth },
+        error_y: errorBarTrace(
+          points.map((point) => point.amount),
+          color,
+        ),
+      });
+      points.forEach((point) => {
+        addExtent(
+          point.x,
+          point.mean + (point.amount?.upper ?? 0),
+          point.mean - (point.amount?.lower ?? 0),
+        );
+      });
+    }
+  } else {
+    yColumns.forEach((yColumn, index) => {
+      const { x, y, rows } = pairedColumnValuesWithRows(xColumn, yColumn);
+      if (x.length === 0) {
+        return;
+      }
+      let points = x.map((xv, pointIndex) => ({
+        x: xv,
+        y: y[pointIndex],
+        row: rows[pointIndex],
+      }));
+      if (mode === "lines+markers") {
+        points = points.sort((a, b) => a.x - b.x);
+      }
+      const color = colorAt(style.series.palette, index);
+
+      let errorAmounts: (ErrorAmount | null)[] | null = null;
+      if (style.errorBars.source === "column") {
+        const sdColumn = findErrorColumn(table, yColumn.title);
+        errorAmounts = points.map((point) => rowErrorAmount(sdColumn, point.row));
+      } else if (style.errorBars.source === "results") {
+        const stat = groupStatFor(groupStats, [yColumn.title], index);
+        const amount = errorFromStat(stat, style.errorBars.mode);
+        errorAmounts = points.map(() => amount);
+      }
+
+      traces.push({
+        type: "scatter",
+        mode,
+        name: yColumn.title,
+        x: points.map((point) => point.x),
+        y: points.map((point) => point.y),
+        marker: {
+          color,
+          size: style.series.markerSize,
+          opacity: style.series.markerOpacity,
+          symbol: "circle-open",
+          line: { width: 1.5, color },
+        },
+        line: { color, width: style.series.lineWidth },
+        error_y: errorBarTrace(errorAmounts ?? [], color),
+      });
+
+      points.forEach((point) => {
+        addExtent(point.x, point.y, point.y);
+      });
     });
-
-    points.forEach((point) => {
-      const existing = extentByX.get(point.x) ?? {
-        top: point.y,
-        bottom: point.y,
-        names: [String(point.x)],
-      };
-      existing.top = Math.max(existing.top, point.y);
-      existing.bottom = Math.min(existing.bottom, point.y);
-      extentByX.set(point.x, existing);
-    });
-  });
+  }
 
   if (traces.length === 0) {
     return {

@@ -66,6 +66,10 @@ run wilcoxonSigned '{"a":[5.1,4.9,5.4,5,5.2,6],"b":[4.8,4.7,5.1,5.2,5,5.9],"exac
 run anovaOne '{"groups":[{"name":"Control","values":[5.1,4.9,5.4,5]},{"name":"DrugA","values":[6.1,6.4,5.9,6.2]},{"name":"DrugB","values":[7.1,7.4,6.9,7.2]}],"pAdj":"bh","ciWidth":95}'
 run anovaTwo '{"values":[1,2,2,3,2,3,3,4,5,6,6,7,6,7,7,8],"factorA":["low","low","low","low","low","low","low","low","high","high","high","high","high","high","high","high"],"factorB":["ctrl","ctrl","ctrl","ctrl","trt","trt","trt","trt","ctrl","ctrl","ctrl","ctrl","trt","trt","trt","trt"],"replication":"auto","pAdj":"holm"}'
 run mcnemar '{"matrix":[[40,12],[5,30]],"exact":true}'
+# Agreement, ROC and principal components
+run blandAltman '{"a":[5.1,4.9,5.4,5,5.2,5.3,5.6,4.8],"b":[4.8,5,5.1,5.2,5,5.4,5.3,4.9],"ciWidth":95}'
+run roc '{"values":[1,2,3,4,5,6,7,8,9,10],"status":[0,0,0,0,0,1,1,1,1,1],"ciWidth":95}'
+run pca '{"columns":[{"name":"A","values":[2.5,0.5,2.2,1.9,3.1,2.3,2,1,1.5,1.1]},{"name":"B","values":[2.4,0.7,2.9,2.2,3,2.7,1.6,1.1,1.6,0.9]},{"name":"C","values":[1,0.2,0.8,0.5,1.2,0.9,0.7,0.3,0.4,0.2]}],"scale":"unit"}'
 
 # Regression diagnostics + Results-style chaining ----------------------------
 # Run linreg through the protocol, verify every diagnostics array against

@@ -908,6 +908,26 @@ export function AnalysisDialog({
               </select>
             </label>
           )}
+          {def.supportsPcaScale && (
+            <label className="field">
+              <span className="field-label">Scaling</span>
+              <select
+                value={options.pcaScale ?? "none"}
+                onChange={(event) =>
+                  setOptions({
+                    ...options,
+                    pcaScale:
+                      event.target.value === "unit" ? "unit" : "none",
+                  })
+                }
+              >
+                <option value="none">Center only (covariance)</option>
+                <option value="unit">
+                  Scale to unit variance (correlation)
+                </option>
+              </select>
+            </label>
+          )}
           {def.supportsQ && (
             <label className="field">
               <span className="field-label">ROUT Q (FDR)</span>

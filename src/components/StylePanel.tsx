@@ -6,7 +6,10 @@ import {
   PALETTES,
   resolveGraphStyle,
   resolvePairedMode,
+  resolveYError,
   withGraphStyle,
+  withYError,
+  type YErrorMode,
 } from "../lib/graphs";
 import {
   GRAPH_TYPE_LABELS,
@@ -234,10 +237,13 @@ const PALETTE_OPTIONS: { value: PaletteId; label: string }[] = [
   { value: "classic", label: "Classic journal" },
 ];
 
-const ERROR_SOURCE_OPTIONS: { value: ErrorBarSource; label: string }[] = [
+type ErrorSourceChoice = ErrorBarSource | "replicates";
+
+const ERROR_SOURCE_OPTIONS: { value: ErrorSourceChoice; label: string }[] = [
   { value: "none", label: "None" },
   { value: "results", label: "Linked Results group stats" },
   { value: "column", label: "Dedicated SD column(s)" },
+  { value: "replicates", label: "Replicates at each X" },
 ];
 
 const ERROR_MODE_OPTIONS: { value: ErrorBarMode; label: string }[] = [
@@ -279,6 +285,17 @@ export function StylePanel({
     (column) => column.kind === "label" || column.kind === "x",
   );
   const yColumns = table.columns.filter((column) => column.kind === "y");
+  const yError = resolveYError(spec);
+  const replicateCapable =
+    (spec.graphType === "scatter" || spec.graphType === "line") &&
+    table.columns.some((column) => column.kind === "x");
+  const replicateActive = replicateCapable && yError !== "none";
+  const errorSource: ErrorSourceChoice = replicateActive
+    ? "replicates"
+    : style.errorBars.source;
+  const errorSourceOptions = replicateCapable
+    ? ERROR_SOURCE_OPTIONS
+    : ERROR_SOURCE_OPTIONS.filter((option) => option.value !== "replicates");
 
   const updateStyle = (next: GraphStyle) => {
     onSpecChange(withGraphStyle(spec, next));
@@ -290,6 +307,23 @@ export function StylePanel({
 
   const patchAxis = (key: "xAxis" | "yAxis", patch: Partial<AxisStyle>) => {
     updateStyle({ ...style, [key]: { ...style[key], ...patch } });
+  };
+
+  const changeErrorSource = (value: ErrorSourceChoice) => {
+    if (value === "replicates") {
+      const mode: Exclude<YErrorMode, "none"> = style.errorBars.mode;
+      const nextStyle: GraphStyle = {
+        ...style,
+        errorBars: { ...style.errorBars, source: "none" },
+      };
+      onSpecChange(withYError({ ...spec, style: nextStyle }, mode));
+      return;
+    }
+    const nextStyle: GraphStyle = {
+      ...style,
+      errorBars: { ...style.errorBars, source: value },
+    };
+    onSpecChange(withYError({ ...spec, style: nextStyle }, "none"));
   };
 
   const changeGraphType = (graphType: GraphType) => {
@@ -768,13 +802,26 @@ export function StylePanel({
       <Section title="Error bars">
         <SelectField
           label="Source"
-          value={style.errorBars.source}
-          options={ERROR_SOURCE_OPTIONS}
-          onChange={(value) =>
-            patchStyle({ errorBars: { ...style.errorBars, source: value } })
-          }
+          value={errorSource}
+          options={errorSourceOptions}
+          onChange={changeErrorSource}
         />
-        {style.errorBars.source === "results" && (
+        {errorSource === "replicates" && (
+          <>
+            <SelectField
+              label="Statistic"
+              value={yError === "none" ? "sem" : yError}
+              options={ERROR_MODE_OPTIONS}
+              onChange={(value) => onSpecChange(withYError(spec, value))}
+            />
+            <p className="style-hint">
+              Groups replicate Y values at each identical X. Side-by-side Y
+              columns are treated as replicates when each has one value per X.
+              Points with fewer than two replicates get no bar.
+            </p>
+          </>
+        )}
+        {errorSource === "results" && (
           <>
             <SelectField
               label="Statistic"
@@ -789,7 +836,7 @@ export function StylePanel({
             </p>
           </>
         )}
-        {style.errorBars.source === "column" && (
+        {errorSource === "column" && (
           <>
             <p className="style-hint">
               Matches "&lt;series&gt; SD", "SD &lt;series&gt;" or a single SD
