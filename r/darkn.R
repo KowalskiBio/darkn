@@ -531,6 +531,95 @@ register_method("wilcoxonSigned", function(params) {
   result
 })
 
+# One-sample Wilcoxon signed-rank test against a hypothesized location. R
+# excludes zero differences from the rank calculation; `n` reports the number
+# of non-zero differences actually used and `medianOffset` is median(values)-
+# mu, the robust location shift on the original scale.
+register_method("wilcoxonOne", function(params) {
+  ctx <- "wilcoxonOne"
+  x_raw <- as_numeric_input(params$values, "values", ctx)
+  if (any(is.infinite(x_raw))) {
+    method_error(ctx, "'values' must contain only finite numbers or missing values")
+  }
+  x <- x_raw[!is.na(x_raw)]
+  if (length(x) < 1L) {
+    method_error(ctx, "at least 1 non-missing value is required")
+  }
+  mu <- scalar_numeric_param(params$mu, "mu", ctx, default = 0)
+  tails <- tails_param(params, ctx)
+  exact <- optional_logical_param(params$exact, "exact", ctx)
+
+  differences <- x - mu
+  nonzero <- differences[differences != 0]
+  n_used <- length(nonzero)
+  if (n_used > 0L) {
+    # wilcox.test does not drop zero differences itself; doing it here makes
+    # `n`, the ranks, and the exact null distribution all use the same cases.
+    test <- tryCatch(
+      suppressWarnings(stats::wilcox.test(
+        nonzero, mu = 0, alternative = "two.sided", exact = exact
+      )),
+      error = function(err) method_error(ctx, conditionMessage(err))
+    )
+    v_value <- unname(test$statistic)
+    p_value <- unname(test$p.value)
+  } else {
+    v_value <- 0
+    p_value <- 1
+  }
+  result <- list(
+    v = sc(v_value),
+    p = sc(one_or_two_sided_p(p_value, tails)),
+    n = sc(as.integer(n_used)),
+    medianOffset = sc(stats::median(x) - mu)
+  )
+  if (!is.null(exact)) result$exact <- sc(exact)
+  result
+})
+
+# Sign test for a one-sample location or paired differences. Ties contribute
+# to `ties` but not to the binomial test, whose null probability is 1/2.
+register_method("signTest", function(params) {
+  ctx <- "signTest"
+  a_raw <- as_numeric_input(params$a, "a", ctx)
+  if (any(is.infinite(a_raw))) {
+    method_error(ctx, "'a' must contain only finite numbers or missing values")
+  }
+  mu <- scalar_numeric_param(params$mu, "mu", ctx, default = 0)
+
+  if (is.null(params$b)) {
+    d <- a_raw[!is.na(a_raw)] - mu
+  } else {
+    b_raw <- as_numeric_input(params$b, "b", ctx)
+    if (length(a_raw) != length(b_raw)) {
+      method_error(ctx, "'a' and 'b' must have the same length")
+    }
+    if (any(is.infinite(b_raw))) {
+      method_error(ctx, "'b' must contain only finite numbers or missing values")
+    }
+    keep <- !(is.na(a_raw) | is.na(b_raw))
+    d <- a_raw[keep] - b_raw[keep] - mu
+  }
+
+  pos <- as.integer(sum(d > 0))
+  neg <- as.integer(sum(d < 0))
+  ties <- as.integer(sum(d == 0))
+  n_used <- as.integer(pos + neg)
+  p_value <- if (n_used > 0L) {
+    stats::binom.test(min(pos, neg), n_used, p = 0.5)$p.value
+  } else {
+    1
+  }
+
+  list(
+    pos = sc(pos),
+    neg = sc(neg),
+    ties = sc(ties),
+    p = sc(p_value),
+    nUsed = sc(n_used)
+  )
+})
+
 # Companion Wilcoxon test for the t-test methods. Passing the optional
 # `exact` flag (a classic journal-style workflow that reports the
 # nonparametric variant alongside the t-test) adds a `nonparametric` object
@@ -693,6 +782,118 @@ register_method("anovaOne", function(params) {
     table = table_rows,
     tukey = pairwise_rows,
     groupStats = group_stats
+  )
+})
+
+# Welch's heteroscedastic one-way ANOVA. Unlike anovaOne this does not assume
+# equal group variances; stats::oneway.test supplies the Welch F statistic and
+# its Satterthwaite denominator degrees of freedom.
+register_method("anovaWelch", function(params) {
+  ctx <- "anovaWelch"
+  groups <- params$groups
+  if (is.null(groups) || !is.list(groups) || length(groups) < 2L) {
+    method_error(ctx, "'groups' must contain at least 2 groups")
+  }
+  group_names <- character(length(groups))
+  group_values <- vector("list", length(groups))
+  for (i in seq_along(groups)) {
+    g <- groups[[i]]
+    if (is.null(g) || is.null(g$name) || is.null(g$values)) {
+      method_error(ctx, sprintf("group %d must have 'name' and 'values'", i))
+    }
+    group_names[i] <- string_param(g$name, sprintf("groups[[%d]]$name", i), ctx)
+    group_values[[i]] <- clean_numeric(
+      as_numeric_input(g$values, sprintf("groups[[%d]]$values", i), ctx),
+      sprintf("groups[[%d]]$values", i),
+      ctx,
+      min_length = 2L
+    )
+  }
+  if (anyDuplicated(group_names)) {
+    method_error(ctx, "group names must be unique")
+  }
+
+  y <- unlist(group_values, use.names = FALSE)
+  grp <- factor(rep(group_names, vapply(group_values, length, integer(1))),
+                levels = group_names)
+  test <- tryCatch(
+    stats::oneway.test(y ~ grp, var.equal = FALSE),
+    error = function(err) method_error(ctx, conditionMessage(err))
+  )
+  list(
+    f = sc(unname(test$statistic)),
+    df1 = sc(unname(test$parameter)[1L]),
+    df2 = sc(unname(test$parameter)[2L]),
+    p = sc(unname(test$p.value)),
+    note = sc("Welch's ANOVA (unequal variances)")
+  )
+})
+
+# Levene's test (mean center) / Brown-Forsythe (median center): replace each
+# observation by its absolute deviation from the group center, then run a
+# classic one-way ANOVA on those deviations. Computed directly so the result
+# is exactly the F ratio of the transformed values.
+register_method("levene", function(params) {
+  ctx <- "levene"
+  values_raw <- as_numeric_input(params$values, "values", ctx)
+  groups_raw <- as_character_input(params$groups, "groups", ctx)
+  if (length(values_raw) != length(groups_raw)) {
+    method_error(ctx, "'values' and 'groups' must have the same length")
+  }
+  if (any(is.infinite(values_raw))) {
+    method_error(ctx, "'values' must contain only finite numbers or missing values")
+  }
+  center <- string_param(params$center, "center", ctx, default = "median")
+  if (!(center %in% c("median", "mean"))) {
+    method_error(ctx, "'center' must be 'median' or 'mean'")
+  }
+  keep <- !(is.na(values_raw) | is.na(groups_raw)) & nzchar(groups_raw)
+  x <- values_raw[keep]
+  g <- groups_raw[keep]
+  if (length(x) < 3L) {
+    method_error(ctx, "at least 3 complete observations are required")
+  }
+  group_names <- unique(g)
+  if (length(group_names) < 2L) {
+    method_error(ctx, "'groups' must contain at least 2 levels")
+  }
+  sizes <- vapply(group_names, function(nm) sum(g == nm), integer(1))
+  if (sum(sizes) <= length(group_names)) {
+    method_error(ctx, "not enough residual degrees of freedom for Levene's test")
+  }
+
+  center_value <- function(vals) {
+    if (identical(center, "median")) stats::median(vals) else mean(vals)
+  }
+  centers <- vapply(group_names, function(nm) center_value(x[g == nm]), numeric(1))
+  z <- abs(x - centers[match(g, group_names)])
+  z_means <- vapply(group_names, function(nm) mean(z[g == nm]), numeric(1))
+  grand_mean <- mean(z)
+  ss_between <- sum(sizes * (z_means - grand_mean)^2)
+  ss_within <- sum((z - z_means[match(g, group_names)])^2)
+  df1 <- length(group_names) - 1
+  df2 <- length(z) - length(group_names)
+  if (ss_within > 0) {
+    w_value <- (ss_between / df1) / (ss_within / df2)
+    p_value <- stats::pf(w_value, df1, df2, lower.tail = FALSE)
+  } else {
+    w_value <- NA_real_
+    p_value <- NA_real_
+  }
+
+  group_spread <- lapply(seq_along(group_names), function(j) {
+    list(
+      name = sc(group_names[j]),
+      meanAbsDev = sc(z_means[j])
+    )
+  })
+
+  list(
+    w = sc(w_value),
+    df1 = sc(df1),
+    df2 = sc(df2),
+    p = sc(p_value),
+    groupSpread = group_spread
   )
 })
 
@@ -960,6 +1161,151 @@ register_method("linreg", function(params) {
     residuals = residual_values,
     pValues = p_values,
     diagnostics = diagnostics
+  )
+})
+
+# LOWESS or cubic-spline smoothing on an evenly spaced grid spanning the
+# observed x range. Input rows are sorted by x first; duplicate x values are
+# averaged for the spline (and collapsed by `ties` for lowess interpolation).
+register_method("smoothing", function(params) {
+  ctx <- "smoothing"
+  x_raw <- as_numeric_input(params$x, "x", ctx)
+  y_raw <- as_numeric_input(params$y, "y", ctx)
+  if (length(x_raw) != length(y_raw)) {
+    method_error(ctx, "'x' and 'y' must have the same length")
+  }
+  if (any(is.infinite(x_raw) | is.infinite(y_raw))) {
+    method_error(ctx, "inputs must contain only finite numbers or missing values")
+  }
+  keep <- !(is.na(x_raw) | is.na(y_raw))
+  x <- x_raw[keep]
+  y <- y_raw[keep]
+  if (length(x) < 2L) {
+    method_error(ctx, "at least 2 complete observations are required")
+  }
+  method <- string_param(params$method, "method", ctx)
+  if (!(method %in% c("lowess", "spline"))) {
+    method_error(ctx, "'method' must be 'lowess' or 'spline'")
+  }
+  frac <- scalar_numeric_param(params$frac, "frac", ctx, default = 0.5)
+  if (frac <= 0 || frac > 1) {
+    method_error(ctx, "'frac' must be greater than 0 and at most 1")
+  }
+  points_value <- scalar_numeric_param(params$points, "points", ctx, default = 100)
+  if (points_value < 2 || points_value != floor(points_value)) {
+    method_error(ctx, "'points' must be an integer of at least 2")
+  }
+  points <- as.integer(points_value)
+
+  ord <- order(x)
+  x <- x[ord]
+  y <- y[ord]
+  if (length(unique(x)) < 2L) {
+    method_error(ctx, "'x' must contain at least 2 distinct values")
+  }
+  x_fit <- seq(x[1L], x[length(x)], length.out = points)
+
+  if (identical(method, "lowess")) {
+    fit <- tryCatch(
+      stats::lowess(x, y, f = frac),
+      error = function(err) method_error(ctx, conditionMessage(err))
+    )
+    y_fit <- tryCatch(
+      suppressWarnings(stats::approx(
+        fit$x, fit$y, xout = x_fit, ties = mean, rule = 2
+      )$y),
+      error = function(err) method_error(ctx, conditionMessage(err))
+    )
+  } else {
+    ux <- unique(x)
+    uy <- vapply(ux, function(value) mean(y[x == value]), numeric(1))
+    fit <- tryCatch(
+      stats::spline(ux, uy, xout = x_fit),
+      error = function(err) method_error(ctx, conditionMessage(err))
+    )
+    y_fit <- as.numeric(fit$y)
+  }
+
+  list(
+    method = sc(method),
+    xFit = num_vec(x_fit),
+    yFit = num_vec(y_fit)
+  )
+})
+
+# Wald-Wolfowitz runs test for randomness above/below a threshold (the sample
+# median by default, or the mean when `median` is false). Small samples use the
+# exact conditional distribution of runs given the two group sizes; otherwise
+# the normal approximation applies.
+register_method("runsTest", function(params) {
+  ctx <- "runsTest"
+  x_raw <- as_numeric_input(params$values, "values", ctx)
+  if (any(is.infinite(x_raw))) {
+    method_error(ctx, "'values' must contain only finite numbers or missing values")
+  }
+  x <- x_raw[!is.na(x_raw)]
+  if (length(x) < 3L) {
+    method_error(ctx, "at least 3 non-missing values are required")
+  }
+  use_median <- logical_param(params$median, "median", ctx, default = TRUE)
+  threshold <- if (use_median) stats::median(x) else mean(x)
+  above <- x > threshold
+  n1 <- as.integer(sum(above))
+  n2 <- as.integer(sum(!above))
+  if (n1 < 1L || n2 < 1L) {
+    method_error(ctx, "the threshold must leave observations on both sides")
+  }
+  n <- n1 + n2
+  observed_runs <- as.integer(1L + sum(above[-1L] != above[-length(above)]))
+  expected <- 1 + (2 * n1 * n2) / n
+  variance <- (2 * n1 * n2 * (2 * n1 * n2 - n)) / (n^2 * (n - 1))
+  if (!is.finite(variance) || variance <= 0) {
+    method_error(ctx, "the runs-test variance is zero for this sequence")
+  }
+  z_value <- (observed_runs - expected) / sqrt(variance)
+
+  use_exact <- n1 <= 20L && n2 <= 20L
+  if (use_exact) {
+    max_runs <- if (n1 == n2) 2L * n1 else 2L * min(n1, n2) + 1L
+    run_values <- seq_len(max_runs)
+    run_counts <- numeric(length(run_values))
+    for (i in seq_along(run_values)) {
+      r <- run_values[i]
+      if (r %% 2L == 0L) {
+        k <- r %/% 2L
+        run_counts[i] <- 2 * choose(n1 - 1L, k - 1L) *
+          choose(n2 - 1L, k - 1L)
+      } else {
+        k <- (r - 1L) %/% 2L
+        run_counts[i] <- choose(n1 - 1L, k) * choose(n2 - 1L, k - 1L) +
+          choose(n1 - 1L, k - 1L) * choose(n2 - 1L, k)
+      }
+    }
+    run_probs <- run_counts / choose(n, n1)
+    lower <- sum(run_probs[run_values <= observed_runs])
+    upper <- sum(run_probs[run_values >= observed_runs])
+    p_value <- min(1, 2 * min(lower, upper))
+    method_note <- "exact conditional runs distribution"
+  } else {
+    p_value <- 2 * stats::pnorm(-abs(z_value))
+    method_note <- "normal approximation"
+  }
+
+  split_note <- if (use_median) {
+    sprintf("median split (%.6g)", threshold)
+  } else {
+    sprintf("mean split (%.6g)", threshold)
+  }
+  list(
+    R = sc(observed_runs),
+    n1 = sc(n1),
+    n2 = sc(n2),
+    mean = sc(expected),
+    variance = sc(variance),
+    z = sc(z_value),
+    p = sc(p_value),
+    exact = sc(use_exact),
+    notes = sc(sprintf("%s; %s", split_note, method_note))
   )
 })
 

@@ -17,10 +17,20 @@ export const R_METHOD_REFERENCES: Record<MethodId, string> = {
     "stats::t.test (+ optional stats::wilcox.test companion)",
   wilcoxonRankSum: "stats::wilcox.test (paired = FALSE)",
   wilcoxonSigned: "stats::wilcox.test (paired = TRUE)",
+  wilcoxonOne: "stats::wilcox.test (mu = hypothesized location)",
+  signTest:
+    "stats::binom.test on non-tied signs (one-sample or paired)",
   anovaOne: "stats::aov + stats::TukeyHSD (+ stats::p.adjust)",
+  anovaWelch: "stats::oneway.test (var.equal = FALSE)",
+  levene:
+    "Manual Brown–Forsythe Levene test (absolute group-center deviations + stats::pf)",
+  runsTest:
+    "Wald–Wolfowitz runs test (exact conditional distribution or stats::pnorm normal approximation)",
   anovaTwo: "stats::aov + stats::TukeyHSD (+ stats::p.adjust)",
   linreg:
     "stats::lm + stats::confint (+ rstandard, cooks.distance, hatvalues)",
+  smoothing:
+    "stats::lowess or stats::spline evaluated on an evenly spaced grid",
   nlreg: "stats::nls (+ stats::lm starting fits and self-start models)",
   correlate: "stats::cor.test",
   contingency: "stats::chisq.test (+ stats::fisher.test for 2×2 tables)",
@@ -50,6 +60,18 @@ export const R_METHOD_REFERENCES: Record<MethodId, string> = {
     "Empirical ROC/trapezoidal AUC + Hanley–McNeil (1982) standard error",
   pca: "stats::prcomp (+ stats::complete.cases)",
 };
+
+// The registry can grow independently of this documentation table. Warn at
+// runtime when a new method is missing so Help never silently renders a blank
+// R reference; the compile-time Record above still catches ordinary drift.
+const missingReferenceIds = METHODS.filter(
+  (method) => (R_METHOD_REFERENCES[method.id] ?? "").trim() === "",
+).map((method) => method.id);
+if (missingReferenceIds.length > 0) {
+  console.warn(
+    `[HelpDialog] Missing R implementation reference for: ${missingReferenceIds.join(", ")}`,
+  );
+}
 
 interface HelpDialogProps {
   onClose: () => void;

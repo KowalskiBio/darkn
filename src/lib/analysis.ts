@@ -16,10 +16,15 @@ export type MethodId =
   | "ttestOne"
   | "wilcoxonRankSum"
   | "wilcoxonSigned"
+  | "wilcoxonOne"
+  | "signTest"
   | "normality"
   | "anovaOne"
+  | "anovaWelch"
+  | "levene"
   | "anovaTwo"
   | "linreg"
+  | "smoothing"
   | "nlreg"
   | "correlate"
   | "contingency"
@@ -40,7 +45,8 @@ export type MethodId =
   | "mcnemar"
   | "blandAltman"
   | "roc"
-  | "pca";
+  | "pca"
+  | "runsTest";
 
 export type SelectionMode =
   | "one"
@@ -72,6 +78,8 @@ export interface MethodDef {
     | "t-tests"
     | "Nonparametric"
     | "ANOVA"
+    | "Comparison of means"
+    | "Assumption checks"
     | "Regression"
     | "Correlation"
     | "Contingency"
@@ -95,6 +103,12 @@ export interface MethodDef {
   supportsQ?: boolean;
   supportsInteraction?: boolean;
   supportsPcaScale?: boolean;
+  /** Levene/Brown–Forsythe group-center choice. */
+  supportsLeveneCenter?: boolean;
+  /** LOWESS/spline choice with smoothing fraction and grid size. */
+  supportsSmoothing?: boolean;
+  /** Runs-test median split on/off (off splits at the mean). */
+  supportsRunsMedian?: boolean;
 }
 
 export const METHODS: MethodDef[] = [
@@ -202,6 +216,37 @@ export const METHODS: MethodDef[] = [
     supportsExact: true,
   },
   {
+    id: "wilcoxonOne",
+    label: "Wilcoxon signed-rank test (one-sample)",
+    category: "Nonparametric",
+    description:
+      "Tests one sample against a location value; zero differences are excluded from the ranks.",
+    mode: "one",
+    roleLabels: ["Values"],
+    supportsCiWidth: false,
+    supportsWelch: false,
+    supportsTails: true,
+    supportsMu: true,
+    supportsCorrelationMethod: false,
+    supportsNlregModel: false,
+    supportsExact: true,
+  },
+  {
+    id: "signTest",
+    label: "Sign test",
+    category: "Nonparametric",
+    description:
+      "One-sample or paired sign test; zero differences are ties and are excluded from the binomial test.",
+    mode: "two",
+    roleLabels: ["Values / condition A", "Condition B (optional)"],
+    supportsCiWidth: false,
+    supportsWelch: false,
+    supportsTails: false,
+    supportsMu: true,
+    supportsCorrelationMethod: false,
+    supportsNlregModel: false,
+  },
+  {
     id: "anovaOne",
     label: "One-way ANOVA (+ Tukey)",
     category: "ANOVA",
@@ -215,6 +260,53 @@ export const METHODS: MethodDef[] = [
     supportsCorrelationMethod: false,
     supportsNlregModel: false,
     supportsPAdj: true,
+  },
+  {
+    id: "anovaWelch",
+    label: "Welch one-way ANOVA",
+    category: "Comparison of means",
+    description:
+      "Compares group means without assuming equal variances (Satterthwaite denominator df).",
+    mode: "many",
+    roleLabels: ["Group columns"],
+    supportsCiWidth: false,
+    supportsWelch: false,
+    supportsTails: false,
+    supportsMu: false,
+    supportsCorrelationMethod: false,
+    supportsNlregModel: false,
+  },
+  {
+    id: "levene",
+    label: "Levene / Brown–Forsythe test",
+    category: "Assumption checks",
+    description:
+      "Tests homogeneity of group spread using absolute deviations from group medians (Brown–Forsythe) or means (Levene).",
+    mode: "two",
+    roleLabels: ["Values", "Group labels"],
+    supportsCiWidth: false,
+    supportsWelch: false,
+    supportsTails: false,
+    supportsMu: false,
+    supportsCorrelationMethod: false,
+    supportsNlregModel: false,
+    supportsLeveneCenter: true,
+  },
+  {
+    id: "runsTest",
+    label: "Runs test (randomness)",
+    category: "Assumption checks",
+    description:
+      "Wald–Wolfowitz runs test for a sequence above/below its median, or above/below the mean when the median split is off.",
+    mode: "one",
+    roleLabels: ["Values (in sequence order)"],
+    supportsCiWidth: false,
+    supportsWelch: false,
+    supportsTails: false,
+    supportsMu: false,
+    supportsCorrelationMethod: false,
+    supportsNlregModel: false,
+    supportsRunsMedian: true,
   },
   {
     id: "anovaTwo",
@@ -245,6 +337,22 @@ export const METHODS: MethodDef[] = [
     supportsMu: false,
     supportsCorrelationMethod: false,
     supportsNlregModel: false,
+  },
+  {
+    id: "smoothing",
+    label: "LOWESS / spline smoothing",
+    category: "Regression",
+    description:
+      "Fits a LOWESS or cubic-spline curve on an evenly spaced grid over the sorted X range.",
+    mode: "two",
+    roleLabels: ["X (predictor)", "Y (response)"],
+    supportsCiWidth: false,
+    supportsWelch: false,
+    supportsTails: false,
+    supportsMu: false,
+    supportsCorrelationMethod: false,
+    supportsNlregModel: false,
+    supportsSmoothing: true,
   },
   {
     id: "nlreg",
@@ -615,6 +723,16 @@ export interface AnalysisOptions {
   interaction?: boolean;
   /** PCA scaling: covariance (none) or correlation (unit) matrix. */
   pcaScale?: "none" | "unit";
+  /** Levene/Brown–Forsythe center. */
+  leveneCenter?: "median" | "mean";
+  /** Smoothing curve family. */
+  smoothingMethod?: "lowess" | "spline";
+  /** LOWESS span (0, 1]. */
+  smoothingFrac?: number;
+  /** Number of evenly spaced fitted points. */
+  smoothingPoints?: number;
+  /** Runs-test median split; false splits at the mean. */
+  runsMedian?: boolean;
 }
 
 export const DEFAULT_OPTIONS = {
@@ -629,6 +747,11 @@ export const DEFAULT_OPTIONS = {
   q: 0.01,
   interaction: false,
   pcaScale: "none",
+  leveneCenter: "median",
+  smoothingMethod: "lowess",
+  smoothingFrac: 0.5,
+  smoothingPoints: 100,
+  runsMedian: true,
 } as const satisfies AnalysisOptions;
 
 export interface AnalysisRequest {
@@ -1199,6 +1322,47 @@ export function buildAnalysisRequest(
         warnings,
       };
     }
+    case "wilcoxonOne": {
+      const column = requireColumn(table, selection.primary, "values");
+      noteExclusions(column);
+      const values = requireNumbers(column, "the one-sample signed-rank test");
+      return {
+        method: def.id,
+        params: {
+          values,
+          mu: options.mu,
+          tails: options.tails,
+          ...exactOption(options),
+        },
+        warnings,
+      };
+    }
+    case "signTest": {
+      const aColumn = requireColumn(
+        table,
+        selection.primary,
+        "values / condition A",
+      );
+      noteExclusions(aColumn);
+      const bColumn = findColumn(table, selection.secondary);
+      if (bColumn === undefined) {
+        return {
+          method: def.id,
+          params: {
+            a: requireNumbers(aColumn, "the sign test"),
+            mu: options.mu,
+          },
+          warnings,
+        };
+      }
+      noteExclusions(bColumn);
+      const { a, b } = pairedNumbers(aColumn, bColumn, "the sign test");
+      return {
+        method: def.id,
+        params: { a, b, mu: options.mu },
+        warnings,
+      };
+    }
     case "anovaOne": {
       const selected = selection.many
         .map((id) => findColumn(table, id))
@@ -1216,6 +1380,80 @@ export function buildAnalysisRequest(
       return {
         method: def.id,
         params: { groups, ciWidth: options.ciWidth, ...pAdjOption(options) },
+        warnings,
+      };
+    }
+    case "anovaWelch": {
+      const selected = selectedColumns(table, selection.many);
+      if (selected.length < 2) {
+        throw new Error("Select at least two group columns for Welch ANOVA.");
+      }
+      const groups = selected.map((column) => {
+        noteExclusions(column);
+        return {
+          name: column.title,
+          values: requireNumbers(column, `group “${column.title}”`),
+        };
+      });
+      return {
+        method: def.id,
+        params: { groups },
+        warnings,
+      };
+    }
+    case "levene": {
+      const valueColumn = requireColumn(table, selection.primary, "values");
+      const groupColumn = requireColumn(
+        table,
+        selection.secondary,
+        "group labels",
+      );
+      noteExclusions(valueColumn);
+      const length = Math.max(
+        valueColumn.values.length,
+        groupColumn.values.length,
+      );
+      const alignedValues = alignedNumbers(valueColumn, length);
+      const alignedGroups = alignedLabels(groupColumn, length);
+      const values: number[] = [];
+      const groups: string[] = [];
+      for (let index = 0; index < length; index += 1) {
+        const value = alignedValues[index];
+        const group = alignedGroups[index];
+        if (value !== null && group !== null && group !== "") {
+          values.push(value);
+          groups.push(group);
+        }
+      }
+      const excluded = length - values.length;
+      if (excluded > 0) {
+        warnings.push(
+          `${excluded} row${excluded === 1 ? "" : "s"} with missing values or labels excluded.`,
+        );
+      }
+      if (values.length === 0) {
+        throw new Error("No complete rows for Levene's test.");
+      }
+      if (new Set(groups).size < 2) {
+        throw new Error("Levene's test requires at least two groups.");
+      }
+      return {
+        method: def.id,
+        params: {
+          values,
+          groups,
+          center: options.leveneCenter ?? "median",
+        },
+        warnings,
+      };
+    }
+    case "runsTest": {
+      const column = requireColumn(table, selection.primary, "values");
+      noteExclusions(column);
+      const values = requireNumbers(column, "the runs test");
+      return {
+        method: def.id,
+        params: { values, median: options.runsMedian !== false },
         warnings,
       };
     }
@@ -1252,6 +1490,27 @@ export function buildAnalysisRequest(
       return {
         method: def.id,
         params: { x, y, ciWidth: options.ciWidth },
+        warnings,
+      };
+    }
+    case "smoothing": {
+      const xColumn = requireColumn(table, selection.primary, "X");
+      const yColumn = requireColumn(table, selection.secondary, "Y");
+      noteExclusions(xColumn);
+      noteExclusions(yColumn);
+      const { a: x, b: y } = pairedNumbers(xColumn, yColumn, "smoothing");
+      const method = options.smoothingMethod ?? "lowess";
+      const frac = options.smoothingFrac ?? 0.5;
+      const points = options.smoothingPoints ?? 100;
+      if (!(frac > 0 && frac <= 1)) {
+        throw new Error("The LOWESS fraction must be greater than 0 and at most 1.");
+      }
+      if (!Number.isInteger(points) || points < 2) {
+        throw new Error("The number of fitted points must be an integer of at least 2.");
+      }
+      return {
+        method: def.id,
+        params: { x, y, method, frac, points },
         warnings,
       };
     }

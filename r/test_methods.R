@@ -1465,6 +1465,219 @@ run_test("pca", {
   ))), "no complete observations")
 })
 
+# anovaWelch -----------------------------------------------------------------
+run_test("anovaWelch", {
+  groups <- list(
+    list(name = "Dose1", values = c(4.9, 5.2, 6.1)),
+    list(name = "Dose2", values = c(8.7, 9.1, 8.9)),
+    list(name = "Dose3", values = c(14.2, 13.8, 14.6))
+  )
+  res <- dispatch("anovaWelch", list(groups = groups))
+  y <- unlist(lapply(groups, function(g) g$values), use.names = FALSE)
+  grp <- factor(
+    rep(vapply(groups, function(g) g$name, character(1)),
+        vapply(groups, function(g) length(g$values), integer(1))),
+    levels = vapply(groups, function(g) g$name, character(1))
+  )
+  ref <- stats::oneway.test(y ~ grp, var.equal = FALSE)
+  assert_close(res$f, unname(ref$statistic), "Welch F")
+  assert_close(res$df1, unname(ref$parameter)[1L], "numerator df")
+  assert_close(res$df2, unname(ref$parameter)[2L], "denominator df")
+  assert_close(res$p, ref$p.value, "Welch p")
+  assert_chr(res$note, "Welch's ANOVA (unequal variances)", "Welch note")
+  assert_error(
+    dispatch("anovaWelch", list(groups = list(
+      list(name = "only", values = c(1, 2))
+    ))),
+    "single group"
+  )
+})
+
+# levene ----------------------------------------------------------------------
+run_test("levene", {
+  values <- c(
+    1.1, 1.4, 0.9, 1.2,
+    2.2, 2.5, 2.0, 2.9,
+    3.1, 3.4, 2.8, 3.6
+  )
+  groups <- rep(c("Low", "Mid", "High"), each = 4)
+  for (center in c("median", "mean")) {
+    center_fun <- if (identical(center, "median")) stats::median else mean
+    centered <- stats::ave(values, groups, FUN = center_fun)
+    z <- abs(values - centered)
+    ref_table <- summary(stats::aov(z ~ factor(groups)))[[1L]]
+    res <- dispatch("levene", list(
+      values = values, groups = groups, center = center
+    ))
+    assert_close(res$w, ref_table[1L, 4L], paste(center, "W"))
+    assert_close(res$df1, ref_table[1L, 1L], paste(center, "df1"))
+    assert_close(res$df2, ref_table[2L, 1L], paste(center, "df2"))
+    assert_close(res$p, ref_table[1L, 5L], paste(center, "p"))
+    expected_spread <- tapply(z, groups, mean)
+    returned_names <- vapply(
+      res$groupSpread, function(g) as.character(g$name), character(1)
+    )
+    returned_spread <- vapply(
+      res$groupSpread, function(g) as.numeric(g$meanAbsDev), numeric(1)
+    )
+    assert_true(setequal(returned_names, names(expected_spread)),
+                "spread group names")
+    assert_close(returned_spread, as.numeric(expected_spread[returned_names]),
+                 paste(center, "mean absolute deviations"))
+  }
+  default_res <- dispatch("levene", list(values = values, groups = groups))
+  median_res <- dispatch("levene", list(
+    values = values, groups = groups, center = "median"
+  ))
+  assert_close(default_res$w, median_res$w, "median is the default center")
+})
+
+# wilcoxonOne -----------------------------------------------------------------
+run_test("wilcoxonOne", {
+  x <- c(1.2, 2.5, 2.0, 4.1, 3.3, 5.0, 8.0)
+  mu <- 2
+  nonzero <- (x - mu)[(x - mu) != 0]
+  ref <- suppressWarnings(stats::wilcox.test(
+    nonzero, mu = 0, alternative = "two.sided", exact = TRUE
+  ))
+  res <- dispatch("wilcoxonOne", list(
+    values = x, mu = mu, tails = 2, exact = TRUE
+  ))
+  assert_close(res$v, unname(ref$statistic), "signed-rank V")
+  assert_close(res$p, ref$p.value, "signed-rank p")
+  assert_close(res$n, sum((x - mu) != 0), "non-zero differences")
+  assert_close(res$medianOffset, stats::median(x) - mu, "median offset")
+
+  # A value exactly at mu is a zero difference and must be excluded.
+  with_zero <- dispatch("wilcoxonOne", list(values = c(2, 2, 1, 3, 4), mu = 2))
+  assert_close(with_zero$n, 3, "zero differences excluded from n")
+  zero_ref <- suppressWarnings(stats::wilcox.test(
+    c(-1, 1, 2), mu = 0, alternative = "two.sided"
+  ))
+  assert_close(with_zero$p, zero_ref$p.value, "zero-exclusion p")
+  assert_close(with_zero$v, unname(zero_ref$statistic), "zero-exclusion V")
+
+  all_tied <- dispatch("wilcoxonOne", list(values = c(2, 2, 2), mu = 2))
+  assert_close(all_tied$n, 0, "all-zero n")
+  assert_close(all_tied$p, 1, "all-zero p")
+})
+
+# signTest --------------------------------------------------------------------
+run_test("signTest", {
+  a <- c(1.2, 2.3, 2.3, 4.5, 5.1, NA, 3.0)
+  b <- c(1.0, 2.0, 2.3, 4.0, 5.5, 2.0, NA)
+  res <- dispatch("signTest", list(a = a, b = b))
+  d <- a[stats::complete.cases(a, b)] - b[stats::complete.cases(a, b)]
+  pos <- sum(d > 0)
+  neg <- sum(d < 0)
+  ties <- sum(d == 0)
+  n_used <- pos + neg
+  assert_close(res$pos, pos, "positive signs")
+  assert_close(res$neg, neg, "negative signs")
+  assert_close(res$ties, ties, "ties")
+  assert_close(res$nUsed, n_used, "n used")
+  assert_close(res$p, stats::binom.test(min(pos, neg), n_used)$p.value,
+               "paired sign-test p")
+
+  one <- dispatch("signTest", list(a = c(1, 2, 3, 4, 5), mu = 3))
+  assert_close(one$pos, 2, "one-sample positives")
+  assert_close(one$neg, 2, "one-sample negatives")
+  assert_close(one$ties, 1, "one-sample ties")
+  assert_close(one$nUsed, 4, "one-sample n used")
+  assert_close(one$p, 1, "one-sample p")
+
+  all_tied <- dispatch("signTest", list(a = c(3, 3, 3), mu = 3))
+  assert_close(all_tied$nUsed, 0, "all-tied n used")
+  assert_close(all_tied$p, 1, "all-tied p")
+})
+
+# smoothing -------------------------------------------------------------------
+run_test("smoothing", {
+  x <- c(4, 1, 3, 2, 5)
+  y <- c(40, 10, 30, 20, 55)
+  points <- 9L
+  grid <- seq(min(x), max(x), length.out = points)
+  ord <- order(x)
+  sx <- x[ord]
+  sy <- y[ord]
+
+  low <- dispatch("smoothing", list(
+    x = x, y = y, method = "lowess", frac = 0.5, points = points
+  ))
+  low_ref <- stats::lowess(sx, sy, f = 0.5)
+  low_y <- stats::approx(low_ref$x, low_ref$y, xout = grid, ties = mean)$y
+  assert_chr(low$method, "lowess", "lowess method")
+  assert_close(low$xFit, grid, "lowess x grid")
+  assert_close(low$yFit, low_y, "lowess fitted values")
+  assert_true(!is.unsorted(low$xFit), "lowess x is sorted")
+  assert_close(low$xFit[c(1L, points)], c(min(x), max(x)),
+               "lowess endpoints x")
+  assert_close(low$yFit[c(1L, points)], low_y[c(1L, points)],
+               "lowess endpoints y")
+
+  spl <- dispatch("smoothing", list(
+    x = x, y = y, method = "spline", points = points
+  ))
+  ux <- sort(unique(sx))
+  uy <- vapply(ux, function(value) mean(sy[sx == value]), numeric(1))
+  spl_ref <- stats::spline(ux, uy, xout = grid)
+  assert_chr(spl$method, "spline", "spline method")
+  assert_close(spl$xFit, spl_ref$x, "spline x grid")
+  assert_close(spl$yFit, spl_ref$y, "spline fitted values")
+  assert_true(!is.unsorted(spl$xFit), "spline x is sorted")
+  assert_close(spl$xFit[c(1L, points)], c(min(x), max(x)), "spline endpoints x")
+  assert_close(spl$yFit[c(1L, points)], c(sy[1L], sy[length(sy)]),
+               "spline endpoints y")
+})
+
+# runsTest --------------------------------------------------------------------
+run_test("runsTest", {
+  # Five values above and five below the median in two solid blocks. The
+  # exact two-sided p is 2 * P(R <= 2) = 2 * (2 / choose(10, 5)) = 1/63.
+  x <- c(1, 1, 1, 1, 1, 0, 0, 0, 0, 0)
+  res <- dispatch("runsTest", list(values = x))
+  expected_mean <- 1 + 2 * 5 * 5 / 10
+  expected_var <- 2 * 5 * 5 * (2 * 5 * 5 - 10) / (10^2 * 9)
+  expected_z <- (2 - expected_mean) / sqrt(expected_var)
+  assert_close(res$R, 2, "runs")
+  assert_close(res$n1, 5, "above-median count")
+  assert_close(res$n2, 5, "below-median count")
+  assert_close(res$mean, expected_mean, "runs mean")
+  assert_close(res$variance, expected_var, "runs variance")
+  assert_close(res$z, expected_z, "runs z")
+  assert_close(res$p, 1 / 63, "exact runs p")
+  assert_true(as.logical(res$exact), "small-sample exact flag")
+
+  # A median split of continuous values uses strictly-greater as "above" and
+  # counts the median itself on the lower side.
+  split <- dispatch("runsTest", list(values = c(10, 11, 12, 13, 14)))
+  assert_close(split$R, 2, "median-split runs")
+  assert_close(split$n1, 2, "median-split n1")
+  assert_close(split$n2, 3, "median-split n2")
+
+  # With `median = FALSE` the split uses the mean instead.
+  mean_split <- dispatch("runsTest", list(
+    values = c(1, 2, 3, 4, 100), median = FALSE
+  ))
+  assert_close(mean_split$n1, 1, "mean-split n1")
+  assert_close(mean_split$n2, 4, "mean-split n2")
+
+  # More than 20 observations on either side selects the normal approximation.
+  alternating <- rep(c(1, 0), 22)
+  large <- dispatch("runsTest", list(values = alternating))
+  n1 <- sum(alternating == 1)
+  n2 <- sum(alternating == 0)
+  n <- n1 + n2
+  mean_large <- 1 + 2 * n1 * n2 / n
+  var_large <- 2 * n1 * n2 * (2 * n1 * n2 - n) / (n^2 * (n - 1))
+  z_large <- (n - mean_large) / sqrt(var_large)
+  assert_true(!as.logical(large$exact), "large-sample normal flag")
+  assert_close(large$mean, mean_large, "large runs mean")
+  assert_close(large$variance, var_large, "large runs variance")
+  assert_close(large$z, z_large, "large runs z")
+  assert_close(large$p, 2 * stats::pnorm(-abs(z_large)), "large runs p")
+})
+
 cat(sprintf("\n%d passed, %d failed\n", passes, failures))
 if (failures > 0L) quit(status = 1L)
 quit(status = 0L)

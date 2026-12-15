@@ -275,19 +275,41 @@ button:focus-visible {
   color: var(--text-faint);
 }
 
-.sheet-delete {
+.sheet-item-actions {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  opacity: 0;
+}
+
+.sheet-item:hover .sheet-item-actions,
+.sheet-item-actions:focus-within {
+  opacity: 1;
+}
+
+.sheet-item-actions button {
   flex: 0 0 auto;
   border: none;
   background: transparent;
   color: var(--text-faint);
-  padding: 2px 6px;
-  opacity: 0;
-  font-size: 14px;
+  padding: 2px 4px;
+  font-size: 13px;
+  line-height: 1.2;
 }
 
-.sheet-item:hover .sheet-delete,
-.sheet-delete:focus-visible {
-  opacity: 1;
+.sheet-item-actions button:hover:not(:disabled) {
+  color: var(--accent-dark);
+  background: var(--accent-soft);
+}
+
+.sheet-item-actions button:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.sheet-item-actions .sheet-delete {
+  font-size: 14px;
 }
 
 .sheet-rename {
@@ -680,6 +702,15 @@ button:focus-visible {
 .cell-input.text-cell {
   text-align: left;
   color: #7c3aed;
+}
+
+.row-label-cell {
+  background: var(--panel-subtle);
+}
+
+.row-label-cell .cell-input {
+  text-align: left;
+  font-weight: 600;
 }
 
 .cell-input:focus {

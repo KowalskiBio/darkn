@@ -740,6 +740,15 @@ export default function App() {
     );
   }
 
+  function moveSheet(sheetId: string, dir: "up" | "down") {
+    dispatchTracked({ type: "sheet/move", sheetId, dir });
+  }
+
+  function duplicateSheet(sheet: Sheet) {
+    dispatchTracked({ type: "sheet/duplicate", sheetId: sheet.id });
+    setNotice(`Duplicated “${sheet.title}”.`);
+  }
+
   async function onNew() {
     if (
       !window.confirm("Start a new project? Unsaved changes will be lost.")
@@ -1003,6 +1012,8 @@ export default function App() {
             dispatchTracked({ type: "sheet/rename", sheetId, title })
           }
           onDelete={deleteSheet}
+          onMove={moveSheet}
+          onDuplicate={duplicateSheet}
         />
 
         <main className="main">

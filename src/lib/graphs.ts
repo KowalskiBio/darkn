@@ -49,6 +49,13 @@ declare module "./model" {
      * the additive option survive save/load without a migration.
      */
     yError?: YErrorMode;
+    /** Overlay raw observations on bar/box/violin graphs. */
+    showPoints?: boolean;
+  }
+
+  interface LegendStyle {
+    /** Optional legend heading (Plotly legend.title). Empty hides it. */
+    title?: string;
   }
 }
 
@@ -166,10 +173,11 @@ export function createDefaultGraphStyle(): GraphStyle {
       barGap: 0.45,
     },
     errorBars: { source: "none", mode: "sem" },
-    legend: { show: true, position: "top", fontSize: 11 },
+    legend: { show: true, position: "top", fontSize: 11, title: "" },
     title: { show: true, text: "", subtitle: "" },
     background: "white",
     significance: { show: false, showNs: false },
+    showPoints: false,
   };
 }
 
@@ -307,6 +315,7 @@ export function resolveGraphStyle(spec: GraphSpec): GraphStyle {
         defaults.legend.position,
       ),
       fontSize: asFiniteNumber(legend.fontSize, defaults.legend.fontSize),
+      title: asString(legend.title, defaults.legend.title ?? ""),
     },
     title: {
       show: asBoolean(title.show, defaults.title.show),
@@ -322,6 +331,7 @@ export function resolveGraphStyle(spec: GraphSpec): GraphStyle {
       show: asBoolean(significance.show, defaults.significance.show),
       showNs: asBoolean(significance.showNs, defaults.significance.showNs),
     },
+    showPoints: asBoolean(raw.showPoints, defaults.showPoints ?? false),
   };
   const persistedYError = asOptionalYError(raw.yError);
   if (persistedYError !== undefined) {
@@ -414,6 +424,80 @@ function uniqueLevels(column: Column): string[] {
     }
   }
   return levels;
+}
+
+/**
+ * A column table may carry one special `label` column that acts as Prism-style
+ * row titles. GraphDialog records the chosen label column in
+ * `spec.groupColumnId`; fall back to the first label column for older specs.
+ */
+function rowLabelColumn(
+  table: SheetData,
+  spec: GraphSpec,
+): Column | undefined {
+  if (table.tableKind !== "column") {
+    return undefined;
+  }
+  const selected = findColumn(table, spec.groupColumnId);
+  if (selected !== undefined && selected.kind === "label") {
+    return selected;
+  }
+  return table.columns.find((column) => column.kind === "label");
+}
+
+/** Row-title text, falling back to a stable row number for blank cells. */
+function rowLabelAt(column: Column, row: number): string {
+  const label = labelText(column.values[row]);
+  return label === "" ? `Row ${row + 1}` : label;
+}
+
+function rowLabelLevels(column: Column, rowCount: number): string[] {
+  const seen = new Set<string>();
+  const levels: string[] = [];
+  for (let row = 0; row < rowCount; row += 1) {
+    const label = rowLabelAt(column, row);
+    if (!seen.has(label)) {
+      seen.add(label);
+      levels.push(label);
+    }
+  }
+  return levels;
+}
+
+/**
+ * Deterministic jitter in [-width/2, width/2]. Using a hash of the point index
+ * keeps the overlay stable across re-renders and exports without storing
+ * random state in the document.
+ */
+function jitterOffset(index: number, series: number, width: number): number {
+  const raw =
+    Math.sin(index * 12.9898 + series * 78.233) * 43758.5453123;
+  const fraction = raw - Math.floor(raw);
+  return (fraction - 0.5) * width;
+}
+
+function pointsOverlayTrace(
+  x: number[],
+  y: number[],
+  colors: string[],
+  style: GraphStyle,
+): Plotly.Data {
+  return {
+    type: "scatter",
+    mode: "markers",
+    name: "Values",
+    x,
+    y,
+    showlegend: false,
+    hoverinfo: "x+y",
+    marker: {
+      color: colors,
+      size: Math.max(3, style.series.markerSize * 0.65),
+      opacity: Math.min(1, style.series.markerOpacity * 0.85),
+      symbol: "circle",
+      line: { color: "#333333", width: 0.4 },
+    },
+  };
 }
 
 /* ------------------------------- error bars ------------------------------ */
@@ -818,15 +902,32 @@ function backgroundColors(background: GraphBackground): {
   }
 }
 
+function legendTitleText(style: GraphStyle): string {
+  return style.legend.title?.trim() ?? "";
+}
+
 function legendLayout(
   style: GraphStyle,
 ): Partial<Plotly.Layout["legend"]> {
+  const title = legendTitleText(style);
   const base = {
     font: {
       size: style.legend.fontSize,
       family: fontFamilyCss(style.font.family),
       color: "#1f2430",
     },
+    ...(title !== ""
+      ? {
+          title: {
+            text: title,
+            font: {
+              size: style.legend.fontSize,
+              family: fontFamilyCss(style.font.family),
+              color: "#1f2430",
+            },
+          },
+        }
+      : {}),
   };
   switch (style.legend.position) {
     case "top":
@@ -885,17 +986,26 @@ function baseLayout(
       : graphTitle
     : "";
   const hasTitle = titleText.trim() !== "";
-  const hasSubtitle = style.title.subtitle.trim() !== "";
+  const hasSubtitle =
+    style.title.show && style.title.subtitle.trim() !== "";
+  const hasLegendTitle =
+    style.legend.show && legendTitleText(style) !== "";
 
+  // The title/subtitle stack and a titled legend both live in the top margin.
+  // Reserve enough vertical space so a legend heading never collides with the
+  // plot title (or with the x-axis label when the legend sits at the bottom).
   const margin = { l: 64, r: 24, t: 28, b: 56 };
-  if (hasTitle) {
-    margin.t = hasSubtitle ? 82 : 62;
+  if (hasTitle || hasSubtitle) {
+    margin.t = hasTitle ? (hasSubtitle ? 82 : 62) : 52;
+  }
+  if (style.legend.show && style.legend.position === "top" && hasLegendTitle) {
+    margin.t = Math.max(margin.t, hasTitle ? (hasSubtitle ? 112 : 92) : 60);
   }
   if (style.legend.show && style.legend.position === "right") {
-    margin.r = 150;
+    margin.r = hasLegendTitle ? 180 : 150;
   }
   if (style.legend.show && style.legend.position === "bottom") {
-    margin.b = 92;
+    margin.b = hasLegendTitle ? 116 : 92;
   }
 
   return {
@@ -1125,15 +1235,34 @@ function buildBar(
   style: GraphStyle,
   graphTitle: string,
 ): PlotModelResult {
-  const columns = selectedColumns(table, spec.yColumnIds);
+  // A row-label column is the category axis, never a value series.
+  const columns = selectedColumns(table, spec.yColumnIds).filter(
+    (column) => column.kind !== "label",
+  );
   if (columns.length === 0) {
     return { ok: false, error: "No value columns are mapped for this graph." };
   }
 
   const groupStats =
     style.errorBars.source === "results" ? linkedGroupStats(spec, project) : null;
+  const labelColumn = rowLabelColumn(table, spec);
+  if (labelColumn !== undefined) {
+    return buildRowLabelBar(
+      table,
+      labelColumn,
+      columns,
+      groupStats,
+      style,
+      graphTitle,
+    );
+  }
+
   const traces: Plotly.Data[] = [];
   const groupExtents: PlotGroupExtent[] = [];
+  const showPoints = style.showPoints === true;
+  const pointX: number[] = [];
+  const pointY: number[] = [];
+  const pointColors: string[] = [];
 
   columns.forEach((column, index) => {
     const values = numericValues(column);
@@ -1178,6 +1307,15 @@ function buildBar(
       mean: barMean,
       includeZero: true,
     });
+    if (showPoints) {
+      values.forEach((value, pointIndex) => {
+        pointX.push(
+          center + jitterOffset(pointIndex, index, barWidth * 0.6),
+        );
+        pointY.push(value);
+        pointColors.push(color);
+      });
+    }
   });
 
   if (traces.length === 0) {
@@ -1185,6 +1323,9 @@ function buildBar(
       ok: false,
       error: "The selected columns contain no numeric values to plot.",
     };
+  }
+  if (showPoints && pointX.length > 0) {
+    traces.push(pointsOverlayTrace(pointX, pointY, pointColors, style));
   }
 
   const layout = baseLayout("", "Value", style, graphTitle);
@@ -1200,6 +1341,132 @@ function buildBar(
   };
   if (style.xAxis.autoRange) {
     layout.xaxis.range = [-0.5, Math.max(0.5, centers.length - 0.5)];
+  }
+  return {
+    ok: true,
+    model: { data: traces, layout, config: PLOT_CONFIG, groupExtents },
+  };
+}
+
+/**
+ * Column table with row titles: one bar per row for each value column, grouped
+ * by row label. Explicit offsets keep the x axis linear so tick labels and
+ * significance geometry stay exact.
+ */
+function buildRowLabelBar(
+  table: SheetData,
+  labelColumn: Column,
+  columns: Column[],
+  groupStats: GroupStat[] | null,
+  style: GraphStyle,
+  graphTitle: string,
+): PlotModelResult {
+  const rowCount = Math.max(
+    labelColumn.values.length,
+    ...columns.map((column) => column.values.length),
+  );
+  const rowIndices = Array.from({ length: rowCount }, (_, index) => index);
+  const rowLabels = rowIndices.map((row) => rowLabelAt(labelColumn, row));
+  const groupSpan = Math.max(0.05, Math.min(1, 1 - style.series.barGap));
+  const slotWidth = groupSpan / columns.length;
+  const barWidth = Math.max(0.01, slotWidth * 0.92);
+  const showPoints = style.showPoints === true;
+  const traces: Plotly.Data[] = [];
+  const tops = rowIndices.map(() => 0);
+  const bottoms = rowIndices.map(() => 0);
+  const seen = rowIndices.map(() => false);
+  const pointX: number[] = [];
+  const pointY: number[] = [];
+  const pointColors: string[] = [];
+
+  columns.forEach((column, seriesIndex) => {
+    const color = colorAt(style.series.palette, seriesIndex);
+    const offset =
+      (seriesIndex - (columns.length - 1) / 2) * slotWidth;
+    const stat =
+      style.errorBars.source === "results"
+        ? groupStatFor(groupStats, [column.title], seriesIndex)
+        : null;
+    let amount: ErrorAmount | null = null;
+    if (style.errorBars.source === "results") {
+      amount = errorFromStat(stat, style.errorBars.mode);
+    } else if (style.errorBars.source === "column") {
+      amount = columnErrorAmount(findErrorColumn(table, column.title));
+    }
+
+    const values = rowIndices.map((row) => {
+      const raw = column.values[row];
+      return typeof raw === "number" && Number.isFinite(raw) ? raw : null;
+    });
+    traces.push({
+      type: "bar",
+      name: column.title,
+      x: rowIndices.map((row) => row + offset),
+      y: values,
+      width: barWidth,
+      marker: {
+        color,
+        opacity: style.series.markerOpacity,
+        line: { color: "#333333", width: 0.5 },
+      },
+      error_y: errorBarTrace(
+        values.map((value) => (value === null ? null : amount)),
+        color,
+      ),
+    });
+
+    values.forEach((value, row) => {
+      if (value === null) {
+        return;
+      }
+      seen[row] = true;
+      tops[row] = Math.max(tops[row], value + (amount?.upper ?? 0));
+      bottoms[row] = Math.min(bottoms[row], value - (amount?.lower ?? 0));
+      if (showPoints) {
+        pointX.push(
+          row + offset + jitterOffset(row, seriesIndex, barWidth * 0.6),
+        );
+        pointY.push(value);
+        pointColors.push(color);
+      }
+    });
+  });
+
+  if (!seen.some(Boolean)) {
+    return {
+      ok: false,
+      error: "The selected columns contain no numeric values to plot.",
+    };
+  }
+  if (showPoints && pointX.length > 0) {
+    traces.push(pointsOverlayTrace(pointX, pointY, pointColors, style));
+  }
+
+  const groupExtents: PlotGroupExtent[] = rowIndices.map((row) => ({
+    names: [rowLabels[row]],
+    center: row,
+    top: seen[row] ? tops[row] : 0,
+    bottom: seen[row] ? bottoms[row] : 0,
+    includeZero: true,
+  }));
+
+  const layout = baseLayout(
+    labelColumn.title,
+    "Value",
+    style,
+    graphTitle,
+  );
+  layout.barmode = "overlay";
+  layout.bargap = style.series.barGap;
+  layout.xaxis = {
+    ...layout.xaxis,
+    type: "linear",
+    tickmode: "array",
+    tickvals: rowIndices,
+    ticktext: rowLabels,
+  };
+  if (style.xAxis.autoRange) {
+    layout.xaxis.range = [-0.5, Math.max(0.5, rowCount - 0.5)];
   }
   return {
     ok: true,
@@ -1584,11 +1851,26 @@ function buildDistribution(
   style: GraphStyle,
   graphTitle: string,
 ): PlotModelResult {
-  const columns = selectedColumns(table, spec.yColumnIds);
+  // A row-label column is the category axis, never a value series.
+  const columns = selectedColumns(table, spec.yColumnIds).filter(
+    (column) => column.kind !== "label",
+  );
   if (columns.length === 0) {
     return { ok: false, error: "No value columns are mapped for this graph." };
   }
 
+  const labelColumn = rowLabelColumn(table, spec);
+  if (labelColumn !== undefined) {
+    return buildRowLabelDistribution(
+      labelColumn,
+      columns,
+      kind,
+      style,
+      graphTitle,
+    );
+  }
+
+  const showPoints = style.showPoints === true;
   const traces: Plotly.Data[] = [];
   const groupExtents: PlotGroupExtent[] = [];
   columns.forEach((column, index) => {
@@ -1605,7 +1887,9 @@ function buildDistribution(
         name: column.title,
         x,
         y: values,
-        boxpoints: "outliers",
+        boxpoints: showPoints ? "all" : "outliers",
+        jitter: showPoints ? 0.45 : 0,
+        pointpos: 0,
         marker: {
           color,
           symbol: "circle-open",
@@ -1621,7 +1905,8 @@ function buildDistribution(
         name: column.title,
         x,
         y: values,
-        points: "outliers",
+        points: showPoints ? "all" : "outliers",
+        jitter: showPoints ? 0.45 : 0,
         pointpos: 0,
         box: { visible: true },
         meanline: { visible: true },
@@ -1666,6 +1951,140 @@ function buildDistribution(
   };
   if (style.xAxis.autoRange) {
     layout.xaxis.range = [-0.5, Math.max(0.5, centers.length - 0.5)];
+  }
+  return {
+    ok: true,
+    model: { data: traces, layout, config: PLOT_CONFIG, groupExtents },
+  };
+}
+
+/**
+ * Column table with row titles: each distinct row label is an x category and
+ * each value column is a box/violin series. Repeated labels are aggregated by
+ * Plotly into one distribution per category and series.
+ */
+function buildRowLabelDistribution(
+  labelColumn: Column,
+  columns: Column[],
+  kind: "box" | "violin",
+  style: GraphStyle,
+  graphTitle: string,
+): PlotModelResult {
+  const rowCount = Math.max(
+    labelColumn.values.length,
+    ...columns.map((column) => column.values.length),
+  );
+  const levels = rowLabelLevels(labelColumn, rowCount);
+  const levelIndex = new Map(levels.map((label, index) => [label, index]));
+  const showPoints = style.showPoints === true;
+  const traces: Plotly.Data[] = [];
+  const levelTops = levels.map(() => 0);
+  const levelBottoms = levels.map(() => 0);
+  const levelSums = levels.map(() => 0);
+  const levelCounts = levels.map(() => 0);
+
+  columns.forEach((column, index) => {
+    const color = colorAt(style.series.palette, index);
+    const x: number[] = [];
+    const y: number[] = [];
+    for (let row = 0; row < rowCount; row += 1) {
+      const raw = column.values[row];
+      if (typeof raw !== "number" || !Number.isFinite(raw)) {
+        continue;
+      }
+      const level = levelIndex.get(rowLabelAt(labelColumn, row)) ?? 0;
+      x.push(level);
+      y.push(raw);
+      if (levelCounts[level] === 0) {
+        levelTops[level] = raw;
+        levelBottoms[level] = raw;
+      } else {
+        levelTops[level] = Math.max(levelTops[level], raw);
+        levelBottoms[level] = Math.min(levelBottoms[level], raw);
+      }
+      levelSums[level] += raw;
+      levelCounts[level] += 1;
+    }
+    if (y.length === 0) {
+      return;
+    }
+    if (kind === "box") {
+      traces.push({
+        type: "box",
+        name: column.title,
+        x,
+        y,
+        boxpoints: showPoints ? "all" : "outliers",
+        jitter: showPoints ? 0.45 : 0,
+        pointpos: 0,
+        marker: {
+          color,
+          symbol: "circle-open",
+          size: style.series.markerSize,
+          opacity: style.series.markerOpacity,
+        },
+        line: { color, width: style.series.lineWidth * 0.75 },
+        fillcolor: `${color}22`,
+      });
+    } else {
+      traces.push({
+        type: "violin",
+        name: column.title,
+        x,
+        y,
+        points: showPoints ? "all" : "outliers",
+        jitter: showPoints ? 0.45 : 0,
+        pointpos: 0,
+        box: { visible: true },
+        meanline: { visible: true },
+        marker: {
+          color,
+          symbol: "circle-open",
+          size: style.series.markerSize,
+          opacity: style.series.markerOpacity,
+        },
+        line: { color, width: style.series.lineWidth * 0.75 },
+        fillcolor: `${color}22`,
+      });
+    }
+  });
+
+  if (traces.length === 0) {
+    return {
+      ok: false,
+      error: "The selected columns contain no numeric values to plot.",
+    };
+  }
+
+  const groupExtents: PlotGroupExtent[] = levels.map((level, index) => ({
+    names: [level],
+    center: index,
+    top: levelCounts[index] > 0 ? levelTops[index] : 0,
+    bottom: levelCounts[index] > 0 ? levelBottoms[index] : 0,
+    mean:
+      levelCounts[index] > 0
+        ? levelSums[index] / levelCounts[index]
+        : undefined,
+    includeZero: false,
+  }));
+
+  const layout = baseLayout(
+    labelColumn.title,
+    "Value",
+    style,
+    graphTitle,
+  );
+  layout.boxmode = "group";
+  Object.assign(layout, { violinmode: "group" });
+  layout.xaxis = {
+    ...layout.xaxis,
+    type: "linear",
+    tickmode: "array",
+    tickvals: levels.map((_, index) => index),
+    ticktext: levels,
+  };
+  if (style.xAxis.autoRange) {
+    layout.xaxis.range = [-0.5, Math.max(0.5, levels.length - 0.5)];
   }
   return {
     ok: true,

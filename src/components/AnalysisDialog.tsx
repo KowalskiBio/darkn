@@ -199,6 +199,27 @@ function initialSelection(
           secondary: null,
         };
       }
+      if (def.id === "levene") {
+        return {
+          ...EMPTY_SELECTION,
+          primary: (yColumns[0] ?? first)?.id ?? null,
+          secondary: (labelColumn ?? second)?.id ?? null,
+        };
+      }
+      if (def.id === "smoothing") {
+        return {
+          ...EMPTY_SELECTION,
+          primary: (xColumn ?? first)?.id ?? null,
+          secondary: (yColumns[0] ?? second)?.id ?? null,
+        };
+      }
+      if (def.id === "signTest") {
+        return {
+          ...EMPTY_SELECTION,
+          primary: (yColumns[0] ?? first)?.id ?? null,
+          secondary: null,
+        };
+      }
       const primary =
         def.id === "linreg" || def.id === "correlate" || def.id === "nlreg"
           ? (xColumn ?? first)
@@ -676,8 +697,13 @@ export function AnalysisDialog({
               onChange={(secondary) =>
                 setSelection({ ...selection, secondary })
               }
-              allowNone={def.id === "routOutlier"}
+              allowNone={def.id === "routOutlier" || def.id === "signTest"}
             />
+            {def.id === "signTest" && (
+              <span className="field-hint">
+                Leave condition B empty for a one-sample sign test against μ.
+              </span>
+            )}
           </>
         )}
 
@@ -926,6 +952,94 @@ export function AnalysisDialog({
                   Scale to unit variance (correlation)
                 </option>
               </select>
+            </label>
+          )}
+          {def.supportsLeveneCenter && (
+            <label className="field">
+              <span className="field-label">Group center</span>
+              <select
+                value={options.leveneCenter ?? "median"}
+                onChange={(event) =>
+                  setOptions({
+                    ...options,
+                    leveneCenter:
+                      event.target.value === "mean" ? "mean" : "median",
+                  })
+                }
+              >
+                <option value="median">Median (Brown–Forsythe)</option>
+                <option value="mean">Mean (Levene)</option>
+              </select>
+            </label>
+          )}
+          {def.supportsSmoothing && (
+            <>
+              <label className="field">
+                <span className="field-label">Smoother</span>
+                <select
+                  value={options.smoothingMethod ?? "lowess"}
+                  onChange={(event) =>
+                    setOptions({
+                      ...options,
+                      smoothingMethod:
+                        event.target.value === "spline" ? "spline" : "lowess",
+                    })
+                  }
+                >
+                  <option value="lowess">LOWESS</option>
+                  <option value="spline">Cubic spline</option>
+                </select>
+              </label>
+              <label className="field">
+                <span className="field-label">LOWESS fraction</span>
+                <input
+                  type="number"
+                  min={0.05}
+                  max={1}
+                  step={0.05}
+                  value={options.smoothingFrac ?? 0.5}
+                  disabled={
+                    (options.smoothingMethod ?? "lowess") !== "lowess"
+                  }
+                  onChange={(event) =>
+                    setOptions({
+                      ...options,
+                      smoothingFrac: Number(event.target.value),
+                    })
+                  }
+                />
+              </label>
+              <label className="field">
+                <span className="field-label">Fitted points</span>
+                <input
+                  type="number"
+                  min={2}
+                  max={10000}
+                  step={1}
+                  value={options.smoothingPoints ?? 100}
+                  onChange={(event) =>
+                    setOptions({
+                      ...options,
+                      smoothingPoints: Number(event.target.value),
+                    })
+                  }
+                />
+              </label>
+            </>
+          )}
+          {def.supportsRunsMedian && (
+            <label className="checkbox-row">
+              <input
+                type="checkbox"
+                checked={options.runsMedian !== false}
+                onChange={(event) =>
+                  setOptions({
+                    ...options,
+                    runsMedian: event.target.checked,
+                  })
+                }
+              />
+              <span>Split at the median (off = split at the mean)</span>
             </label>
           )}
           {def.supportsQ && (

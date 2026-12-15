@@ -1,5 +1,6 @@
 import {
   createColumn,
+  createId,
   rowCount,
   type Cell,
   type ColumnKind,
@@ -22,6 +23,13 @@ export type ProjectAction =
   | { type: "sheet/add"; table: SheetData }
   | { type: "sheet/rename"; sheetId: string; title: string }
   | { type: "sheet/delete"; sheetId: string }
+  | {
+      type: "sheet/move";
+      sheetId: string;
+      /** Accepts named directions for the UI and numeric steps for callers. */
+      dir: "up" | "down" | -1 | 1;
+    }
+  | { type: "sheet/duplicate"; sheetId: string }
   | {
       type: "data/setCell";
       sheetId: string;
@@ -131,12 +139,81 @@ function padValues(values: Cell[], length: number): Cell[] {
 
 function addColumn(sheet: SheetData, kind: ColumnKind): SheetData {
   const resolvedKind = newColumnFor(sheet, kind);
+  const isRowLabels = sheet.tableKind === "column" && resolvedKind === "label";
   const column = createColumn(
     resolvedKind,
-    defaultColumnTitle(sheet, resolvedKind),
+    isRowLabels ? "Row labels" : defaultColumnTitle(sheet, resolvedKind),
     Array.from({ length: rowCount(sheet) }, () => null),
   );
-  return { ...sheet, columns: [...sheet.columns, column] };
+  // Row titles read best next to the row numbers, so keep the special column
+  // at the left edge of a column table. Other columns append as before.
+  return {
+    ...sheet,
+    columns: isRowLabels
+      ? [column, ...sheet.columns]
+      : [...sheet.columns, column],
+  };
+}
+
+/** Deep copy that preserves the JSON-shaped document model. */
+function cloneSheet<T extends Sheet>(sheet: T): T {
+  if (typeof structuredClone === "function") {
+    return structuredClone(sheet);
+  }
+  return JSON.parse(JSON.stringify(sheet)) as T;
+}
+
+/**
+ * Move a sheet within its own Sidebar group (Data/Results/Graphs). The sheet
+ * keeps its identity; only the order in project.sheets changes.
+ */
+function moveSheet(
+  project: Project,
+  sheetId: string,
+  dir: "up" | "down" | -1 | 1,
+): Project {
+  const index = project.sheets.findIndex((sheet) => sheet.id === sheetId);
+  if (index < 0) {
+    return project;
+  }
+  const step = dir === "up" || dir === -1 ? -1 : 1;
+  const type = project.sheets[index].type;
+  let target = index + step;
+  while (
+    target >= 0 &&
+    target < project.sheets.length &&
+    project.sheets[target].type !== type
+  ) {
+    target += step;
+  }
+  if (target < 0 || target >= project.sheets.length) {
+    return project;
+  }
+  const sheets = project.sheets.slice();
+  [sheets[index], sheets[target]] = [sheets[target], sheets[index]];
+  return { ...project, sheets };
+}
+
+/**
+ * Duplicate only the selected sheet, inserting the copy directly after it.
+ *
+ * Dependent sheets are intentionally NOT re-pointed: Results/Graphs that
+ * reference a duplicated Data table keep analysis.tableId/tableId aimed at the
+ * original table. That is correct — a duplicate is a new independent dataset,
+ * not a reason to silently move existing analyses onto it.
+ */
+function duplicateSheet(project: Project, sheetId: string): Project {
+  const index = project.sheets.findIndex((sheet) => sheet.id === sheetId);
+  if (index < 0) {
+    return project;
+  }
+  const source = project.sheets[index];
+  const copy = cloneSheet(source);
+  copy.id = createId();
+  copy.title = `${source.title} (copy)`;
+  const sheets = project.sheets.slice();
+  sheets.splice(index + 1, 0, copy);
+  return { ...project, sheets };
 }
 
 /**
@@ -253,6 +330,10 @@ export function projectReducer(
         ...project,
         sheets: project.sheets.filter((sheet) => sheet.id !== action.sheetId),
       };
+    case "sheet/move":
+      return moveSheet(project, action.sheetId, action.dir);
+    case "sheet/duplicate":
+      return duplicateSheet(project, action.sheetId);
     case "data/setCell":
       return mapDataSheet(project, action.sheetId, (sheet) => ({
         ...sheet,

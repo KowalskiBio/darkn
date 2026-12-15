@@ -208,3 +208,127 @@ describe("recompute-aware reducer", () => {
 // Ensure the runtime shape stays explicit in tests.
 const _emptyRuntime: ResultRunMap = {};
 void _emptyRuntime;
+describe("sheet organization", () => {
+  it("moves a sheet only within its own Sidebar group", () => {
+    const first = createDataTable("column", 1);
+    const second = createDataTable("column", 2);
+    const third = createDataTable("xy", 3);
+    const result: SheetResults = {
+      type: "Results",
+      id: "result-move",
+      title: "Result",
+      analysis: { method: "describe", tableId: first.id, params: {} },
+      output: null,
+    };
+    const project: Project = {
+      version: 1,
+      id: "project-move",
+      name: "Move",
+      created_at: new Date(0).toISOString(),
+      sheets: [first, result, second, third],
+    };
+
+    const movedDown = projectReducer(project, {
+      type: "sheet/move",
+      sheetId: first.id,
+      dir: "down",
+    });
+    expect(
+      movedDown.sheets
+        .filter((sheet) => sheet.type === "Data")
+        .map((sheet) => sheet.id),
+    ).toEqual([second.id, first.id, third.id]);
+    // Results keeps its slot because movement is scoped to the Data group.
+    expect(movedDown.sheets[1]).toBe(result);
+
+    const movedUp = projectReducer(movedDown, {
+      type: "sheet/move",
+      sheetId: first.id,
+      dir: "up",
+    });
+    expect(movedUp).toEqual(project);
+
+    expect(
+      projectReducer(project, {
+        type: "sheet/move",
+        sheetId: first.id,
+        dir: "up",
+      }),
+    ).toBe(project);
+    expect(
+      projectReducer(project, {
+        type: "sheet/move",
+        sheetId: "missing",
+        dir: "down",
+      }),
+    ).toBe(project);
+  });
+
+  it("duplicates a sheet with a fresh id and independent contents", () => {
+    const { project, tableId, result } = projectWithResult();
+    const next = projectReducer(project, {
+      type: "sheet/duplicate",
+      sheetId: tableId,
+    });
+
+    expect(next.sheets).toHaveLength(project.sheets.length + 1);
+    const original = next.sheets.find((sheet) => sheet.id === tableId);
+    const copy = next.sheets[1];
+    expect(copy.type).toBe("Data");
+    expect(copy.id).not.toBe(tableId);
+    expect(copy.title).toBe(`${original?.title} (copy)`);
+    expect(copy).not.toBe(original);
+    if (copy.type === "Data" && original?.type === "Data") {
+      expect(copy.columns).toEqual(original.columns);
+      expect(copy.columns).not.toBe(original.columns);
+      expect(copy.columns[0]).not.toBe(original.columns[0]);
+    }
+
+    // Duplicated Results intentionally keep pointing at the original Data
+    // table, so existing analyses do not silently move to the new dataset.
+    const resultCopyProject = projectReducer(project, {
+      type: "sheet/duplicate",
+      sheetId: result.id,
+    });
+    const resultCopy = resultCopyProject.sheets.find(
+      (sheet): sheet is SheetResults =>
+        sheet.type === "Results" && sheet.id !== result.id,
+    );
+    expect(resultCopy).toBeDefined();
+    expect(resultCopy?.analysis.tableId).toBe(tableId);
+    expect(resultCopy?.analysis).not.toBe(result.analysis);
+  });
+});
+
+describe("row labels", () => {
+  it("adds a label column at the left edge of a column table", () => {
+    const table = createDataTable("column", 1);
+    const project: Project = {
+      version: 1,
+      id: "project-row-labels",
+      name: "Row labels",
+      created_at: new Date(0).toISOString(),
+      sheets: [table],
+    };
+    const next = projectReducer(project, {
+      type: "data/addColumn",
+      sheetId: table.id,
+      kind: "label",
+    });
+    const nextTable = next.sheets[0];
+    expect(nextTable.type).toBe("Data");
+    if (nextTable.type !== "Data") {
+      throw new Error("expected a data table");
+    }
+    expect(nextTable.columns[0]).toMatchObject({
+      kind: "label",
+      title: "Row labels",
+    });
+    expect(nextTable.columns.slice(1).map((column) => column.id)).toEqual(
+      table.columns.map((column) => column.id),
+    );
+    expect(nextTable.columns[0].values).toHaveLength(
+      table.columns[0]?.values.length ?? 0,
+    );
+  });
+});

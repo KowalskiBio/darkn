@@ -71,6 +71,16 @@ run blandAltman '{"a":[5.1,4.9,5.4,5,5.2,5.3,5.6,4.8],"b":[4.8,5,5.1,5.2,5,5.4,5
 run roc '{"values":[1,2,3,4,5,6,7,8,9,10],"status":[0,0,0,0,0,1,1,1,1,1],"ciWidth":95}'
 run pca '{"columns":[{"name":"A","values":[2.5,0.5,2.2,1.9,3.1,2.3,2,1,1.5,1.1]},{"name":"B","values":[2.4,0.7,2.9,2.2,3,2.7,1.6,1.1,1.6,0.9]},{"name":"C","values":[1,0.2,0.8,0.5,1.2,0.9,0.7,0.3,0.4,0.2]}],"scale":"unit"}'
 
+# Additional comparison, assumption, smoothing and runs methods
+run anovaWelch '{"groups":[{"name":"Dose1","values":[4.9,5.2,6.1]},{"name":"Dose2","values":[8.7,9.1,8.9]},{"name":"Dose3","values":[14.2,13.8,14.6]}]}'
+run levene '{"values":[1.1,1.4,0.9,1.2,2.2,2.5,2.0,2.9,3.1,3.4,2.8,3.6],"groups":["Low","Low","Low","Low","Mid","Mid","Mid","Mid","High","High","High","High"],"center":"median"}'
+run wilcoxonOne '{"values":[1.2,2.5,2,4.1,3.3,5,8],"mu":2,"tails":2}'
+run signTest '{"a":[1.2,2.3,2.3,4.5,5.1],"b":[1,2,2.3,4,5.5]}'
+run signTest '{"a":[1,2,3,4,5],"mu":3}'
+run smoothing '{"x":[4,1,3,2,5],"y":[40,10,30,20,55],"method":"lowess","frac":0.5,"points":9}'
+run smoothing '{"x":[4,1,3,2,5],"y":[40,10,30,20,55],"method":"spline","points":9}'
+run runsTest '{"values":[1,1,1,1,1,0,0,0,0,0]}'
+
 # Regression diagnostics + Results-style chaining ----------------------------
 # Run linreg through the protocol, verify every diagnostics array against
 # base R, then feed its residuals into normality and compare the Shapiro p

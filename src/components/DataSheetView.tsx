@@ -20,6 +20,9 @@ export function DataSheetView({
   onAddGraph,
 }: DataSheetViewProps) {
   const hasX = sheet.columns.some((column) => column.kind === "x");
+  const hasRowLabels = sheet.columns.some(
+    (column) => column.kind === "label",
+  );
   const canAnalyze = sheet.columns.length > 0;
 
   const addColumn = (kind: ColumnKind) => {
@@ -76,9 +79,23 @@ export function DataSheetView({
           </>
         )}
         {sheet.tableKind === "column" && (
-          <button type="button" onClick={() => addColumn("y")}>
-            + Group column
-          </button>
+          <>
+            <button type="button" onClick={() => addColumn("y")}>
+              + Group column
+            </button>
+            <button
+              type="button"
+              onClick={() => addColumn("label")}
+              disabled={hasRowLabels}
+              title={
+                hasRowLabels
+                  ? "This table already has a row-labels column"
+                  : "Add a row-titles column used as the categorical X axis"
+              }
+            >
+              + Row labels
+            </button>
+          </>
         )}
         {sheet.tableKind === "multiVariable" && (
           <>

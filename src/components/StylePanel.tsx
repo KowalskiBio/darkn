@@ -797,6 +797,19 @@ export function StylePanel({
             })
           }
         />
+        {(spec.graphType === "bar" ||
+          spec.graphType === "box" ||
+          spec.graphType === "violin") && (
+          <CheckField
+            label={
+              spec.graphType === "bar"
+                ? "Show points over bars"
+                : "Show data points (jittered)"
+            }
+            checked={style.showPoints === true}
+            onChange={(checked) => patchStyle({ showPoints: checked })}
+          />
+        )}
       </Section>
 
       <Section title="Error bars">
@@ -859,6 +872,14 @@ export function StylePanel({
           checked={style.legend.show}
           onChange={(checked) =>
             patchStyle({ legend: { ...style.legend, show: checked } })
+          }
+        />
+        <TextField
+          label="Legend title"
+          value={style.legend.title ?? ""}
+          placeholder="None"
+          onChange={(value) =>
+            patchStyle({ legend: { ...style.legend, title: value } })
           }
         />
         <SelectField

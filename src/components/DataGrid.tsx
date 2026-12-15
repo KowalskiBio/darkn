@@ -234,7 +234,9 @@ export function DataGrid({ sheet, dispatch }: DataGridProps) {
                   </button>
                 </div>
                 <span className={`column-kind kind-${column.kind}`}>
-                  {column.kind}
+                  {sheet.tableKind === "column" && column.kind === "label"
+                    ? "row labels"
+                    : column.kind}
                 </span>
               </th>
             ))}
@@ -246,7 +248,15 @@ export function DataGrid({ sheet, dispatch }: DataGridProps) {
             <tr key={rowIndex}>
               <td className="row-number">{rowIndex + 1}</td>
               {sheet.columns.map((column, columnIndex) => (
-                <td key={column.id} className="data-cell">
+                <td
+                  key={column.id}
+                  className={`data-cell ${
+                    sheet.tableKind === "column" &&
+                    column.kind === "label"
+                      ? "row-label-cell"
+                      : ""
+                  }`.trim()}
+                >
                   <CellInput
                     value={column.values[rowIndex]}
                     onCommit={(value) =>

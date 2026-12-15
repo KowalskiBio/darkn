@@ -4,6 +4,7 @@ import {
   createDefaultGraphStyle,
   groupYByX,
   replicateErrorAmount,
+  resolveGraphStyle,
   resolveYError,
   withYError,
   type YErrorMode,
@@ -218,5 +219,229 @@ describe("XY replicate error bars", () => {
     });
     const trace = successfulTrace(spec, table, project);
     expect(trace.error_y).toBeUndefined();
+  });
+});
+interface RowLabelTrace {
+  type?: string;
+  name?: string;
+  x?: number[];
+  y?: (number | null)[];
+  showlegend?: boolean;
+  boxpoints?: string;
+  points?: string;
+  jitter?: number;
+}
+
+interface RowLabelLayout {
+  boxmode?: string;
+  xaxis?: {
+    type?: string;
+    tickvals?: number[];
+    ticktext?: string[];
+  };
+  legend?: {
+    title?: { text?: string };
+  };
+  margin?: { t?: number };
+}
+
+function rowLabelFixture(graphType: "bar" | "box" | "violin"): {
+  spec: GraphSpec;
+  table: SheetData;
+  project: Project;
+} {
+  const table: SheetData = {
+    type: "Data",
+    id: "column-table",
+    title: "Column table",
+    tableKind: "column",
+    columns: [
+      {
+        id: "labels",
+        title: "Treatment",
+        kind: "label",
+        values: ["Control", "Drug", "Vehicle"],
+      },
+      {
+        id: "a",
+        title: "Mouse A",
+        kind: "y",
+        values: [1, 10, 4],
+      },
+      {
+        id: "b",
+        title: "Mouse B",
+        kind: "y",
+        values: [2, 20, 8],
+      },
+    ],
+  };
+  const spec: GraphSpec = {
+    graphType,
+    xColumnId: null,
+    yColumnIds: ["a", "b"],
+    timeColumnId: null,
+    statusColumnId: null,
+    groupColumnId: "labels",
+    linkedResultId: null,
+    survival: null,
+    style: createDefaultGraphStyle(),
+  };
+  const project: Project = {
+    version: 1,
+    id: "project-row-labels",
+    name: "Row labels",
+    created_at: new Date(0).toISOString(),
+    sheets: [table],
+  };
+  return { spec, table, project };
+}
+
+function successfulModel(
+  spec: GraphSpec,
+  table: SheetData,
+  project: Project,
+): { data: RowLabelTrace[]; layout: RowLabelLayout } {
+  const result = buildPlotModel(spec, table, project);
+  expect(result.ok).toBe(true);
+  if (!result.ok) {
+    throw new Error("expected a plot model");
+  }
+  return {
+    data: result.model.data as unknown as RowLabelTrace[],
+    layout: result.model.layout as RowLabelLayout,
+  };
+}
+
+describe("column table row labels", () => {
+  it("uses each row label as the bar category with one series per value column", () => {
+    const { spec, table, project } = rowLabelFixture("bar");
+    const { data, layout } = successfulModel(spec, table, project);
+
+    expect(data).toHaveLength(2);
+    expect(data.map((trace) => trace.name)).toEqual(["Mouse A", "Mouse B"]);
+    expect(data.map((trace) => trace.y)).toEqual([
+      [1, 10, 4],
+      [2, 20, 8],
+    ]);
+    expect(data[0].x).toHaveLength(3);
+    expect(data[1].x).toHaveLength(3);
+    // Series sit side-by-side inside each row's category slot.
+    expect(data[0].x?.[0]).toBeLessThan(0);
+    expect(data[1].x?.[0]).toBeGreaterThan(0);
+    expect(data[0].x?.[1]).toBeCloseTo((data[0].x?.[0] ?? 0) + 1, 12);
+
+    expect(layout.xaxis?.type).toBe("linear");
+    expect(layout.xaxis?.tickvals).toEqual([0, 1, 2]);
+    expect(layout.xaxis?.ticktext).toEqual([
+      "Control",
+      "Drug",
+      "Vehicle",
+    ]);
+  });
+
+  it("falls back to the first label column for older specs without groupColumnId", () => {
+    const { spec, table, project } = rowLabelFixture("bar");
+    const { layout } = successfulModel(
+      { ...spec, groupColumnId: null },
+      table,
+      project,
+    );
+    expect(layout.xaxis?.ticktext).toEqual([
+      "Control",
+      "Drug",
+      "Vehicle",
+    ]);
+  });
+
+  it("aggregates repeated row labels into box categories", () => {
+    const { spec, table, project } = rowLabelFixture("box");
+    const repeated: SheetData = {
+      ...table,
+      columns: table.columns.map((column) =>
+        column.id === "labels"
+          ? { ...column, values: ["Control", "Control", "Drug"] }
+          : column,
+      ),
+    };
+    const { data, layout } = successfulModel(spec, repeated, project);
+
+    expect(data).toHaveLength(2);
+    expect(data[0].x).toEqual([0, 0, 1]);
+    expect(data[0].y).toEqual([1, 10, 4]);
+    expect(layout.boxmode).toBe("group");
+    expect(layout.xaxis?.ticktext).toEqual(["Control", "Drug"]);
+  });
+
+  it("adds raw points over bars and all box/violin points when enabled", () => {
+    const barFixture = rowLabelFixture("bar");
+    const barSpec: GraphSpec = {
+      ...barFixture.spec,
+      style: {
+        ...createDefaultGraphStyle(),
+        showPoints: true,
+      },
+    };
+    const bar = successfulModel(
+      barSpec,
+      barFixture.table,
+      barFixture.project,
+    );
+    const barOverlay = bar.data[bar.data.length - 1];
+    expect(barOverlay.type).toBe("scatter");
+    expect(barOverlay.showlegend).toBe(false);
+    expect(barOverlay.y).toEqual([1, 10, 4, 2, 20, 8]);
+
+    const boxFixture = rowLabelFixture("box");
+    const box = successfulModel(
+      {
+        ...boxFixture.spec,
+        style: {
+          ...createDefaultGraphStyle(),
+          showPoints: true,
+        },
+      },
+      boxFixture.table,
+      boxFixture.project,
+    );
+    expect(box.data[0].boxpoints).toBe("all");
+    expect(box.data[0].jitter).toBeGreaterThan(0);
+
+    const violinFixture = rowLabelFixture("violin");
+    const violin = successfulModel(
+      {
+        ...violinFixture.spec,
+        style: {
+          ...createDefaultGraphStyle(),
+          showPoints: true,
+        },
+      },
+      violinFixture.table,
+      violinFixture.project,
+    );
+    expect(violin.data[0].points).toBe("all");
+  });
+
+  it("renders a legend title and reserves top space to avoid title overlap", () => {
+    const { spec, table, project } = rowLabelFixture("bar");
+    const style = {
+      ...createDefaultGraphStyle(),
+      title: { show: true, text: "Figure 1", subtitle: "Mean response" },
+      legend: {
+        show: true,
+        position: "top" as const,
+        fontSize: 11,
+        title: "Series",
+      },
+    };
+    const withStyle: GraphSpec = { ...spec, style };
+    const { layout } = successfulModel(withStyle, table, project);
+    expect(layout.legend?.title?.text).toBe("Series");
+    // title + subtitle + legend heading all need clearance.
+    expect(layout.margin?.t).toBeGreaterThanOrEqual(112);
+
+    const reloaded = parseGraphSpec(JSON.parse(JSON.stringify(withStyle)));
+    expect(resolveGraphStyle(reloaded).legend.title).toBe("Series");
+    expect(resolveGraphStyle(reloaded).showPoints).toBe(false);
   });
 });

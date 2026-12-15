@@ -16,6 +16,8 @@ interface SidebarProps {
   onSelect: (sheet: Sheet) => void;
   onRename: (sheetId: string, title: string) => void;
   onDelete: (sheet: Sheet) => void;
+  onMove: (sheetId: string, dir: "up" | "down") => void;
+  onDuplicate: (sheet: Sheet) => void;
 }
 
 function sheetBadge(sheet: Sheet): string {
@@ -47,6 +49,8 @@ interface SheetGroupProps {
   onSelect: (sheet: Sheet) => void;
   onRename: (sheetId: string, title: string) => void;
   onDelete: (sheet: Sheet) => void;
+  onMove: (sheetId: string, dir: "up" | "down") => void;
+  onDuplicate: (sheet: Sheet) => void;
 }
 
 function SheetGroup({
@@ -56,6 +60,8 @@ function SheetGroup({
   onSelect,
   onRename,
   onDelete,
+  onMove,
+  onDuplicate,
 }: SheetGroupProps) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
@@ -76,7 +82,7 @@ function SheetGroup({
     <section className="sheet-group">
       <h2>{label}</h2>
       <ul className="sheet-list">
-        {sheets.map((sheet) => (
+        {sheets.map((sheet, index) => (
           <li key={sheet.id}>
             {editingId === sheet.id ? (
               <input
@@ -115,15 +121,46 @@ function SheetGroup({
                   <span className="sheet-title">{sheet.title}</span>
                   <span className="sheet-kind">{sheetBadge(sheet)}</span>
                 </button>
-                <button
-                  type="button"
-                  className="sheet-delete"
-                  aria-label={`Delete ${sheet.title}`}
-                  title="Delete sheet"
-                  onClick={() => onDelete(sheet)}
-                >
-                  ×
-                </button>
+                <span className="sheet-item-actions">
+                  <button
+                    type="button"
+                    className="sheet-move"
+                    aria-label={`Move ${sheet.title} up`}
+                    title="Move up"
+                    disabled={index === 0}
+                    onClick={() => onMove(sheet.id, "up")}
+                  >
+                    ↑
+                  </button>
+                  <button
+                    type="button"
+                    className="sheet-move"
+                    aria-label={`Move ${sheet.title} down`}
+                    title="Move down"
+                    disabled={index === sheets.length - 1}
+                    onClick={() => onMove(sheet.id, "down")}
+                  >
+                    ↓
+                  </button>
+                  <button
+                    type="button"
+                    className="sheet-duplicate"
+                    aria-label={`Duplicate sheet ${sheet.title}`}
+                    title="Duplicate sheet"
+                    onClick={() => onDuplicate(sheet)}
+                  >
+                    ⧉
+                  </button>
+                  <button
+                    type="button"
+                    className="sheet-delete"
+                    aria-label={`Delete ${sheet.title}`}
+                    title="Delete sheet"
+                    onClick={() => onDelete(sheet)}
+                  >
+                    ×
+                  </button>
+                </span>
               </div>
             )}
           </li>
@@ -139,6 +176,8 @@ export function Sidebar({
   onSelect,
   onRename,
   onDelete,
+  onMove,
+  onDuplicate,
 }: SidebarProps) {
   return (
     <aside className="sidebar">
@@ -149,6 +188,8 @@ export function Sidebar({
         onSelect={onSelect}
         onRename={onRename}
         onDelete={onDelete}
+        onMove={onMove}
+        onDuplicate={onDuplicate}
       />
       <SheetGroup
         label="Results"
@@ -157,6 +198,8 @@ export function Sidebar({
         onSelect={onSelect}
         onRename={onRename}
         onDelete={onDelete}
+        onMove={onMove}
+        onDuplicate={onDuplicate}
       />
       <SheetGroup
         label="Graphs"
@@ -165,6 +208,8 @@ export function Sidebar({
         onSelect={onSelect}
         onRename={onRename}
         onDelete={onDelete}
+        onMove={onMove}
+        onDuplicate={onDuplicate}
       />
     </aside>
   );
