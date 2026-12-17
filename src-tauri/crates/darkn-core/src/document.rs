@@ -16,6 +16,17 @@ fn default_version() -> u32 {
     FORMAT_VERSION
 }
 
+/// A reusable custom nonlinear-fit equation. The formula is expressed in
+/// terms of `x`; every other identifier is a fitted parameter.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EquationDef {
+    pub id: String,
+    pub name: String,
+    pub equation: String,
+    pub created_at: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Project {
     #[serde(default = "default_version")]
@@ -25,6 +36,8 @@ pub struct Project {
     pub created_at: String,
     #[serde(default)]
     pub sheets: Vec<Sheet>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub equations: Vec<EquationDef>,
 }
 
 impl Project {
@@ -36,6 +49,7 @@ impl Project {
             name: name.into(),
             created_at: Utc::now().to_rfc3339(),
             sheets: vec![Sheet::Data(SheetData::empty_column_table("Table 1"))],
+            equations: Vec::new(),
         }
     }
 }
@@ -203,6 +217,41 @@ mod tests {
         assert_eq!(decoded.name, "Test");
         assert_eq!(decoded.sheets.len(), 1);
         assert!(matches!(decoded.sheets[0], Sheet::Data(_)));
+    }
+
+    #[test]
+    fn project_equations_default_and_roundtrip() {
+        // Documents written before custom equations existed stay readable.
+        let legacy: Project = serde_json::from_value(json!({
+            "version": 1,
+            "id": "project-1",
+            "name": "Legacy",
+            "created_at": "2024-01-01T00:00:00Z",
+            "sheets": [],
+        }))
+        .unwrap();
+        assert!(legacy.equations.is_empty());
+        assert!(serde_json::to_value(&legacy).unwrap().get("equations").is_none());
+
+        let mut project = Project::new("Equations");
+        project.equations.push(EquationDef {
+            id: "eq-1".into(),
+            name: "Michaelis–Menten".into(),
+            equation: "Vmax * x / (Km + x)".into(),
+            created_at: "2024-02-03T04:05:06Z".into(),
+        });
+        let encoded = serde_json::to_value(&project).unwrap();
+        assert_eq!(
+            encoded["equations"],
+            json!([{
+                "id": "eq-1",
+                "name": "Michaelis–Menten",
+                "equation": "Vmax * x / (Km + x)",
+                "createdAt": "2024-02-03T04:05:06Z",
+            }])
+        );
+        let decoded: Project = serde_json::from_value(encoded).unwrap();
+        assert_eq!(decoded.equations, project.equations);
     }
 
     #[test]

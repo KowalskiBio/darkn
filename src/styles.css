@@ -2052,3 +2052,93 @@ button:focus-visible {
 .tour-footer-spacer {
   flex: 1;
 }
+
+/* ---------------------- custom equation manager ----------------------- */
+
+.equation-manager {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.equation-manager code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.equation-toolbar {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.equation-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 14px;
+  background: var(--panel-subtle, transparent);
+}
+
+.equation-editor h3,
+.equation-test h4 {
+  margin: 0;
+}
+
+.equation-editor-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.equation-formula {
+  display: block;
+  max-height: 88px;
+  overflow: auto;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+
+.equation-test {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+}
+
+.equation-starts {
+  margin-top: 2px;
+}
+
+.equation-test-result {
+  overflow-x: auto;
+}
+
+.equation-test-result p {
+  margin: 0 0 8px;
+}
+
+.equation-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.equation-table th,
+.equation-table td {
+  padding: 7px 8px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.equation-table thead th {
+  color: var(--text-muted);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}

@@ -245,6 +245,112 @@ describe("XML table import", () => {
     ]);
   });
 
+  it("reports whether tables contain replicate subcolumns", () => {
+    const tables = parseXmlTables(XML_FIXTURE);
+    expect(tables[0]?.hasSubcolumns).toBe(true);
+    expect(tables[1]?.hasSubcolumns).toBe(false);
+  });
+
+  it("aggregates replicates to row-wise mean and sample SD on request", () => {
+    const table = parseXmlTables(XML_FIXTURE, {
+      aggregateReplicates: true,
+    })[0];
+    expect(table).toBeDefined();
+    if (table === undefined) {
+      return;
+    }
+    expect(table.headers).toEqual([
+      "X",
+      "Response (mean)",
+      "Response (SD)",
+    ]);
+    expect(table.kinds).toEqual(["x", "y", "y"]);
+    expect(table.rows.map((row) => row.slice(0, 2))).toEqual([
+      ["0", "1.6"],
+      ["1", "2.6"],
+      ["2", "3.7"],
+    ]);
+    expect(Number(table.rows[0]?.[2])).toBeCloseTo(Math.sqrt(0.02), 12);
+    expect(Number(table.rows[1]?.[2])).toBeCloseTo(Math.sqrt(0.02), 12);
+    expect(table.rows[2]?.[2]).toBe("");
+
+    const sheet = buildDataSheet(table, {
+      title: table.title,
+      tableKind: table.tableKind,
+      kinds: table.kinds,
+    });
+    expect(sheet.columns.map((column) => column.title)).toEqual([
+      "X",
+      "Response (mean)",
+      "Response (SD)",
+    ]);
+    expect(columnValues(sheet, 1)).toEqual([1.6, 2.6, 3.7]);
+    const sds = columnValues(sheet, 2);
+    expect(sds[0]).toBeCloseTo(Math.sqrt(0.02), 12);
+    expect(sds[1]).toBeCloseTo(Math.sqrt(0.02), 12);
+    expect(sds[2]).toBeNull();
+  });
+
+  it("turns empty replicate groups into null mean and SD cells", () => {
+    const xml = `<Table>
+      <Title>Replicates</Title>
+      <Column>
+        <Title>Response</Title>
+        <Subcolumn><d></d><d>5</d><d>3</d></Subcolumn>
+        <Subcolumn><d> </d><d>7</d><d></d></Subcolumn>
+      </Column>
+    </Table>`;
+    const table = parseXmlTables(xml, { aggregateReplicates: true })[0];
+    expect(table).toBeDefined();
+    if (table === undefined) {
+      return;
+    }
+    expect(table.rows[0]).toEqual(["", ""]);
+    expect(table.rows[1]?.[0]).toBe("6");
+    expect(Number(table.rows[1]?.[1])).toBeCloseTo(Math.sqrt(2), 12);
+    expect(table.rows[2]).toEqual(["3", ""]);
+    const sheet = buildDataSheet(table, {
+      title: table.title,
+      tableKind: table.tableKind,
+      kinds: table.kinds,
+    });
+    expect(columnValues(sheet, 0)).toEqual([null, 6, 3]);
+    const sds = columnValues(sheet, 1);
+    expect(sds[0]).toBeNull();
+    expect(sds[1]).toBeCloseTo(Math.sqrt(2), 12);
+    expect(sds[2]).toBeNull();
+  });
+
+  it("keeps an X parent aggregate as x and its SD as y", () => {
+    const xml = `<Table>
+      <Title>XY replicates</Title>
+      <Column>
+        <Title>X</Title>
+        <Subcolumn><d>1</d></Subcolumn>
+        <Subcolumn><d>3</d></Subcolumn>
+      </Column>
+      <Column>
+        <Title>Y</Title>
+        <Subcolumn><d>2</d></Subcolumn>
+        <Subcolumn><d>4</d></Subcolumn>
+      </Column>
+    </Table>`;
+    const table = parseXmlTables(xml, { aggregateReplicates: true })[0];
+    expect(table).toBeDefined();
+    expect(table?.headers).toEqual([
+      "X (mean)",
+      "X (SD)",
+      "Y (mean)",
+      "Y (SD)",
+    ]);
+    expect(table?.kinds).toEqual(["x", "y", "y", "y"]);
+    expect(table?.tableKind).toBe("xy");
+    expect(table?.rows[0]?.[0]).toBe("2");
+    expect(Number(table?.rows[0]?.[1])).toBeCloseTo(Math.sqrt(2), 12);
+    expect(table?.rows[0]?.[2]).toBe("3");
+    expect(Number(table?.rows[0]?.[3])).toBeCloseTo(Math.sqrt(2), 12);
+  });
+
   it("turns missing subcolumn entries into null cells", () => {
     const table = parseXmlTables(XML_FIXTURE)[0];
     expect(table).toBeDefined();

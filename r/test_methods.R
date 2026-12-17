@@ -2200,6 +2200,136 @@ run_test("allostericSigmoid", {
   )
 })
 
+# customFit -------------------------------------------------------------------
+run_test("customFit", {
+  ctrl <- nls.control(maxiter = 200, tol = 1e-8, minFactor = 1 / 2^20,
+                      printEval = FALSE, warnOnly = FALSE)
+
+  # Michaelis-Menten: compare a validated custom formula with base nls().
+  x <- c(0, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20)
+  y <- c(0, 1.8, 3.3, 8, 17, 31, 55, 70, 83)
+  ref <- nls(y ~ Vmax * x / (Km + x), start = list(Vmax = 100, Km = 5),
+             control = ctrl)
+  res <- dispatch("customFit", list(
+    x = x, y = y, equation = "Vmax * x / (Km + x)",
+    starts = list(Vmax = 100, Km = 5), ciWidth = 95
+  ))
+  assert_chr(res$model, "custom", "custom model")
+  assert_chr(res$equation, "Vmax * x / (Km + x)", "equation echo")
+  assert_chr(vapply(res$params, function(z) as.character(z$name), character(1)),
+             c("Vmax", "Km"), "parameter order")
+  assert_close(vapply(res$params, function(z) as.numeric(z$estimate), numeric(1)),
+               unname(coef(ref)), "custom estimates", tol = 1e-5)
+  assert_close(vapply(res$params, function(z) as.numeric(z$se), numeric(1)),
+               unname(summary(ref)$coefficients[, 2]), "custom SE", tol = 1e-4)
+  ci <- suppressWarnings(confint(ref, level = 0.95))
+  assert_close(vapply(res$params, function(z) as.numeric(z$ciLow), numeric(1)),
+               unname(ci[, 1]), "custom CI low", tol = 1e-3)
+  assert_close(vapply(res$params, function(z) as.numeric(z$ciHigh), numeric(1)),
+               unname(ci[, 2]), "custom CI high", tol = 1e-3)
+  assert_close(res$fitted, unname(fitted(ref)), "custom fitted", tol = 1e-5)
+  assert_close(res$residuals, unname(residuals(ref)),
+               "custom residuals", tol = 1e-5)
+  assert_close(res$r2, 1 - sum(residuals(ref)^2) / sum((y - mean(y))^2),
+               "custom r2", tol = 1e-6)
+  assert_true(res$converged, "custom converged")
+  assert_true(is.numeric(res$iterations), "iterations reported")
+  assert_true(!is.null(res$diagnostics), "custom diagnostics")
+  assert_close(res$diagnostics$fitted, unname(fitted(ref)),
+               "diagnostic fitted", tol = 1e-5)
+  assert_close(res$diagnostics$residuals, unname(residuals(ref)),
+               "diagnostic residuals", tol = 1e-5)
+
+  # No starts supplied: the all-1/default-start path must still fit.
+  default_start <- dispatch("customFit", list(
+    x = x, y = y, equation = "Vmax * x / (Km + x)"
+  ))
+  assert_true(default_start$converged, "default starts converge")
+  assert_close(
+    vapply(default_start$params, function(z) as.numeric(z$estimate), numeric(1)),
+    unname(coef(ref)), "default-start estimates", tol = 1e-4
+  )
+
+  # A linear custom equation should agree with ordinary least squares.
+  xlin <- 1:8
+  ylin <- c(2.1, 4.0, 6.2, 7.9, 10.1, 11.8, 14.2, 15.9)
+  lm_ref <- lm(ylin ~ xlin)
+  lin <- dispatch("customFit", list(
+    x = xlin, y = ylin, equation = "intercept + slope * x",
+    starts = list(intercept = 0, slope = 1), ciWidth = 95
+  ))
+  lin_est <- vapply(lin$params, function(z) as.numeric(z$estimate), numeric(1))
+  names(lin_est) <- vapply(lin$params, function(z) as.character(z$name),
+                           character(1))
+  assert_close(unname(lin_est[c("intercept", "slope")]),
+               unname(coef(lm_ref)), "linear custom estimates", tol = 1e-5)
+  assert_close(lin$r2, summary(lm_ref)$r.squared,
+               "linear custom r2", tol = 1e-6)
+
+  # A parameter may be named `y`; it must not collide with the nls response.
+  yp <- dispatch("customFit", list(
+    x = xlin, y = 2 * xlin, equation = "y * x", starts = list(y = 1)
+  ))
+  assert_chr(vapply(yp$params, function(z) as.character(z$name), character(1)),
+             "y", "y parameter name")
+  assert_close(as.numeric(yp$params[[1L]]$estimate), 2,
+               "y parameter estimate", tol = 1e-6)
+})
+
+run_test("customFit equation validation", {
+  x <- 1:6
+  y <- c(1.1, 2.0, 2.9, 4.2, 5.1, 6.2)
+  expect_token <- function(equation, token) {
+    msg <- tryCatch({
+      dispatch("customFit", list(x = x, y = y, equation = equation))
+      NA_character_
+    }, error = function(e) conditionMessage(e))
+    if (is.na(msg) || !grepl(token, msg, fixed = TRUE)) {
+      stop(sprintf("equation [%s] did not report token [%s]: %s",
+                   equation, token, msg), call. = FALSE)
+    }
+    invisible(TRUE)
+  }
+
+  cases <- list(
+    list('system("x")', "system"),
+    list('eval(parse(text = "1 + 1"))', "eval"),
+    list("x ~ y", "~"),
+    list("x <- 1", "<-"),
+    list("`+` (1, 2)", "`"),
+    list('"x" + 1', '"x"'),
+    list("log(x, base = 2)", "base"),
+    list("x + exp", "exp"),
+    list("x + ...", "..."),
+    list("x + ..1", "..1"),
+    list("x ** 2", "**"),
+    list("if (x > 0) x else 1", "if"),
+    list("x + unknown_fn(x)", "unknown_fn"),
+    list("x + exp(x, 2)", "exp")
+  )
+  for (case in cases) {
+    expect_token(case[[1L]], case[[2L]])
+  }
+
+  assert_error(
+    dispatch("customFit", list(
+      x = x, y = y, equation = "a + b*x", starts = list(nope = 1)
+    )),
+    "unknown start parameter"
+  )
+  assert_error(
+    dispatch("customFit", list(
+      x = x, y = y, equation = "a + b*x", starts = list(a = NA_real_)
+    )),
+    "non-finite start"
+  )
+  assert_error(
+    dispatch("customFit", list(x = c(1, 1, 1), y = 1:3,
+                               equation = "a + b*x")),
+    "one distinct x"
+  )
+})
+
 # Results-sheet chaining aliases ---------------------------------------------
 run_test("chain parameter aliases", {
   x <- c(1, 2, 3, 4, 5, 6, 7, 8)

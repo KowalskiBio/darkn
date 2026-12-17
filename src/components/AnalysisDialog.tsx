@@ -6,6 +6,7 @@ import {
   analysisSourceFor,
   buildAnalysisRequest,
   buildChainedAnalysisRequest,
+  customEquationParameterNames,
   isChainableMethod,
   methodById,
   numericArrayFields,
@@ -18,7 +19,12 @@ import {
   type MethodDef,
   type ResultArrayField,
 } from "../lib/analysis";
-import { createId, type SheetData, type SheetResults } from "../lib/model";
+import {
+  createId,
+  type EquationDef,
+  type SheetData,
+  type SheetResults,
+} from "../lib/model";
 import { errorMessage, rInvoke } from "../lib/tauri";
 import { ColumnChecklist, ColumnSelect } from "./ColumnPicker";
 import { Modal } from "./Modal";
@@ -31,6 +37,8 @@ interface AnalysisDialogProps {
    * callers keep compiling.
    */
   results?: SheetResults[];
+  /** Project-level custom nonlinear-fit equations. */
+  equations?: EquationDef[];
   onClose: () => void;
   onCreated: (sheet: SheetResults, warnings: string[]) => void;
 }
@@ -38,6 +46,7 @@ interface AnalysisDialogProps {
 type SourceMode = "columns" | "results";
 
 const EMPTY_RESULTS: SheetResults[] = [];
+const EMPTY_EQUATIONS: EquationDef[] = [];
 
 function finiteCount(field: ResultArrayField): number {
   let count = 0;
@@ -443,10 +452,12 @@ function initialSelection(
 export function AnalysisDialog({
   table,
   results: resultsProp,
+  equations: equationsProp,
   onClose,
   onCreated,
 }: AnalysisDialogProps) {
   const results = resultsProp ?? EMPTY_RESULTS;
+  const equations = equationsProp ?? EMPTY_EQUATIONS;
   const [methodId, setMethodId] = useState<string>("describe");
   const def = methodById(methodId) ?? METHODS[0];
   const [sourceMode, setSourceMode] = useState<SourceMode>("columns");
@@ -669,7 +680,13 @@ export function AnalysisDialog({
         tableId = selectedResult.analysis.tableId;
         chained = true;
       } else {
-        request = buildAnalysisRequest(def, table, selection, options);
+        request = buildAnalysisRequest(
+          def,
+          table,
+          selection,
+          options,
+          equations,
+        );
         sourceTitle = table.title;
         tableId = table.id;
         chained = false;
@@ -704,6 +721,59 @@ export function AnalysisDialog({
     } finally {
       setRunning(false);
     }
+  };
+
+  const customModel =
+    def.id === "nlreg" &&
+    (options.nlregModelExtended ?? options.nlregModel) === "custom";
+  const selectedEquation = equations.find(
+    (entry) => entry.id === options.customEquationId,
+  );
+  const customEquation = customModel
+    ? (selectedEquation?.equation ?? options.customEquation ?? "")
+    : "";
+  const customParameterInfo = useMemo(() => {
+    if (!customModel || customEquation.trim() === "") {
+      return { names: [] as string[], error: "" };
+    }
+    try {
+      return {
+        names: customEquationParameterNames(customEquation),
+        error: "",
+      };
+    } catch (error: unknown) {
+      return {
+        names: [] as string[],
+        error: error instanceof Error ? error.message : String(error),
+      };
+    }
+  }, [customModel, customEquation]);
+
+  const chooseCustomEquation = (id: string) => {
+    const selected = equations.find((entry) => entry.id === id);
+    setOptions({
+      ...options,
+      customEquationId: id === "" ? undefined : id,
+      customEquation: selected?.equation,
+      customStarts: undefined,
+    });
+    setError(null);
+  };
+
+  const setCustomStart = (name: string, raw: string) => {
+    const starts = { ...(options.customStarts ?? {}) };
+    if (raw.trim() === "") {
+      delete starts[name];
+    } else {
+      const value = Number(raw);
+      if (Number.isFinite(value)) {
+        starts[name] = value;
+      }
+    }
+    setOptions({
+      ...options,
+      customStarts: Object.keys(starts).length > 0 ? starts : undefined,
+    });
   };
 
   return (
@@ -966,47 +1036,116 @@ export function AnalysisDialog({
 
         <div className="parameter-grid">
           {def.supportsNlregModel && (
-            <label className="field">
-              <span className="field-label">Model</span>
-              <select
-                value={options.nlregModelExtended ?? options.nlregModel}
-                onChange={(event) => {
-                  const model = event.target
-                    .value as NonNullable<
-                    AnalysisOptions["nlregModelExtended"]
-                  >;
-                  if (
-                    model === "quadratic" ||
-                    model === "gaussian" ||
-                    model === "twoPhaseDecay" ||
-                    model === "twoSiteBinding" ||
-                    model === "allostericSigmoid"
-                  ) {
-                    setOptions({
-                      ...options,
-                      nlregModelExtended: model,
-                    });
-                  } else {
-                    setOptions({
-                      ...options,
-                      nlregModel: model,
-                      nlregModelExtended: undefined,
-                    });
-                  }
-                }}
-              >
-                <option value="fourPL">Four-parameter logistic (4PL)</option>
-                <option value="exponentialDecay">Exponential decay</option>
-                <option value="oneSiteBinding">One-site binding</option>
-                <option value="quadratic">Quadratic</option>
-                <option value="gaussian">Gaussian</option>
-                <option value="twoPhaseDecay">Two-phase decay</option>
-                <option value="twoSiteBinding">Two-site binding</option>
-                <option value="allostericSigmoid">
-                  Allosteric sigmoid (Hill)
-                </option>
-              </select>
-            </label>
+            <>
+              <label className="field">
+                <span className="field-label">Model</span>
+                <select
+                  value={options.nlregModelExtended ?? options.nlregModel}
+                  onChange={(event) => {
+                    const model = event.target.value as NonNullable<
+                      AnalysisOptions["nlregModelExtended"]
+                    >;
+                    if (model === "custom") {
+                      const first = equations[0];
+                      setOptions({
+                        ...options,
+                        nlregModelExtended: "custom",
+                        customEquationId:
+                          options.customEquationId ?? first?.id,
+                        customEquation:
+                          options.customEquation ?? first?.equation,
+                        customStarts: undefined,
+                      });
+                    } else if (
+                      model === "quadratic" ||
+                      model === "gaussian" ||
+                      model === "twoPhaseDecay" ||
+                      model === "twoSiteBinding" ||
+                      model === "allostericSigmoid"
+                    ) {
+                      setOptions({
+                        ...options,
+                        nlregModelExtended: model,
+                      });
+                    } else {
+                      setOptions({
+                        ...options,
+                        nlregModel: model,
+                        nlregModelExtended: undefined,
+                      });
+                    }
+                  }}
+                >
+                  <option value="fourPL">Four-parameter logistic (4PL)</option>
+                  <option value="exponentialDecay">Exponential decay</option>
+                  <option value="oneSiteBinding">One-site binding</option>
+                  <option value="quadratic">Quadratic</option>
+                  <option value="gaussian">Gaussian</option>
+                  <option value="twoPhaseDecay">Two-phase decay</option>
+                  <option value="twoSiteBinding">Two-site binding</option>
+                  <option value="allostericSigmoid">
+                    Allosteric sigmoid (Hill)
+                  </option>
+                  <option value="custom">Custom…</option>
+                </select>
+              </label>
+              {customModel && (
+                <>
+                  <label className="field">
+                    <span className="field-label">Project equation</span>
+                    <select
+                      value={options.customEquationId ?? ""}
+                      onChange={(event) =>
+                        chooseCustomEquation(event.target.value)
+                      }
+                    >
+                      <option value="">Choose an equation…</option>
+                      {options.customEquationId !== undefined &&
+                        selectedEquation === undefined && (
+                          <option value={options.customEquationId}>
+                            Saved equation (not in project)
+                          </option>
+                        )}
+                      {equations.map((entry) => (
+                        <option key={entry.id} value={entry.id}>
+                          {entry.name}
+                        </option>
+                      ))}
+                    </select>
+                    <span className="field-hint">
+                      {equations.length === 0
+                        ? "Create one with the Equations toolbar button."
+                        : "Equations are managed with the Equations toolbar button."}
+                    </span>
+                  </label>
+                  {customEquation.trim() !== "" && (
+                    <label className="field">
+                      <span className="field-label">Formula</span>
+                      <code className="equation-formula">{customEquation}</code>
+                    </label>
+                  )}
+                  {customParameterInfo.error !== "" && (
+                    <span className="field-hint">
+                      {customParameterInfo.error}
+                    </span>
+                  )}
+                  {customParameterInfo.names.map((name) => (
+                    <label className="field" key={name}>
+                      <span className="field-label">Start: {name}</span>
+                      <input
+                        type="number"
+                        step="any"
+                        placeholder="1 (default)"
+                        value={options.customStarts?.[name] ?? ""}
+                        onChange={(event) =>
+                          setCustomStart(name, event.target.value)
+                        }
+                      />
+                    </label>
+                  ))}
+                </>
+              )}
+            </>
           )}
           {def.supportsErrorRatio && (
             <label className="field">

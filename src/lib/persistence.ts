@@ -27,6 +27,7 @@ import {
   type GraphAnnotationKind,
   type GraphSpec,
   type GraphType,
+  type EquationDef,
   type LayoutCell,
   type Project,
   type Sheet,
@@ -404,7 +405,32 @@ export function parseProject(value: unknown): Project {
     name: asString(value.name) ?? "Untitled Project",
     created_at: asString(value.created_at) ?? new Date().toISOString(),
     sheets,
+    ...(parseEquations(value.equations) !== undefined
+      ? { equations: parseEquations(value.equations) }
+      : {}),
   };
+}
+
+/** Equations are metadata, not analysis output: tolerate malformed entries by
+ * dropping them rather than rejecting the whole document. */
+function parseEquations(value: unknown): EquationDef[] | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (!Array.isArray(value)) return undefined;
+  const equations: EquationDef[] = [];
+  for (const entry of value) {
+    if (!isRecord(entry)) continue;
+    const id = asString(entry.id);
+    const name = asString(entry.name);
+    const equation = asString(entry.equation);
+    if (id === null || name === null || equation === null) continue;
+    equations.push({
+      id,
+      name,
+      equation,
+      createdAt: asString(entry.createdAt) ?? new Date().toISOString(),
+    });
+  }
+  return equations;
 }
 
 /* ----------------------------- serialization ---------------------------- */
@@ -473,6 +499,8 @@ export interface WireProject {
   name: string;
   created_at: string;
   sheets: WireSheet[];
+  /** Matches the Rust model: omitted when the library is empty. */
+  equations?: EquationDef[];
 }
 
 function serializeSheet(sheet: Sheet): WireSheet {
@@ -540,6 +568,10 @@ export function serializeProject(project: Project): WireProject {
     name: project.name,
     created_at: project.created_at,
     sheets: project.sheets.map(serializeSheet),
+    // matches the Rust model: field is omitted when empty
+    ...(project.equations && project.equations.length > 0
+      ? { equations: project.equations }
+      : {}),
   };
 }
 

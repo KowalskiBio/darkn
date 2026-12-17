@@ -20,6 +20,24 @@ run() {
   fi
 }
 
+# Negative protocol check: the request must fail and name the rejected token.
+reject() {
+  local method="$1"; shift
+  local params="$1"; shift
+  local expected="$1"; shift
+  local label="$1"
+  local resp
+  resp=$(printf '{"id":1,"method":"%s","params":%s}\n' "$method" "$params" | Rscript r/darkn.R 2>>/tmp/darkn-e2e-stderr.log)
+  if echo "$resp" | grep -q '"ok":false' && \
+     echo "$resp" | grep -Fq "$expected"; then
+    echo "PASS  $label"
+    pass=$((pass+1))
+  else
+    echo "FAIL  $label  ->  $resp"
+    fail=$((fail+1))
+  fi
+}
+
 run ping '{}'
 run describe '{"values":[12.3,14.5,13.1,15.9,11.8,14.2,13.7,15.1,12.9,14.8],"ciWidth":95}'
 run normality '{"values":[12.3,14.5,13.1,15.9,11.8,14.2,13.7,15.1,12.9,14.8]}'
@@ -65,6 +83,12 @@ run nlreg '{"x":[0,0.333333333333333,0.666666666666667,1,1.33333333333333,1.6666
 run nlreg '{"x":[0.01,0.03,0.1,0.3,1,3,10,30],"y":[0.211498728247816,0.628576839174736,2.02914001421464,5.58684943242664,14.5238095238095,27.2608695652174,41.6666666666667,52.5],"model":"twoSiteBinding","ciWidth":95}'
 # Nonlinear regression: allosteric sigmoid (Hill)
 run nlreg '{"x":[0,0.1,0.3,1,3,10,30,100],"y":[0,0.0176714217385914,0.0916874247994279,0.552836098887308,2.74525273764512,13.0601937481871,32.3764777455288,45.8950242389117],"model":"allostericSigmoid","ciWidth":95}'
+# Nonlinear regression: custom equations (validated AST, no raw eval)
+run customFit '{"x":[0,0.1,0.2,0.5,1,2,5,10,20],"y":[0,1.8,3.3,8,17,31,55,70,83],"equation":"Vmax * x / (Km + x)","starts":{"Vmax":100,"Km":5},"ciWidth":95}'
+run customFit '{"x":[1,2,3,4,5,6,7,8],"y":[2.1,4.0,6.2,7.9,10.1,11.8,14.2,15.9],"equation":"intercept + slope * x","starts":{"intercept":0,"slope":1},"ciWidth":95}'
+reject customFit '{"x":[1,2,3,4],"y":[1,2,3,4],"equation":"system(\"x\")"}' 'system' 'customFit rejects unknown call'
+reject customFit '{"x":[1,2,3,4],"y":[1,2,3,4],"equation":"x ~ y"}' '~' 'customFit rejects formula'
+reject customFit '{"x":[1,2,3,4],"y":[1,2,3,4],"equation":"a + exp"}' 'exp' 'customFit rejects bare function name'
 # Exact/nonparametric and p-value-adjustment variants
 run ttestOne '{"values":[5.1,4.9,5.4,5,5.2,5.3],"mu":5,"exact":true}'
 run ttestUnpaired '{"a":[5.1,4.9,5.4,5,5.2,6.1],"b":[4.2,4.5,4,4.8,4.3],"exact":true}'

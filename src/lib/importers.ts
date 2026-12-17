@@ -17,8 +17,12 @@
  *   based on element local names.
  * - <Table><Title> becomes the sheet title. A Column whose title is "X"
  *   makes the table XY; otherwise it is a column table.
- * - Subcolumns are replicates. They are flattened into separate columns named
- *   "<parent title> — <subcolumn title or 1-based index>".
+ * - By default subcolumns are replicates and are flattened into separate
+ *   columns named "<parent title> — <subcolumn title or 1-based index>".
+ * - With `aggregateReplicates`, each replicated group is instead collapsed
+ *   to "<parent title> (mean)" and "<parent title> (SD)" columns. SD is the
+ *   sample standard deviation (n - 1); groups with fewer than two numeric
+ *   values produce empty cells, which become nulls in the data sheet.
  * - Non-numeric columns are label columns.
  */
 
@@ -37,6 +41,16 @@ export interface ParsedXmlTable extends ParsedTable {
   tableKind: TableKind;
   /** Per-column kinds inferred from the XML structure and cell contents. */
   kinds: ColumnKind[];
+  /** True when at least one Column contains Subcolumn replicates. */
+  hasSubcolumns: boolean;
+}
+
+export interface XmlParseOptions {
+  /**
+   * Collapse each replicated Column to `<parent> (mean)` and
+   * `<parent> (SD)` instead of flattening every Subcolumn. Defaults to false.
+   */
+  aggregateReplicates?: boolean;
 }
 
 function pad2(value: number): string {
@@ -223,9 +237,87 @@ interface FlatXmlColumn {
   title: string;
   values: string[];
   parentIndex: number;
+  /** Structural kinds take precedence over content inference. */
+  kind?: ColumnKind;
 }
 
-function flattenColumns(columnElements: Element[]): FlatXmlColumn[] {
+function numericReplicateValue(value: string): number | null {
+  if (!isNumericText(value)) {
+    return null;
+  }
+  const parsed = Number(value.trim());
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function formatAggregate(value: number): string {
+  if (!Number.isFinite(value)) {
+    return "";
+  }
+  return String(Object.is(value, -0) ? 0 : value);
+}
+
+/**
+ * Collapse one parent's replicate subcolumns row-wise. Missing/non-numeric
+ * cells are ignored; rows with no numeric replicate get an empty mean, and
+ * rows with fewer than two numeric replicates get an empty sample SD.
+ */
+function aggregateReplicates(
+  parentLabel: string,
+  parentIndex: number,
+  isX: boolean,
+  subcolumns: Element[],
+): FlatXmlColumn[] {
+  const values = subcolumns.map((subcolumn) => extractValues(subcolumn));
+  const rowCount = values.reduce(
+    (max, column) => Math.max(max, column.length),
+    0,
+  );
+  const means: string[] = [];
+  const sds: string[] = [];
+  for (let rowIndex = 0; rowIndex < rowCount; rowIndex += 1) {
+    const replicateValues = values
+      .map((column) => numericReplicateValue(column[rowIndex] ?? ""))
+      .filter((value): value is number => value !== null);
+    if (replicateValues.length === 0) {
+      means.push("");
+      sds.push("");
+      continue;
+    }
+    const mean =
+      replicateValues.reduce((sum, value) => sum + value, 0) /
+      replicateValues.length;
+    means.push(formatAggregate(mean));
+    if (replicateValues.length < 2) {
+      sds.push("");
+      continue;
+    }
+    const sumSquares = replicateValues.reduce(
+      (sum, value) => sum + (value - mean) ** 2,
+      0,
+    );
+    sds.push(formatAggregate(Math.sqrt(sumSquares / (replicateValues.length - 1))));
+  }
+  return [
+    {
+      title: `${parentLabel} (mean)`,
+      values: means,
+      parentIndex,
+      kind: isX ? "x" : "y",
+    },
+    {
+      title: `${parentLabel} (SD)`,
+      values: sds,
+      parentIndex,
+      // SD is a spread, not another predictor coordinate.
+      kind: "y",
+    },
+  ];
+}
+
+function flattenColumns(
+  columnElements: Element[],
+  aggregate = false,
+): FlatXmlColumn[] {
   const flat: FlatXmlColumn[] = [];
   columnElements.forEach((column, parentIndex) => {
     const parentTitle = directChildText(column, "Title");
@@ -238,6 +330,17 @@ function flattenColumns(columnElements: Element[]): FlatXmlColumn[] {
         values: extractValues(column),
         parentIndex,
       });
+      return;
+    }
+    if (aggregate) {
+      flat.push(
+        ...aggregateReplicates(
+          parentLabel,
+          parentIndex,
+          parentTitle.trim().toLowerCase() === "x",
+          subcolumns,
+        ),
+      );
       return;
     }
     subcolumns.forEach((subcolumn, subIndex) => {
@@ -258,6 +361,9 @@ function inferXmlKinds(
   xColumnIndex: number,
 ): ColumnKind[] {
   return columns.map((column) => {
+    if (column.kind !== undefined) {
+      return column.kind;
+    }
     if (column.parentIndex === xColumnIndex) {
       return "x";
     }
@@ -268,14 +374,24 @@ function inferXmlKinds(
   });
 }
 
-function parseXmlTable(table: Element, index: number): ParsedXmlTable {
+function parseXmlTable(
+  table: Element,
+  index: number,
+  options: XmlParseOptions,
+): ParsedXmlTable {
   const rawTitle = directChildText(table, "Title");
   const title = rawTitle !== "" ? rawTitle : `Table ${index + 1}`;
   const columnElements = tableColumns(table);
   const xColumnIndex = columnElements.findIndex(
     (column) => directChildText(column, "Title").toLowerCase() === "x",
   );
-  const columns = flattenColumns(columnElements);
+  const hasSubcolumns = columnElements.some(
+    (column) => columnSubcolumns(column).length > 0,
+  );
+  const columns = flattenColumns(
+    columnElements,
+    options.aggregateReplicates === true,
+  );
   const rowCount = columns.reduce(
     (max, column) => Math.max(max, column.values.length),
     0,
@@ -294,6 +410,7 @@ function parseXmlTable(table: Element, index: number): ParsedXmlTable {
     title,
     tableKind: xColumnIndex >= 0 ? "xy" : "column",
     kinds: inferXmlKinds(columns, xColumnIndex),
+    hasSubcolumns,
   };
 }
 
@@ -301,7 +418,10 @@ function parseXmlTable(table: Element, index: number): ParsedXmlTable {
  * Parse a structured XML table document. Namespace prefixes are ignored; only
  * the local structure (Table/Column/Subcolumn/Title) matters.
  */
-export function parseXmlTables(text: string): ParsedXmlTable[] {
+export function parseXmlTables(
+  text: string,
+  options: XmlParseOptions = {},
+): ParsedXmlTable[] {
   const document = new DOMParser().parseFromString(text, "application/xml");
   const root = document.documentElement;
   if (
@@ -315,5 +435,5 @@ export function parseXmlTables(text: string): ParsedXmlTable[] {
     root !== null && localName(root) === "table"
       ? [root]
       : collectTables(root);
-  return tables.map((table, index) => parseXmlTable(table, index));
+  return tables.map((table, index) => parseXmlTable(table, index, options));
 }

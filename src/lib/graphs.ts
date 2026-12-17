@@ -32,6 +32,29 @@ import {
 /** XY replicate error-bar statistic. Stored on the graph spec as `yError`. */
 export type YErrorMode = "none" | "sd" | "sem" | "ci95";
 
+/**
+ * Scatter/line rendering backend. "auto" keeps the historical SVG renderer up
+ * to {@link WEBGL_POINT_THRESHOLD} points and switches to WebGL above it.
+ */
+export type RenderMode = "auto" | "svg" | "webgl";
+
+/** Optional data-unit range for the secondary Y axis. */
+export interface SecondaryAxisRange {
+  min?: number;
+  max?: number;
+}
+
+/** Right-hand Y axis assignment for one or more series (by column id). */
+export interface SecondaryAxisStyle {
+  seriesIds: string[];
+  title?: string;
+  log?: boolean;
+  range?: SecondaryAxisRange;
+}
+
+/** Point count above which "auto" render mode switches to WebGL. */
+export const WEBGL_POINT_THRESHOLD = 4000;
+
 // The graph spec is persisted as JSON, so additive optional fields do not need
 // a migration. Augment the shared interface here rather than widening the
 // document model owned by the core model module.
@@ -53,6 +76,10 @@ declare module "./model" {
     yError?: YErrorMode;
     /** Overlay raw observations on bar/box/violin graphs. */
     showPoints?: boolean;
+    /** Scatter/line rendering backend. Missing means "auto". */
+    renderMode?: RenderMode;
+    /** Optional right-hand Y axis; absent keeps every series on the left. */
+    secondaryAxis?: SecondaryAxisStyle;
   }
 
   interface LegendStyle {
@@ -222,6 +249,56 @@ function asOptionalYError(value: unknown): YErrorMode | undefined {
     : undefined;
 }
 
+function asOptionalRenderMode(value: unknown): RenderMode | undefined {
+  return value === "auto" || value === "svg" || value === "webgl"
+    ? value
+    : undefined;
+}
+
+/**
+ * Parse the optional secondary-axis blob defensively. Unknown series ids are
+ * kept here (they are filtered against the table when traces are built), but
+ * malformed ids/ranges are dropped so old or hand-edited files stay safe.
+ */
+function parseSecondaryAxis(value: unknown): SecondaryAxisStyle | undefined {
+  if (!isRecord(value) || !Array.isArray(value.seriesIds)) {
+    return undefined;
+  }
+  const seriesIds = Array.from(
+    new Set(
+      value.seriesIds.filter(
+        (entry): entry is string => typeof entry === "string",
+      ),
+    ),
+  );
+  const result: SecondaryAxisStyle = { seriesIds };
+  if (typeof value.title === "string") {
+    result.title = value.title;
+  }
+  if (typeof value.log === "boolean") {
+    result.log = value.log;
+  }
+  if (isRecord(value.range)) {
+    const range: SecondaryAxisRange = {};
+    if (
+      typeof value.range.min === "number" &&
+      Number.isFinite(value.range.min)
+    ) {
+      range.min = value.range.min;
+    }
+    if (
+      typeof value.range.max === "number" &&
+      Number.isFinite(value.range.max)
+    ) {
+      range.max = value.range.max;
+    }
+    if (range.min !== undefined || range.max !== undefined) {
+      result.range = range;
+    }
+  }
+  return result;
+}
+
 function record(value: unknown): Record<string, unknown> {
   return isRecord(value) ? value : {};
 }
@@ -339,11 +416,137 @@ export function resolveGraphStyle(spec: GraphSpec): GraphStyle {
   if (persistedYError !== undefined) {
     resolved.yError = persistedYError;
   }
+  const renderMode = asOptionalRenderMode(raw.renderMode);
+  if (renderMode !== undefined) {
+    resolved.renderMode = renderMode;
+  }
+  const secondaryAxis = parseSecondaryAxis(raw.secondaryAxis);
+  if (secondaryAxis !== undefined) {
+    resolved.secondaryAxis = secondaryAxis;
+  }
   return resolved;
 }
 
 export function withGraphStyle(spec: GraphSpec, style: GraphStyle): GraphSpec {
   return { ...spec, style };
+}
+
+/**
+ * Choose the Plotly trace type for a scatter/line trace set.
+ *
+ * - "svg": always the SVG `scatter` renderer.
+ * - "webgl": always `scattergl`.
+ * - "auto" (default): SVG up to and including the threshold, WebGL above it.
+ *
+ * The point count is the total across the trace set, so several medium-sized
+ * traces switch together instead of mixing renderers.
+ */
+export function pickTraceType(
+  base: "scatter" | "scattergl",
+  pointCount: number,
+  mode: RenderMode = "auto",
+): "scatter" | "scattergl" {
+  if (base === "scattergl") {
+    return mode === "svg" ? "scatter" : "scattergl";
+  }
+  if (mode === "svg") {
+    return "scatter";
+  }
+  if (mode === "webgl") {
+    return "scattergl";
+  }
+  return pointCount > WEBGL_POINT_THRESHOLD ? "scattergl" : "scatter";
+}
+
+function axisValueLength(value: unknown): number {
+  if (Array.isArray(value)) {
+    return value.length;
+  }
+  if (ArrayBuffer.isView(value) && !(value instanceof DataView)) {
+    return (value as unknown as { length: number }).length;
+  }
+  return 0;
+}
+
+/** Total plotted point count for a trace set (x length, falling back to y). */
+export function tracePointCount(traces: readonly Plotly.Data[]): number {
+  let total = 0;
+  for (const trace of traces) {
+    const { x, y } = trace as { x?: unknown; y?: unknown };
+    total += x !== undefined ? axisValueLength(x) : axisValueLength(y);
+  }
+  return total;
+}
+
+/**
+ * Count the points the current spec will plot. Scatter/line counts mirror the
+ * builder (finite X/Y pairs, replicate aggregation included); other graph
+ * types report their numeric observations for the Performance readout.
+ */
+export function countPlottedPoints(
+  spec: GraphSpec,
+  table: SheetData,
+): number {
+  const columns = selectedColumns(table, spec.yColumnIds);
+  if (spec.graphType === "scatter" || spec.graphType === "line") {
+    const xColumn = findColumn(table, spec.xColumnId);
+    if (xColumn === undefined) {
+      return 0;
+    }
+    const yError = resolveYError(spec);
+    if (yError !== "none") {
+      const combineColumns =
+        columns.length > 1 &&
+        !columns.some((yColumn) => hasRepeatedX(xColumn, yColumn));
+      if (combineColumns) {
+        const distinct = new Set<number>();
+        for (const yColumn of columns) {
+          for (const xv of pairedColumnValuesWithRows(xColumn, yColumn).x) {
+            distinct.add(xv);
+          }
+        }
+        return distinct.size;
+      }
+      return columns.reduce(
+        (sum, yColumn) =>
+          sum + new Set(pairedColumnValuesWithRows(xColumn, yColumn).x).size,
+        0,
+      );
+    }
+    return columns.reduce(
+      (sum, yColumn) =>
+        sum + pairedColumnValuesWithRows(xColumn, yColumn).x.length,
+      0,
+    );
+  }
+  if (spec.graphType === "survival") {
+    return parseSurvival(spec.survival).curves.reduce(
+      (sum, curve) => sum + finitePairs(curve.times, curve.surv).x.length,
+      0,
+    );
+  }
+  return columns.reduce(
+    (sum, column) => sum + numericValues(column).length,
+    0,
+  );
+}
+
+/** Return a copy of a style with one series assigned to the left/right axis. */
+export function withSeriesAxis(
+  style: GraphStyle,
+  seriesId: string,
+  axis: "left" | "right",
+): GraphStyle {
+  const ids = new Set(style.secondaryAxis?.seriesIds ?? []);
+  if (axis === "right") {
+    ids.add(seriesId);
+  } else {
+    ids.delete(seriesId);
+  }
+  return {
+    ...style,
+    secondaryAxis: { ...style.secondaryAxis, seriesIds: Array.from(ids) },
+  };
 }
 
 export function resolvePairedMode(spec: GraphSpec): PairedMode {
@@ -890,6 +1093,94 @@ function axisLayout(
   return result;
 }
 
+/**
+ * Configured secondary-axis series ids that actually exist in this table.
+ * Unknown ids are ignored so stale mappings never create a phantom axis.
+ */
+function secondarySeriesIdsFor(
+  style: GraphStyle,
+  table: SheetData,
+): Set<string> {
+  const configured = style.secondaryAxis?.seriesIds;
+  if (!Array.isArray(configured) || configured.length === 0) {
+    return new Set();
+  }
+  const existing = new Set(table.columns.map((column) => column.id));
+  return new Set(configured.filter((id) => existing.has(id)));
+}
+
+/** Attach the secondary Y axis to a trace when its series is assigned. */
+function withSecondaryAxis(
+  trace: Plotly.Data,
+  seriesIds: readonly string[],
+  secondaryIds: ReadonlySet<string>,
+): Plotly.Data {
+  return seriesIds.some((id) => secondaryIds.has(id))
+    ? { ...trace, yaxis: "y2" }
+    : trace;
+}
+
+function secondaryAxisLayout(
+  style: GraphStyle,
+): Partial<Plotly.LayoutAxis> | null {
+  const secondary = style.secondaryAxis;
+  if (secondary === undefined) {
+    return null;
+  }
+  const result: Partial<Plotly.LayoutAxis> = {
+    overlaying: "y",
+    side: "right",
+    title: {
+      text: secondary.title ?? "",
+      font: {
+        size: style.font.baseSize + 1,
+        family: fontFamilyCss(style.font.family),
+        color: "#1f2430",
+      },
+    },
+    type: secondary.log === true ? "log" : "linear",
+    showgrid: false,
+  };
+  const range = secondary.range;
+  if (
+    range !== undefined &&
+    typeof range.min === "number" &&
+    Number.isFinite(range.min) &&
+    typeof range.max === "number" &&
+    Number.isFinite(range.max) &&
+    range.min !== range.max
+  ) {
+    if (secondary.log === true) {
+      if (range.min > 0 && range.max > 0) {
+        result.range = [Math.log10(range.min), Math.log10(range.max)];
+        result.autorange = false;
+      }
+    } else {
+      result.range = [range.min, range.max];
+      result.autorange = false;
+    }
+  }
+  return result;
+}
+
+/** Add yaxis2 only when at least one plotted trace references it. */
+function applySecondaryAxisLayout(
+  layout: Partial<Plotly.Layout>,
+  data: readonly Plotly.Data[],
+  style: GraphStyle,
+): void {
+  const usesSecondary = data.some(
+    (trace) => (trace as { yaxis?: string }).yaxis === "y2",
+  );
+  if (!usesSecondary) {
+    return;
+  }
+  const secondary = secondaryAxisLayout(style);
+  if (secondary !== null) {
+    layout.yaxis2 = secondary;
+  }
+}
+
 function backgroundColors(background: GraphBackground): {
   paper: string;
   plot: string;
@@ -1065,6 +1356,7 @@ function buildScatter(
   const yError = resolveYError(spec);
   const groupStats =
     style.errorBars.source === "results" ? linkedGroupStats(spec, project) : null;
+  const secondaryIds = secondarySeriesIdsFor(style, table);
   const traces: Plotly.Data[] = [];
   const extentByX = new Map<
     number,
@@ -1093,6 +1385,7 @@ function buildScatter(
       name: string;
       colorIndex: number;
       points: ReplicatePoint[];
+      seriesIds: string[];
     }[] = [];
 
     if (combineColumns) {
@@ -1100,6 +1393,7 @@ function buildScatter(
         name: "Mean",
         colorIndex: 0,
         points: combinedReplicatePoints(xColumn, yColumns, yError),
+        seriesIds: yColumns.map((yColumn) => yColumn.id),
       });
     } else {
       yColumns.forEach((yColumn, index) => {
@@ -1111,6 +1405,7 @@ function buildScatter(
             yColumn.values,
             yError,
           ),
+          seriesIds: [yColumn.id],
         });
       });
     }
@@ -1124,25 +1419,31 @@ function buildScatter(
           ? [...entry.points].sort((a, b) => a.x - b.x)
           : entry.points;
       const color = colorAt(style.series.palette, entry.colorIndex);
-      traces.push({
-        type: "scatter",
-        mode,
-        name: entry.name,
-        x: points.map((point) => point.x),
-        y: points.map((point) => point.mean),
-        marker: {
-          color,
-          size: style.series.markerSize,
-          opacity: style.series.markerOpacity,
-          symbol: "circle-open",
-          line: { width: 1.5, color },
-        },
-        line: { color, width: style.series.lineWidth },
-        error_y: errorBarTrace(
-          points.map((point) => point.amount),
-          color,
+      traces.push(
+        withSecondaryAxis(
+          {
+            type: "scatter",
+            mode,
+            name: entry.name,
+            x: points.map((point) => point.x),
+            y: points.map((point) => point.mean),
+            marker: {
+              color,
+              size: style.series.markerSize,
+              opacity: style.series.markerOpacity,
+              symbol: "circle-open",
+              line: { width: 1.5, color },
+            },
+            line: { color, width: style.series.lineWidth },
+            error_y: errorBarTrace(
+              points.map((point) => point.amount),
+              color,
+            ),
+          },
+          entry.seriesIds,
+          secondaryIds,
         ),
-      });
+      );
       points.forEach((point) => {
         addExtent(
           point.x,
@@ -1177,22 +1478,28 @@ function buildScatter(
         errorAmounts = points.map(() => amount);
       }
 
-      traces.push({
-        type: "scatter",
-        mode,
-        name: yColumn.title,
-        x: points.map((point) => point.x),
-        y: points.map((point) => point.y),
-        marker: {
-          color,
-          size: style.series.markerSize,
-          opacity: style.series.markerOpacity,
-          symbol: "circle-open",
-          line: { width: 1.5, color },
-        },
-        line: { color, width: style.series.lineWidth },
-        error_y: errorBarTrace(errorAmounts ?? [], color),
-      });
+      traces.push(
+        withSecondaryAxis(
+          {
+            type: "scatter",
+            mode,
+            name: yColumn.title,
+            x: points.map((point) => point.x),
+            y: points.map((point) => point.y),
+            marker: {
+              color,
+              size: style.series.markerSize,
+              opacity: style.series.markerOpacity,
+              symbol: "circle-open",
+              line: { width: 1.5, color },
+            },
+            line: { color, width: style.series.lineWidth },
+            error_y: errorBarTrace(errorAmounts ?? [], color),
+          },
+          [yColumn.id],
+          secondaryIds,
+        ),
+      );
 
       points.forEach((point) => {
         addExtent(point.x, point.y, point.y);
@@ -1213,6 +1520,23 @@ function buildScatter(
     style,
     graphTitle,
   );
+
+  // Scatter/line trace sets share one renderer so a plot never mixes WebGL
+  // and SVG series. Error bars and marker styling are valid on scattergl.
+  const traceType = pickTraceType(
+    "scatter",
+    tracePointCount(traces),
+    style.renderMode,
+  );
+  if (traceType === "scattergl") {
+    for (let index = 0; index < traces.length; index += 1) {
+      const trace = traces[index] as Plotly.PlotData;
+      if (trace.type === "scatter") {
+        traces[index] = { ...trace, type: "scattergl" };
+      }
+    }
+  }
+  applySecondaryAxisLayout(layout, traces, style);
 
   const groupExtents = Array.from(extentByX.entries()).map(
     ([center, extent]) => ({
@@ -1262,6 +1586,7 @@ function buildBar(
   const traces: Plotly.Data[] = [];
   const groupExtents: PlotGroupExtent[] = [];
   const showPoints = style.showPoints === true;
+  const secondaryIds = secondarySeriesIdsFor(style, table);
   const pointX: number[] = [];
   const pointY: number[] = [];
   const pointColors: string[] = [];
@@ -1286,21 +1611,27 @@ function buildBar(
     const color = colorAt(style.series.palette, index);
     const center = traces.length;
     const barWidth = Math.max(0.05, Math.min(1, 1 - style.series.barGap));
-    traces.push({
-      type: "bar",
-      name: column.title,
-      // Explicit numeric centers keep the axis linear so significance
-      // brackets can be positioned exactly; tick labels are set below.
-      x: [center],
-      y: [barMean],
-      width: barWidth,
-      marker: {
-        color,
-        opacity: style.series.markerOpacity,
-        line: { color: "#333333", width: 0.5 },
-      },
-      error_y: errorBarTrace(amount === null ? [] : [amount], color),
-    });
+    traces.push(
+      withSecondaryAxis(
+        {
+          type: "bar",
+          name: column.title,
+          // Explicit numeric centers keep the axis linear so significance
+          // brackets can be positioned exactly; tick labels are set below.
+          x: [center],
+          y: [barMean],
+          width: barWidth,
+          marker: {
+            color,
+            opacity: style.series.markerOpacity,
+            line: { color: "#333333", width: 0.5 },
+          },
+          error_y: errorBarTrace(amount === null ? [] : [amount], color),
+        },
+        [column.id],
+        secondaryIds,
+      ),
+    );
     groupExtents.push({
       names: [column.title],
       center,
@@ -1344,6 +1675,7 @@ function buildBar(
   if (style.xAxis.autoRange) {
     layout.xaxis.range = [-0.5, Math.max(0.5, centers.length - 0.5)];
   }
+  applySecondaryAxisLayout(layout, traces, style);
   return {
     ok: true,
     model: { data: traces, layout, config: PLOT_CONFIG, groupExtents },
@@ -1373,6 +1705,7 @@ function buildRowLabelBar(
   const slotWidth = groupSpan / columns.length;
   const barWidth = Math.max(0.01, slotWidth * 0.92);
   const showPoints = style.showPoints === true;
+  const secondaryIds = secondarySeriesIdsFor(style, table);
   const traces: Plotly.Data[] = [];
   const tops = rowIndices.map(() => 0);
   const bottoms = rowIndices.map(() => 0);
@@ -1400,22 +1733,28 @@ function buildRowLabelBar(
       const raw = column.values[row];
       return typeof raw === "number" && Number.isFinite(raw) ? raw : null;
     });
-    traces.push({
-      type: "bar",
-      name: column.title,
-      x: rowIndices.map((row) => row + offset),
-      y: values,
-      width: barWidth,
-      marker: {
-        color,
-        opacity: style.series.markerOpacity,
-        line: { color: "#333333", width: 0.5 },
-      },
-      error_y: errorBarTrace(
-        values.map((value) => (value === null ? null : amount)),
-        color,
+    traces.push(
+      withSecondaryAxis(
+        {
+          type: "bar",
+          name: column.title,
+          x: rowIndices.map((row) => row + offset),
+          y: values,
+          width: barWidth,
+          marker: {
+            color,
+            opacity: style.series.markerOpacity,
+            line: { color: "#333333", width: 0.5 },
+          },
+          error_y: errorBarTrace(
+            values.map((value) => (value === null ? null : amount)),
+            color,
+          ),
+        },
+        [column.id],
+        secondaryIds,
       ),
-    });
+    );
 
     values.forEach((value, row) => {
       if (value === null) {
@@ -1470,6 +1809,7 @@ function buildRowLabelBar(
   if (style.xAxis.autoRange) {
     layout.xaxis.range = [-0.5, Math.max(0.5, rowCount - 0.5)];
   }
+  applySecondaryAxisLayout(layout, traces, style);
   return {
     ok: true,
     model: { data: traces, layout, config: PLOT_CONFIG, groupExtents },
@@ -1514,6 +1854,7 @@ function buildGroupedBar(
 
   const groupStats =
     style.errorBars.source === "results" ? linkedGroupStats(spec, project) : null;
+  const secondaryIds = secondarySeriesIdsFor(style, table);
   const traces: Plotly.Data[] = [];
   const levelTops = levels.map(() => 0);
   const levelBottoms = levels.map(() => 0);
@@ -1566,21 +1907,27 @@ function buildGroupedBar(
     const slotWidth = groupSpan / valueColumns.length;
     const barWidth = Math.max(0.01, slotWidth * 0.92);
     const offset = (seriesIndex - (valueColumns.length - 1) / 2) * slotWidth;
-    traces.push({
-      type: "bar",
-      name: column.title,
-      // Numeric x keeps the axis linear; explicit offsets create the grouped
-      // appearance while leaving bracket coordinates centered on levels.
-      x: levels.map((_, levelIndex) => levelIndex + offset),
-      y: means,
-      width: barWidth,
-      marker: {
-        color,
-        opacity: style.series.markerOpacity,
-        line: { color: "#333333", width: 0.5 },
-      },
-      error_y: errorBarTrace(amounts, color),
-    });
+    traces.push(
+      withSecondaryAxis(
+        {
+          type: "bar",
+          name: column.title,
+          // Numeric x keeps the axis linear; explicit offsets create the grouped
+          // appearance while leaving bracket coordinates centered on levels.
+          x: levels.map((_, levelIndex) => levelIndex + offset),
+          y: means,
+          width: barWidth,
+          marker: {
+            color,
+            opacity: style.series.markerOpacity,
+            line: { color: "#333333", width: 0.5 },
+          },
+          error_y: errorBarTrace(amounts, color),
+        },
+        [column.id],
+        secondaryIds,
+      ),
+    );
   });
 
   if (!levelSeen.some(Boolean)) {
@@ -1616,6 +1963,7 @@ function buildGroupedBar(
   if (style.xAxis.autoRange) {
     layout.xaxis.range = [-0.5, Math.max(0.5, levels.length - 0.5)];
   }
+  applySecondaryAxisLayout(layout, traces, style);
   return {
     ok: true,
     model: { data: traces, layout, config: PLOT_CONFIG, groupExtents },
@@ -1864,6 +2212,7 @@ function buildDistribution(
   const labelColumn = rowLabelColumn(table, spec);
   if (labelColumn !== undefined) {
     return buildRowLabelDistribution(
+      table,
       labelColumn,
       columns,
       kind,
@@ -1873,6 +2222,7 @@ function buildDistribution(
   }
 
   const showPoints = style.showPoints === true;
+  const secondaryIds = secondarySeriesIdsFor(style, table);
   const traces: Plotly.Data[] = [];
   const groupExtents: PlotGroupExtent[] = [];
   columns.forEach((column, index) => {
@@ -1884,43 +2234,55 @@ function buildDistribution(
     const center = traces.length;
     const x = values.map(() => center);
     if (kind === "box") {
-      traces.push({
-        type: "box",
-        name: column.title,
-        x,
-        y: values,
-        boxpoints: showPoints ? "all" : "outliers",
-        jitter: showPoints ? 0.45 : 0,
-        pointpos: 0,
-        marker: {
-          color,
-          symbol: "circle-open",
-          size: style.series.markerSize,
-          opacity: style.series.markerOpacity,
-        },
-        line: { color, width: style.series.lineWidth * 0.75 },
-        fillcolor: `${color}22`,
-      });
+      traces.push(
+        withSecondaryAxis(
+          {
+            type: "box",
+            name: column.title,
+            x,
+            y: values,
+            boxpoints: showPoints ? "all" : "outliers",
+            jitter: showPoints ? 0.45 : 0,
+            pointpos: 0,
+            marker: {
+              color,
+              symbol: "circle-open",
+              size: style.series.markerSize,
+              opacity: style.series.markerOpacity,
+            },
+            line: { color, width: style.series.lineWidth * 0.75 },
+            fillcolor: `${color}22`,
+          },
+          [column.id],
+          secondaryIds,
+        ),
+      );
     } else {
-      traces.push({
-        type: "violin",
-        name: column.title,
-        x,
-        y: values,
-        points: showPoints ? "all" : "outliers",
-        jitter: showPoints ? 0.45 : 0,
-        pointpos: 0,
-        box: { visible: true },
-        meanline: { visible: true },
-        marker: {
-          color,
-          symbol: "circle-open",
-          size: style.series.markerSize,
-          opacity: style.series.markerOpacity,
-        },
-        line: { color, width: style.series.lineWidth * 0.75 },
-        fillcolor: `${color}22`,
-      });
+      traces.push(
+        withSecondaryAxis(
+          {
+            type: "violin",
+            name: column.title,
+            x,
+            y: values,
+            points: showPoints ? "all" : "outliers",
+            jitter: showPoints ? 0.45 : 0,
+            pointpos: 0,
+            box: { visible: true },
+            meanline: { visible: true },
+            marker: {
+              color,
+              symbol: "circle-open",
+              size: style.series.markerSize,
+              opacity: style.series.markerOpacity,
+            },
+            line: { color, width: style.series.lineWidth * 0.75 },
+            fillcolor: `${color}22`,
+          },
+          [column.id],
+          secondaryIds,
+        ),
+      );
     }
     groupExtents.push({
       names: [column.title],
@@ -1954,6 +2316,7 @@ function buildDistribution(
   if (style.xAxis.autoRange) {
     layout.xaxis.range = [-0.5, Math.max(0.5, centers.length - 0.5)];
   }
+  applySecondaryAxisLayout(layout, traces, style);
   return {
     ok: true,
     model: { data: traces, layout, config: PLOT_CONFIG, groupExtents },
@@ -1966,6 +2329,7 @@ function buildDistribution(
  * Plotly into one distribution per category and series.
  */
 function buildRowLabelDistribution(
+  table: SheetData,
   labelColumn: Column,
   columns: Column[],
   kind: "box" | "violin",
@@ -1979,6 +2343,7 @@ function buildRowLabelDistribution(
   const levels = rowLabelLevels(labelColumn, rowCount);
   const levelIndex = new Map(levels.map((label, index) => [label, index]));
   const showPoints = style.showPoints === true;
+  const secondaryIds = secondarySeriesIdsFor(style, table);
   const traces: Plotly.Data[] = [];
   const levelTops = levels.map(() => 0);
   const levelBottoms = levels.map(() => 0);
@@ -2011,43 +2376,55 @@ function buildRowLabelDistribution(
       return;
     }
     if (kind === "box") {
-      traces.push({
-        type: "box",
-        name: column.title,
-        x,
-        y,
-        boxpoints: showPoints ? "all" : "outliers",
-        jitter: showPoints ? 0.45 : 0,
-        pointpos: 0,
-        marker: {
-          color,
-          symbol: "circle-open",
-          size: style.series.markerSize,
-          opacity: style.series.markerOpacity,
-        },
-        line: { color, width: style.series.lineWidth * 0.75 },
-        fillcolor: `${color}22`,
-      });
+      traces.push(
+        withSecondaryAxis(
+          {
+            type: "box",
+            name: column.title,
+            x,
+            y,
+            boxpoints: showPoints ? "all" : "outliers",
+            jitter: showPoints ? 0.45 : 0,
+            pointpos: 0,
+            marker: {
+              color,
+              symbol: "circle-open",
+              size: style.series.markerSize,
+              opacity: style.series.markerOpacity,
+            },
+            line: { color, width: style.series.lineWidth * 0.75 },
+            fillcolor: `${color}22`,
+          },
+          [column.id],
+          secondaryIds,
+        ),
+      );
     } else {
-      traces.push({
-        type: "violin",
-        name: column.title,
-        x,
-        y,
-        points: showPoints ? "all" : "outliers",
-        jitter: showPoints ? 0.45 : 0,
-        pointpos: 0,
-        box: { visible: true },
-        meanline: { visible: true },
-        marker: {
-          color,
-          symbol: "circle-open",
-          size: style.series.markerSize,
-          opacity: style.series.markerOpacity,
-        },
-        line: { color, width: style.series.lineWidth * 0.75 },
-        fillcolor: `${color}22`,
-      });
+      traces.push(
+        withSecondaryAxis(
+          {
+            type: "violin",
+            name: column.title,
+            x,
+            y,
+            points: showPoints ? "all" : "outliers",
+            jitter: showPoints ? 0.45 : 0,
+            pointpos: 0,
+            box: { visible: true },
+            meanline: { visible: true },
+            marker: {
+              color,
+              symbol: "circle-open",
+              size: style.series.markerSize,
+              opacity: style.series.markerOpacity,
+            },
+            line: { color, width: style.series.lineWidth * 0.75 },
+            fillcolor: `${color}22`,
+          },
+          [column.id],
+          secondaryIds,
+        ),
+      );
     }
   });
 
@@ -2088,6 +2465,7 @@ function buildRowLabelDistribution(
   if (style.xAxis.autoRange) {
     layout.xaxis.range = [-0.5, Math.max(0.5, levels.length - 0.5)];
   }
+  applySecondaryAxisLayout(layout, traces, style);
   return {
     ok: true,
     model: { data: traces, layout, config: PLOT_CONFIG, groupExtents },

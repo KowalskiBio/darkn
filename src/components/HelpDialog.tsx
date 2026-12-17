@@ -33,7 +33,7 @@ export const R_METHOD_REFERENCES: Record<MethodId, string> = {
     "stats::lm (optional weights; raw polynomial terms via stats::poly) + stats::confint (+ stats::rstandard, stats::cooks.distance, stats::hatvalues)",
   smoothing:
     "stats::lowess or stats::spline evaluated on an evenly spaced grid",
-  nlreg: "stats::nls (+ stats::lm starting fits and self-start models)",
+  nlreg: "stats::nls (+ stats::lm starting fits and self-start models); custom equations run the same nls path after AST whitelisting",
   correlate: "stats::cor.test",
   contingency: "stats::chisq.test (+ stats::fisher.test for 2×2 tables)",
   survival: "survival::survfit + survival::survdiff",

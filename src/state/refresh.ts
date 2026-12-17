@@ -87,7 +87,8 @@ function nlregModel(value: unknown): NlregModel | undefined {
     value === "gaussian" ||
     value === "twoPhaseDecay" ||
     value === "twoSiteBinding" ||
-    value === "allostericSigmoid"
+    value === "allostericSigmoid" ||
+    value === "custom"
     ? value
     : undefined;
 }
@@ -106,6 +107,25 @@ function expectedTypeOption(
     value === "probabilities"
     ? value
     : undefined;
+}
+
+function customStartsOption(
+  value: unknown,
+): Record<string, number> | undefined {
+  if (!isRecord(value)) {
+    return undefined;
+  }
+  const starts: Record<string, number> = {};
+  for (const [name, raw] of Object.entries(value)) {
+    if (typeof raw === "number" && Number.isFinite(raw)) {
+      starts[name] = raw;
+    }
+  }
+  return Object.keys(starts).length > 0 ? starts : undefined;
+}
+
+function customEquationOption(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() !== "" ? value : undefined;
 }
 
 function legacyNlregModel(
@@ -132,6 +152,9 @@ function pAdjSetting(value: unknown): PAdjSetting | undefined {
 function optionsFromParams(params: unknown): AnalysisOptions {
   const record = isRecord(params) ? params : {};
   const model = nlregModel(record.model);
+  const customEquation = customEquationOption(record.equation);
+  const customStarts = customStartsOption(record.starts);
+  const isCustomFit = customEquation !== undefined;
   const q =
     typeof record.q === "number" && Number.isFinite(record.q)
       ? record.q
@@ -149,7 +172,9 @@ function optionsFromParams(params: unknown): AnalysisOptions {
         ? record.method
         : DEFAULT_OPTIONS.correlationMethod,
     nlregModel: legacyNlregModel(model),
-    ...(model !== undefined ? { nlregModelExtended: model } : {}),
+    ...(model !== undefined || isCustomFit
+      ? { nlregModelExtended: isCustomFit ? ("custom" as const) : model }
+      : {}),
     pAdj: pAdjSetting(record.pAdj) ?? DEFAULT_OPTIONS.pAdj,
     exact: record.exact === true,
     // Rout's request builder only emits q when it is a finite number. Keep it
@@ -158,6 +183,8 @@ function optionsFromParams(params: unknown): AnalysisOptions {
     interaction: record.interaction === true,
     ...(errorRatio !== undefined ? { errorRatio } : {}),
     ...(expectedType !== undefined ? { expectedType } : {}),
+    ...(isCustomFit ? { customEquation } : {}),
+    ...(customStarts !== undefined ? { customStarts } : {}),
   };
 }
 
@@ -274,7 +301,7 @@ function candidateSelections(
   sheet: SheetResults,
   table: SheetData,
 ): AnalysisSelection[] {
-  const def = methodById(sheet.analysis.method);
+  const def = definitionForResultsMethod(sheet.analysis.method);
   if (def === undefined) {
     return [];
   }
@@ -387,11 +414,17 @@ function candidateSelections(
  * generated params to the stored ones. This is exact at creation time and
  * also covers project files written before bindings were persisted.
  */
+function definitionForResultsMethod(methodId: string) {
+  // customFit is an execution method selected from nonlinear regression; it
+  // shares nlreg's column roles and source binding.
+  return methodById(methodId === "customFit" ? "nlreg" : methodId);
+}
+
 export function inferAnalysisSource(
   sheet: SheetResults,
   table: SheetData,
 ): AnalysisSourceSnapshot | null {
-  const def = methodById(sheet.analysis.method);
+  const def = definitionForResultsMethod(sheet.analysis.method);
   if (def === undefined || table.columns.length === 0) {
     return null;
   }
@@ -476,8 +509,9 @@ export interface RefreshRequest extends AnalysisRequest {
 export function buildRefreshRequest(
   sheet: SheetResults,
   table: SheetData,
+  equations?: Parameters<typeof buildAnalysisRequest>[4],
 ): RefreshRequest {
-  const def = methodById(sheet.analysis.method);
+  const def = definitionForResultsMethod(sheet.analysis.method);
   if (def === undefined) {
     throw new Error(`Unknown analysis method “${sheet.analysis.method}”.`);
   }
@@ -493,6 +527,7 @@ export function buildRefreshRequest(
     table,
     source.selection,
     source.options,
+    equations,
   );
   return {
     ...request,
@@ -503,6 +538,13 @@ export function buildRefreshRequest(
 function normalizeOptions(value: Record<string, unknown>): AnalysisOptions {
   const model = nlregModel(value.nlregModelExtended);
   const legacy = nlregModel(value.nlregModel);
+  const customEquation = customEquationOption(value.customEquation);
+  const customEquationId =
+    typeof value.customEquationId === "string" &&
+    value.customEquationId !== ""
+      ? value.customEquationId
+      : undefined;
+  const customStarts = customStartsOption(value.customStarts);
   const q =
     typeof value.q === "number" && Number.isFinite(value.q)
       ? value.q
@@ -534,6 +576,9 @@ function normalizeOptions(value: Record<string, unknown>): AnalysisOptions {
     interaction: value.interaction === true,
     ...(errorRatio !== undefined ? { errorRatio } : {}),
     ...(expectedType !== undefined ? { expectedType } : {}),
+    ...(customEquationId !== undefined ? { customEquationId } : {}),
+    ...(customEquation !== undefined ? { customEquation } : {}),
+    ...(customStarts !== undefined ? { customStarts } : {}),
   };
 }
 

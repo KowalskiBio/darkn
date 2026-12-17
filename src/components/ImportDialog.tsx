@@ -7,7 +7,8 @@
  *
  * XML table import (.xml) is structural: <Table> elements contain <Column>
  * elements, optionally with <Subcolumn> replicates. Subcolumns are flattened
- * into separate columns titled "<parent title> — <subcolumn title or index>".
+ * into separate columns titled "<parent title> — <subcolumn title or index>",
+ * or collapsed to per-row mean/sample-SD columns when the user opts in.
  */
 
 import { useEffect, useMemo, useState } from "react";
@@ -81,6 +82,8 @@ export function ImportDialog({ onClose, onCreated }: ImportDialogProps) {
   const [source, setSource] = useState<ImportSource>("text");
   const [workbookSheets, setWorkbookSheets] = useState<ParsedTable[]>([]);
   const [xmlTables, setXmlTables] = useState<ParsedXmlTable[]>([]);
+  const [xmlSource, setXmlSource] = useState<string | null>(null);
+  const [aggregateReplicates, setAggregateReplicates] = useState(false);
   const [selection, setSelection] = useState(0);
   const [delimiterChoice, setDelimiterChoice] =
     useState<DelimiterChoice>("auto");
@@ -168,6 +171,7 @@ export function ImportDialog({ onClose, onCreated }: ImportDialogProps) {
         setText("");
         setWorkbookSheets(sheets);
         setXmlTables([]);
+        setXmlSource(null);
         setSource("workbook");
         setSelection(0);
         setFileName(file.name);
@@ -182,11 +186,13 @@ export function ImportDialog({ onClose, onCreated }: ImportDialogProps) {
         return;
       }
       if (extension === "xml") {
-        const tables = parseXmlTables(await file.text());
+        const content = await file.text();
+        const tables = parseXmlTables(content, { aggregateReplicates });
         setReadError(null);
         setText("");
         setWorkbookSheets([]);
         setXmlTables(tables);
+        setXmlSource(content);
         setSource("xml");
         setSelection(0);
         setFileName(file.name);
@@ -201,10 +207,27 @@ export function ImportDialog({ onClose, onCreated }: ImportDialogProps) {
       setText(content);
       setWorkbookSheets([]);
       setXmlTables([]);
+      setXmlSource(null);
       setSource("text");
       setSelection(0);
       setFileName(file.name);
       setTitle(base);
+    } catch (error: unknown) {
+      setReadError(error instanceof Error ? error.message : String(error));
+    }
+  };
+
+  const changeAggregateReplicates = (checked: boolean) => {
+    setAggregateReplicates(checked);
+    if (xmlSource === null) {
+      return;
+    }
+    try {
+      const tables = parseXmlTables(xmlSource, {
+        aggregateReplicates: checked,
+      });
+      setXmlTables(tables);
+      setReadError(null);
     } catch (error: unknown) {
       setReadError(error instanceof Error ? error.message : String(error));
     }
@@ -359,6 +382,21 @@ export function ImportDialog({ onClose, onCreated }: ImportDialogProps) {
                   <option value="multiVariable">Multi-variable</option>
                 </select>
               </label>
+              {source === "xml" && activeXmlTable?.hasSubcolumns === true && (
+                <label
+                  className="checkbox-row import-hasx"
+                  title="Collapse each Subcolumn group to row-wise mean and sample SD"
+                >
+                  <input
+                    type="checkbox"
+                    checked={aggregateReplicates}
+                    onChange={(event) =>
+                      changeAggregateReplicates(event.target.checked)
+                    }
+                  />
+                  <span>Aggregate replicates (mean and SD)</span>
+                </label>
+              )}
               {source === "text" && (
                 <label className="field">
                   <span className="field-label">Delimiter</span>

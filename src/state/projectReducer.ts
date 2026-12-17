@@ -11,6 +11,7 @@ import {
   type ColumnKind,
   type DerivedFrom,
   type DerivedTransform,
+  type EquationDef,
   type GraphSpec,
   type Project,
   type Sheet,
@@ -98,7 +99,9 @@ export type ProjectAction =
       rows: number;
       cols: number;
     }
-  | { type: "layout/removeCell"; sheetId: string; index: number };
+  | { type: "layout/removeCell"; sheetId: string; index: number }
+  | { type: "equation/save"; def: EquationDef }
+  | { type: "equation/delete"; id: string };
 
 function mapSheet(
   project: Project,
@@ -664,6 +667,29 @@ export function projectReducer(
         cells[action.index] = { graphId: null };
         return { ...sheet, cells };
       });
+    case "equation/save": {
+      const equations = project.equations ?? [];
+      const index = equations.findIndex((def) => def.id === action.def.id);
+      if (index < 0) {
+        return { ...project, equations: [...equations, action.def] };
+      }
+      if (equations[index] === action.def) {
+        return project;
+      }
+      const next = equations.slice();
+      next[index] = action.def;
+      return { ...project, equations: next };
+    }
+    case "equation/delete": {
+      const equations = project.equations ?? [];
+      if (!equations.some((def) => def.id === action.id)) {
+        return project;
+      }
+      return {
+        ...project,
+        equations: equations.filter((def) => def.id !== action.id),
+      };
+    }
     default:
       return project;
   }

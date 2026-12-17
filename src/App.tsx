@@ -8,6 +8,7 @@ import {
 import { homeDir, join } from "@tauri-apps/api/path";
 import { AnalysisDialog } from "./components/AnalysisDialog";
 import { DataSheetView } from "./components/DataSheetView";
+import { EquationManager } from "./components/EquationManager";
 import { GraphDialog } from "./components/GraphDialog";
 import { GraphView } from "./components/GraphView";
 import { HelpDialog } from "./components/HelpDialog";
@@ -86,6 +87,7 @@ type DialogState =
   | { type: "import" }
   | { type: "samples" }
   | { type: "templates" }
+  | { type: "equations" }
   | null;
 
 interface RefreshTask {
@@ -463,7 +465,11 @@ export default function App() {
     if (table === undefined || table.type !== "Data") {
       throw new Error("The source data table is no longer available.");
     }
-    const request = buildRefreshRequest(sheet, table);
+    const request = buildRefreshRequest(
+      sheet,
+      table,
+      projectRef.current.equations,
+    );
     const output = await rInvoke<unknown>(request.method, request.params);
     return { output, params: request.params, source: request.source };
   };
@@ -1034,6 +1040,13 @@ export default function App() {
         </button>
         <button
           type="button"
+          onClick={() => setDialog({ type: "equations" })}
+          title="Manage reusable custom nonlinear-fit equations"
+        >
+          Equations
+        </button>
+        <button
+          type="button"
           onClick={() => setDialog({ type: "samples" })}
           title="Insert a bundled sample dataset"
         >
@@ -1327,6 +1340,7 @@ export default function App() {
           <AnalysisDialog
             key={`analysis-${dialogTable.id}`}
             table={dialogTable}
+            equations={project.equations ?? []}
             onClose={() => setDialog(null)}
             onCreated={onAnalysisCreated}
           />
@@ -1377,6 +1391,14 @@ export default function App() {
         <ImportDialog
           onClose={() => setDialog(null)}
           onCreated={onImportCreated}
+        />
+      )}
+      {dialog?.type === "equations" && (
+        <EquationManager
+          equations={project.equations ?? []}
+          onSave={(def) => dispatchTracked({ type: "equation/save", def })}
+          onDelete={(id) => dispatchTracked({ type: "equation/delete", id })}
+          onClose={() => setDialog(null)}
         />
       )}
       {dialog?.type === "samples" && (

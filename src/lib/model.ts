@@ -52,7 +52,10 @@ export type NlregModelSnapshot =
   | "oneSiteBinding"
   | "quadratic"
   | "gaussian"
-  | "twoPhaseDecay";
+  | "twoPhaseDecay"
+  | "twoSiteBinding"
+  | "allostericSigmoid"
+  | "custom";
 
 export type PAdjSnapshot =
   | "default"
@@ -75,6 +78,10 @@ export interface AnalysisOptionsSnapshot {
   exact?: boolean;
   q?: number;
   interaction?: boolean;
+  /** Custom nonlinear-fit equation (nlregModelExtended === "custom"). */
+  customEquationId?: string;
+  customEquation?: string;
+  customStarts?: Record<string, number>;
 }
 
 /**
@@ -269,12 +276,28 @@ export type Sheet = SheetData | SheetResults | SheetGraph | SheetLayout;
 /** Layout grids are intentionally small: at most six panels per figure. */
 export const MAX_LAYOUT_CELLS = 6;
 
+/**
+ * A reusable custom nonlinear-fit equation. `equation` is a formula in `x`
+ * (for example `Vmax * x / (Km + x)`); every identifier other than `x` is a
+ * fitted parameter. Equations live at project level so they can be reused
+ * across tables and analyses.
+ */
+export interface EquationDef {
+  id: string;
+  name: string;
+  equation: string;
+  /** ISO timestamp of the most recent save. */
+  createdAt: string;
+}
+
 export interface Project {
   version: number;
   id: string;
   name: string;
   created_at: string;
   sheets: Sheet[];
+  /** Custom nonlinear-fit equations; absent in documents from older versions. */
+  equations?: EquationDef[];
 }
 
 export const TABLE_KIND_LABELS: Record<TableKind, string> = {

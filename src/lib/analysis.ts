@@ -8,6 +8,7 @@ import {
   type AnalysisSourceSnapshot,
   type Cell,
   type Column,
+  type EquationDef,
   type SheetData,
   type SheetResults,
 } from "./model";
@@ -73,7 +74,8 @@ export type NlregModel =
   | "gaussian"
   | "twoPhaseDecay"
   | "twoSiteBinding"
-  | "allostericSigmoid";
+  | "allostericSigmoid"
+  | "custom";
 
 /** Parameter name used for a Results-sheet chaining role. */
 export type ChainRole = "values" | "a" | "b" | "x" | "y" | "z";
@@ -812,7 +814,11 @@ export const METHODS: MethodDef[] = [
 ];
 
 export function methodById(id: string): MethodDef | undefined {
-  return METHODS.find((method) => method.id === id);
+  // customFit is the execution method for nonlinear regression with a custom
+  // equation. It is intentionally absent from the visible METHODS picker, but
+  // result labels/sidebar entries should still read "Nonlinear regression".
+  const lookup = id === "customFit" ? "nlreg" : id;
+  return METHODS.find((method) => method.id === lookup);
 }
 
 export interface AnalysisSelection {
@@ -885,6 +891,12 @@ export interface AnalysisOptions {
   errorRatio?: number;
   /** Goodness-of-fit expected vector interpretation. */
   expectedType?: "auto" | "counts" | "probabilities";
+  /** Selected project-level custom equation (nlreg model "custom"). */
+  customEquationId?: string;
+  /** Snapshot of the equation text so the request is self-contained. */
+  customEquation?: string;
+  /** Optional starting values for the custom equation's parameters. */
+  customStarts?: Record<string, number>;
 }
 
 export const DEFAULT_OPTIONS = {
@@ -910,13 +922,464 @@ export const DEFAULT_OPTIONS = {
   expectedType: "auto",
 } as const satisfies AnalysisOptions;
 
+/** Functions that a custom equation may call, all from base R. */
+export const CUSTOM_EQUATION_FUNCTIONS = [
+  "exp",
+  "log",
+  "log10",
+  "log2",
+  "sqrt",
+  "abs",
+  "sin",
+  "cos",
+  "tan",
+  "atan",
+] as const;
+
+type CustomEquationFunction = (typeof CUSTOM_EQUATION_FUNCTIONS)[number];
+
+const CUSTOM_EQUATION_ARITY: Record<
+  CustomEquationFunction,
+  { min: number; max: number }
+> = {
+  exp: { min: 1, max: 1 },
+  log: { min: 1, max: 2 },
+  log10: { min: 1, max: 1 },
+  log2: { min: 1, max: 1 },
+  sqrt: { min: 1, max: 1 },
+  abs: { min: 1, max: 1 },
+  sin: { min: 1, max: 1 },
+  cos: { min: 1, max: 1 },
+  tan: { min: 1, max: 1 },
+  atan: { min: 1, max: 1 },
+};
+
+const CUSTOM_EQUATION_RESERVED = new Set([
+  "if",
+  "else",
+  "repeat",
+  "while",
+  "function",
+  "for",
+  "in",
+  "next",
+  "break",
+  "TRUE",
+  "FALSE",
+  "NULL",
+  "Inf",
+  "NaN",
+  "NA",
+  "NA_integer_",
+  "NA_real_",
+  "NA_character_",
+  "NA_complex_",
+  "T",
+  "F",
+]);
+
+interface CustomEquationToken {
+  kind:
+    | "number"
+    | "identifier"
+    | "operator"
+    | "leftParen"
+    | "rightParen"
+    | "comma"
+    | "equals"
+    | "string"
+    | "invalid";
+  text: string;
+}
+
+function customEquationError(token: string): Error {
+  return new Error(`Invalid equation: disallowed token '${token}'.`);
+}
+
+function isIdentifierStart(char: string): boolean {
+  return (char >= "A" && char <= "Z") || (char >= "a" && char <= "z") || char === ".";
+}
+
+function isIdentifierPart(char: string): boolean {
+  return isIdentifierStart(char) || (char >= "0" && char <= "9") || char === "_";
+}
+
+function isDigit(char: string): boolean {
+  return char >= "0" && char <= "9";
+}
+
+/**
+ * Tokenize the deliberately small custom-equation grammar. Anything outside
+ * numbers, identifiers, + - * / ^, parentheses, and commas is rejected here,
+ * which also keeps quotes, backticks, assignment, formulas, and comments out
+ * of the parser entirely.
+ */
+function tokenizeCustomEquation(equation: string): CustomEquationToken[] {
+  const tokens: CustomEquationToken[] = [];
+  let index = 0;
+  while (index < equation.length) {
+    const char = equation[index] as string;
+    if (/\s/.test(char)) {
+      index += 1;
+      continue;
+    }
+    if (char === "`" || char === "#") {
+      throw customEquationError(char);
+    }
+    if (char === '"' || char === "'") {
+      let end = index + 1;
+      while (end < equation.length) {
+        if (equation[end] === "\\") {
+          end += 2;
+          continue;
+        }
+        if (equation[end] === char) {
+          end += 1;
+          break;
+        }
+        end += 1;
+      }
+      // Keep strings as tokens instead of rejecting during tokenization so
+      // an unknown call head (e.g. system) is reported before its quoted
+      // argument, matching the R validator.
+      tokens.push({ kind: "string", text: equation.slice(index, end) });
+      index = end;
+      continue;
+    }
+    if (isDigit(char) || (char === "." && isDigit(equation[index + 1] ?? ""))) {
+      const match = /^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/.exec(
+        equation.slice(index),
+      );
+      const text = match?.[0] ?? char;
+      if (!Number.isFinite(Number(text))) {
+        throw customEquationError(text);
+      }
+      tokens.push({ kind: "number", text });
+      index += text.length;
+      continue;
+    }
+    if (isIdentifierStart(char)) {
+      let end = index + 1;
+      while (end < equation.length && isIdentifierPart(equation[end] as string)) {
+        end += 1;
+      }
+      tokens.push({ kind: "identifier", text: equation.slice(index, end) });
+      index = end;
+      continue;
+    }
+    if (char === "(" || char === ")") {
+      tokens.push({
+        kind: char === "(" ? "leftParen" : "rightParen",
+        text: char,
+      });
+      index += 1;
+      continue;
+    }
+    if (char === ",") {
+      tokens.push({ kind: "comma", text: char });
+      index += 1;
+      continue;
+    }
+    const multi = [
+      "<<-",
+      "->>",
+      ":::",
+      "<-",
+      "->",
+      "::",
+      "**",
+      "|>",
+      "&&",
+      "||",
+      "==",
+      "!=",
+      "<=",
+      ">=",
+      ":=",
+    ].find((operator) => equation.startsWith(operator, index));
+    if (multi !== undefined) {
+      // Defer to the parser so an earlier unknown call head is reported
+      // before an invalid token inside its argument list.
+      tokens.push({ kind: "invalid", text: multi });
+      index += multi.length;
+      continue;
+    }
+    if (char === "=") {
+      tokens.push({ kind: "equals", text: char });
+      index += 1;
+      continue;
+    }
+    if (char === "+" || char === "-" || char === "*" || char === "/" || char === "^") {
+      tokens.push({ kind: "operator", text: char });
+      index += 1;
+      continue;
+    }
+    tokens.push({ kind: "invalid", text: char });
+    index += 1;
+  }
+  return tokens;
+}
+
+/**
+ * Validate a custom equation and return its parameter identifiers in order of
+ * first appearance. `x` and `pi` are reserved, as are the whitelisted function
+ * names (which are only legal as call heads). This mirrors the R validator so
+ * the UI can show starts before invoking the R process.
+ */
+export function customEquationParameterNames(equation: string): string[] {
+  if (equation.trim() === "") {
+    throw new Error("Invalid equation: the expression is empty.");
+  }
+  const tokens = tokenizeCustomEquation(equation);
+  const parameters: string[] = [];
+  let index = 0;
+
+  const peek = (): CustomEquationToken | undefined => tokens[index];
+  const take = (): CustomEquationToken | undefined => {
+    const token = tokens[index];
+    index += 1;
+    return token;
+  };
+  const unexpected = (token: CustomEquationToken | undefined): never => {
+    if (token === undefined) {
+      throw new Error("Invalid equation: the expression ends unexpectedly.");
+    }
+    throw customEquationError(token.text);
+  };
+
+  const parseExpression = (): void => {
+    parseAdditive();
+  };
+
+  const parseAdditive = (): void => {
+    parseMultiplicative();
+    for (;;) {
+      const token = peek();
+      if (token?.kind === "operator" && (token.text === "+" || token.text === "-")) {
+        take();
+        parseMultiplicative();
+      } else {
+        return;
+      }
+    }
+  };
+
+  const parseMultiplicative = (): void => {
+    parseUnary();
+    for (;;) {
+      const token = peek();
+      if (token?.kind === "operator" && (token.text === "*" || token.text === "/")) {
+        take();
+        parseUnary();
+      } else {
+        return;
+      }
+    }
+  };
+
+  const parseUnary = (): void => {
+    const token = peek();
+    if (token?.kind === "operator" && (token.text === "+" || token.text === "-")) {
+      take();
+      parseUnary();
+      return;
+    }
+    parsePower();
+  };
+
+  const parsePower = (): void => {
+    parsePrimary();
+    const token = peek();
+    if (token?.kind === "operator" && token.text === "^") {
+      take();
+      parseUnary();
+    }
+  };
+
+  const parsePrimary = (): void => {
+    const token = take();
+    if (token === undefined) {
+      throw new Error("Invalid equation: the expression ends unexpectedly.");
+    }
+    if (token.kind === "number") {
+      return;
+    }
+    if (token.kind === "leftParen") {
+      parseExpression();
+      const close = take();
+      if (close?.kind !== "rightParen") {
+        unexpected(close);
+      }
+      return;
+    }
+    if (token.kind !== "identifier") {
+      throw customEquationError(token.text);
+    }
+
+    const name = token.text;
+    if (peek()?.kind === "leftParen") {
+      if (!(CUSTOM_EQUATION_FUNCTIONS as readonly string[]).includes(name)) {
+        throw customEquationError(name);
+      }
+      take();
+      const arity = CUSTOM_EQUATION_ARITY[name as CustomEquationFunction];
+      let count = 0;
+      if (peek()?.kind !== "rightParen") {
+        for (;;) {
+          // Named arguments are outside the grammar. Report the argument
+          // name, matching the R validator, before parsing its value.
+          if (
+            peek()?.kind === "identifier" &&
+            tokens[index + 1]?.kind === "equals"
+          ) {
+            throw customEquationError((take() as CustomEquationToken).text);
+          }
+          parseExpression();
+          count += 1;
+          const separator = peek();
+          if (separator?.kind !== "comma") {
+            break;
+          }
+          take();
+        }
+      }
+      const close = take();
+      if (close?.kind !== "rightParen") {
+        unexpected(close);
+      }
+      if (count < arity.min || count > arity.max) {
+        throw new Error(
+          arity.min === arity.max
+            ? `Invalid equation: '${name}' expects ${arity.min} argument${
+                arity.min === 1 ? "" : "s"
+              }.`
+            : `Invalid equation: '${name}' expects ${arity.min}–${arity.max} arguments.`,
+        );
+      }
+      return;
+    }
+
+    if (name === "x" || name === "pi") {
+      return;
+    }
+    if (
+      (CUSTOM_EQUATION_FUNCTIONS as readonly string[]).includes(name) ||
+      CUSTOM_EQUATION_RESERVED.has(name) ||
+      /^\.\./.test(name)
+    ) {
+      throw customEquationError(name);
+    }
+    if (!parameters.includes(name)) {
+      parameters.push(name);
+    }
+  };
+
+  parseExpression();
+  if (index < tokens.length) {
+    unexpected(tokens[index]);
+  }
+  if (parameters.length === 0) {
+    throw new Error(
+      "Invalid equation: at least one parameter besides 'x' is required.",
+    );
+  }
+  return parameters;
+}
+
+export interface CustomFitParams extends Record<string, unknown> {
+  x: number[];
+  y: number[];
+  equation: string;
+  starts?: Record<string, number>;
+  ciWidth: number;
+}
+
+/**
+ * Build a validated customFit request. The R method owns formula construction;
+ * this helper only mirrors its grammar for UI validation and request building.
+ */
+export function buildCustomFitParams(
+  x: readonly number[],
+  y: readonly number[],
+  equation: string,
+  starts: Readonly<Record<string, number>> = {},
+  ciWidth = 95,
+): CustomFitParams {
+  const parameterNames = customEquationParameterNames(equation);
+  if (x.length !== y.length) {
+    throw new Error("X and Y must contain the same number of values.");
+  }
+  if (x.length < 3) {
+    throw new Error("A custom fit requires at least 3 complete observations.");
+  }
+  if (
+    x.some((value) => !Number.isFinite(value)) ||
+    y.some((value) => !Number.isFinite(value))
+  ) {
+    throw new Error("X and Y must contain only finite numeric values.");
+  }
+  if (new Set(x).size < 2) {
+    throw new Error("X must contain at least 2 distinct values.");
+  }
+  if (!(ciWidth > 0 && ciWidth < 100)) {
+    throw new Error("The confidence level must be greater than 0 and less than 100.");
+  }
+
+  const cleanStarts: Record<string, number> = {};
+  for (const [name, value] of Object.entries(starts)) {
+    if (!parameterNames.includes(name)) {
+      throw new Error(
+        `Unknown start parameter '${name}' (expected: ${parameterNames.join(", ")}).`,
+      );
+    }
+    if (!Number.isFinite(value)) {
+      throw new Error(`Start for '${name}' must be one finite number.`);
+    }
+    cleanStarts[name] = value;
+  }
+
+  return {
+    x: [...x],
+    y: [...y],
+    equation,
+    ...(Object.keys(cleanStarts).length > 0 ? { starts: cleanStarts } : {}),
+    ciWidth,
+  };
+}
+
+function resolveCustomEquation(
+  options: AnalysisOptions,
+  equations: readonly EquationDef[] | undefined,
+): string {
+  // The source snapshot is authoritative for an existing analysis: editing a
+  // library entry must not silently rewrite an old result on refresh. Fall
+  // back to the selected project equation for newly authored requests where
+  // no snapshot exists.
+  if (
+    typeof options.customEquation === "string" &&
+    options.customEquation.trim() !== ""
+  ) {
+    return options.customEquation;
+  }
+  const selected = equations?.find(
+    (def) => def.id === options.customEquationId,
+  );
+  if (selected !== undefined) {
+    return selected.equation;
+  }
+  throw new Error(
+    "Choose a project equation, or create one with the Equations button.",
+  );
+}
 /** Effective adjustment, including the extended BY/Hochberg methods. */
 export function pAdjValue(options: AnalysisOptions): PAdjMethod | "default" {
   return options.pAdjExtended ?? options.pAdj ?? "default";
 }
 
+export type AnalysisRequestMethod = MethodId | "customFit";
+
 export interface AnalysisRequest {
-  method: MethodId;
+  method: AnalysisRequestMethod;
   params: Record<string, unknown>;
   warnings: string[];
 }
@@ -1873,7 +2336,10 @@ export function analysisSourceFor(
   options: AnalysisOptions,
 ): AnalysisSourceSnapshot | null {
   const state = sourceStateFor(def, selection, options);
-  if (state === null) {
+  const isCustomFit =
+    def.id === "nlreg" &&
+    (options.nlregModelExtended ?? options.nlregModel) === "custom";
+  if (state === null && !isCustomFit) {
     return null;
   }
   const selectionSnapshot: AnalysisSelectionSnapshot = {
@@ -1883,7 +2349,10 @@ export function analysisSourceFor(
     many: [...selection.many],
     time: selection.time,
     status: selection.status,
-    group: `${SOURCE_STATE_PREFIX}${JSON.stringify(state)}`,
+    group:
+      state === null
+        ? selection.group
+        : `${SOURCE_STATE_PREFIX}${JSON.stringify(state)}`,
     subject: selection.subject ?? null,
   };
   // The persisted snapshot union predates twoSiteBinding and
@@ -1903,6 +2372,15 @@ export function analysisSourceFor(
     exact: options.exact ?? false,
     q: options.q,
     interaction: options.interaction ?? false,
+    ...(options.customEquationId !== undefined
+      ? { customEquationId: options.customEquationId }
+      : {}),
+    ...(options.customEquation !== undefined
+      ? { customEquation: options.customEquation }
+      : {}),
+    ...(options.customStarts !== undefined
+      ? { customStarts: options.customStarts }
+      : {}),
   } as AnalysisOptionsSnapshot;
   return { selection: selectionSnapshot, options: optionsSnapshot };
 }
@@ -1972,6 +2450,7 @@ export function buildAnalysisRequest(
   table: SheetData,
   selection: AnalysisSelection,
   options: AnalysisOptions,
+  equations?: readonly EquationDef[],
 ): AnalysisRequest {
   const restored = restoreSourceState(def, selection, options);
   selection = restored.selection;
@@ -2346,12 +2825,27 @@ export function buildAnalysisRequest(
         yColumn,
         "nonlinear regression",
       );
+      const model = options.nlregModelExtended ?? options.nlregModel;
+      if (model === "custom") {
+        const equation = resolveCustomEquation(options, equations);
+        return {
+          method: "customFit",
+          params: buildCustomFitParams(
+            x,
+            y,
+            equation,
+            options.customStarts ?? {},
+            options.ciWidth,
+          ),
+          warnings,
+        };
+      }
       return {
         method: def.id,
         params: {
           x,
           y,
-          model: options.nlregModelExtended ?? options.nlregModel,
+          model,
           ciWidth: options.ciWidth,
         },
         warnings,

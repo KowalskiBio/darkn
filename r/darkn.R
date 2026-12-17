@@ -2060,6 +2060,548 @@ register_method("nlreg", function(params) {
 })
 
 # ---------------------------------------------------------------------------
+# Custom nonlinear equations
+# ---------------------------------------------------------------------------
+#
+# SECURITY: customFit never eval()s the caller's raw equation string. The
+# string is parsed once and a strict AST walker admits only numeric literals,
+# x, pi, parameter symbols, + - * / ^, parentheses, and the function whitelist
+# below. The validated AST is then used both to build the nls formula and to
+# evaluate trial starts, so no unvalidated syntax reaches R's evaluator.
+
+CUSTOM_FIT_OPERATORS <- c("+", "-", "*", "/", "^")
+CUSTOM_FIT_FUNCTIONS <- c(
+  "exp", "log", "log10", "log2", "sqrt", "abs",
+  "sin", "cos", "tan", "atan"
+)
+CUSTOM_FIT_FUNCTION_ARITY <- list(
+  exp = c(1L, 1L), log = c(1L, 2L), log10 = c(1L, 1L),
+  log2 = c(1L, 1L), sqrt = c(1L, 1L), abs = c(1L, 1L),
+  sin = c(1L, 1L), cos = c(1L, 1L), tan = c(1L, 1L),
+  atan = c(1L, 1L)
+)
+# Symbols that R treats specially. They are never valid parameter names.
+CUSTOM_FIT_RESERVED <- c(
+  "if", "else", "repeat", "while", "function", "for", "in", "next",
+  "break", "TRUE", "FALSE", "NULL", "Inf", "NaN", "NA",
+  "NA_integer_", "NA_real_", "NA_character_", "NA_complex_",
+  "T", "F"
+)
+
+custom_fit_fail <- function(ctx, token) {
+  method_error(ctx, sprintf("invalid equation: disallowed token '%s'", token))
+}
+
+# Validate one parsed expression and return the parameter identifiers found
+# (in first-appearance order). Function names are only legal as call heads;
+# pi and x are constants/predictor rather than parameters.
+custom_fit_validate_ast <- function(expr, ctx) {
+  if ((is.double(expr) || is.integer(expr)) && length(expr) == 1L) {
+    if (!is.finite(expr)) {
+      custom_fit_fail(ctx, as.character(expr))
+    }
+    return(character())
+  }
+  if (is.symbol(expr)) {
+    name <- as.character(expr)
+    if (identical(name, "x") || identical(name, "pi")) {
+      return(character())
+    }
+    if (name %in% CUSTOM_FIT_RESERVED) {
+      custom_fit_fail(ctx, name)
+    }
+    if (name %in% CUSTOM_FIT_FUNCTIONS) {
+      custom_fit_fail(ctx, name)
+    }
+    # `...`, `..1`, and other dot-dot names are reserved R symbols.
+    if (grepl("^\\.\\.", name)) {
+      custom_fit_fail(ctx, name)
+    }
+    if (!grepl("^[A-Za-z.][A-Za-z0-9._]*$", name)) {
+      custom_fit_fail(ctx, name)
+    }
+    return(name)
+  }
+  if (is.call(expr)) {
+    head <- expr[[1L]]
+    if (!is.symbol(head)) {
+      custom_fit_fail(ctx, "expression")
+    }
+    op <- as.character(head)
+    if (identical(op, "(")) {
+      if (length(expr) != 2L) {
+        custom_fit_fail(ctx, op)
+      }
+      return(custom_fit_validate_ast(expr[[2L]], ctx))
+    }
+    known_op <- op %in% CUSTOM_FIT_OPERATORS
+    known_fn <- op %in% CUSTOM_FIT_FUNCTIONS
+    if (!known_op && !known_fn) {
+      # Assignment, formula, control flow, ::, $, [, unknown calls, etc.
+      # Report the call head before inspecting any argument names.
+      custom_fit_fail(ctx, op)
+    }
+    arg_names <- names(expr)
+    if (!is.null(arg_names)) {
+      named <- arg_names[nzchar(arg_names)]
+      if (length(named) > 0L) {
+        custom_fit_fail(ctx, named[1L])
+      }
+    }
+    if (known_op) {
+      if (length(expr) < 2L || length(expr) > 3L) {
+        custom_fit_fail(ctx, op)
+      }
+    } else {
+      arity <- CUSTOM_FIT_FUNCTION_ARITY[[op]]
+      argc <- length(expr) - 1L
+      if (is.null(arity) || argc < arity[1L] || argc > arity[2L]) {
+        custom_fit_fail(ctx, op)
+      }
+    }
+    found <- character()
+    for (i in 2:length(expr)) {
+      found <- c(found, custom_fit_validate_ast(expr[[i]], ctx))
+    }
+    return(unique(found))
+  }
+  if (is.character(expr) && length(expr) == 1L) {
+    custom_fit_fail(ctx, sprintf('"%s"', expr))
+  }
+  if (is.logical(expr) && length(expr) == 1L) {
+    custom_fit_fail(ctx, as.character(expr))
+  }
+  if (is.null(expr)) {
+    custom_fit_fail(ctx, "NULL")
+  }
+  if (is.atomic(expr)) {
+    custom_fit_fail(ctx, paste(class(expr), collapse = ":"))
+  }
+  custom_fit_fail(ctx, "expression")
+}
+
+custom_fit_parse_equation <- function(equation, ctx) {
+  if (!nzchar(trimws(equation))) {
+    method_error(ctx, "invalid equation: the expression is empty")
+  }
+  # Backticks and comments are not part of the allowed grammar. The AST keeps
+  # no record of backtick quoting, so reject them before parsing.
+  if (grepl("`", equation, fixed = TRUE)) {
+    custom_fit_fail(ctx, "`")
+  }
+  if (grepl("#", equation, fixed = TRUE)) {
+    custom_fit_fail(ctx, "#")
+  }
+  # R parses `**` as `^`, losing the spelling distinction. The custom grammar
+  # only permits the explicit `^` operator.
+  if (grepl("**", equation, fixed = TRUE)) {
+    custom_fit_fail(ctx, "**")
+  }
+  parsed <- tryCatch(
+    parse(text = equation, keep.source = FALSE),
+    error = function(err) {
+      method_error(ctx, sprintf("invalid equation: %s", conditionMessage(err)))
+    }
+  )
+  if (length(parsed) != 1L) {
+    method_error(ctx, "invalid equation: exactly one expression is required")
+  }
+  ast <- parsed[[1L]]
+  param_names <- unique(custom_fit_validate_ast(ast, ctx))
+  if (length(param_names) == 0L) {
+    method_error(
+      ctx,
+      "invalid equation: at least one parameter besides 'x' is required"
+    )
+  }
+  list(ast = ast, param_names = param_names)
+}
+
+custom_fit_start_values <- function(raw, param_names, ctx) {
+  if (is.null(raw)) {
+    return(list())
+  }
+  if (!is.list(raw)) {
+    method_error(ctx, "'starts' must be an object of named numbers")
+  }
+  if (length(raw) == 0L) {
+    return(list())
+  }
+  nms <- names(raw)
+  if (is.null(nms) || any(!nzchar(nms))) {
+    method_error(ctx, "'starts' must be an object of named numbers")
+  }
+  if (anyDuplicated(nms)) {
+    method_error(ctx, "'starts' must not contain duplicate parameter names")
+  }
+  out <- list()
+  for (i in seq_along(raw)) {
+    key <- nms[i]
+    if (!(key %in% param_names)) {
+      method_error(ctx, sprintf(
+        "unknown start parameter '%s' (expected: %s)",
+        key, paste(param_names, collapse = ", ")
+      ))
+    }
+    val <- raw[[i]]
+    if (is.list(val) && length(val) == 1L) {
+      val <- val[[1L]]
+    }
+    if (
+      length(val) != 1L ||
+        !(is.numeric(val) || is.integer(val)) ||
+        !is.finite(val)
+    ) {
+      method_error(ctx, sprintf("starts$%s must be one finite number", key))
+    }
+    out[[key]] <- as.numeric(val)
+  }
+  out
+}
+
+# Evaluate a validated AST without eval(). Only the whitelisted operators and
+# base functions can be reached; x and parameter values are supplied explicitly.
+custom_fit_eval_ast <- function(expr, x, params) {
+  if ((is.double(expr) || is.integer(expr)) && length(expr) == 1L) {
+    return(as.numeric(expr))
+  }
+  if (is.symbol(expr)) {
+    name <- as.character(expr)
+    if (identical(name, "x")) {
+      return(x)
+    }
+    if (identical(name, "pi")) {
+      return(pi)
+    }
+    value <- params[[name]]
+    if (is.null(value)) {
+      stop(sprintf("missing parameter '%s'", name), call. = FALSE)
+    }
+    return(value)
+  }
+  if (is.call(expr)) {
+    op <- as.character(expr[[1L]])
+    args <- lapply(
+      as.list(expr)[-1L],
+      function(arg) custom_fit_eval_ast(arg, x, params)
+    )
+    if (identical(op, "(")) {
+      return(args[[1L]])
+    }
+    fn <- get(op, envir = baseenv(), inherits = FALSE)
+    return(do.call(fn, args))
+  }
+  stop("unsupported expression", call. = FALSE)
+}
+
+custom_fit_values <- function(ast, x, param_values) {
+  params <- as.list(param_values)
+  out <- tryCatch(
+    custom_fit_eval_ast(ast, x, params),
+    error = function(err) NULL
+  )
+  if (is.null(out)) {
+    return(NULL)
+  }
+  out <- suppressWarnings(as.numeric(out))
+  if (length(out) != length(x) || any(!is.finite(out))) {
+    return(NULL)
+  }
+  out
+}
+
+# Candidate starts: the requested/all-1 start first, followed by generic
+# data-scaled starts. The latter only matter for difficult equations; the
+# caller-supplied start is always tried first.
+custom_fit_candidate_starts <- function(primary, param_names, x, y, supplied) {
+  p <- length(param_names)
+  candidates <- list()
+  seen <- character()
+  add <- function(values) {
+    values <- as.numeric(values)
+    if (length(values) != p || any(!is.finite(values))) {
+      return(invisible(NULL))
+    }
+    key <- paste(format(values, digits = 17), collapse = "|")
+    if (key %in% seen) {
+      return(invisible(NULL))
+    }
+    seen <<- c(seen, key)
+    names(values) <- param_names
+    candidates[[length(candidates) + 1L]] <<- values
+    invisible(NULL)
+  }
+
+  add(primary)
+  if (isTRUE(supplied)) {
+    add(rep(1, p))
+  }
+  y_scale <- max(abs(y))
+  if (!is.finite(y_scale) || y_scale == 0) y_scale <- 1
+  x_scale <- max(abs(x))
+  if (!is.finite(x_scale) || x_scale == 0) x_scale <- 1
+  positive_x <- x[x > 0 & is.finite(x)]
+  x_mid <- if (length(positive_x)) stats::median(positive_x) else x_scale
+  if (!is.finite(x_mid) || x_mid == 0) x_mid <- x_scale
+
+  add(rep(1, p))
+  add(rep(y_scale, p))
+  add(rep(1 / x_scale, p))
+  add(rep(y_scale / x_scale, p))
+  add(rep(x_scale, p))
+  if (p >= 2L) {
+    add(rep(c(y_scale, 1 / x_scale), length.out = p))
+    add(rep(c(y_scale, x_mid), length.out = p))
+    add(rep(c(y_scale, x_scale), length.out = p))
+  }
+  candidates
+}
+
+custom_fit_nls_from_start <- function(formula, dat, start, param_names) {
+  lower <- rep(-Inf, length(param_names))
+  upper <- rep(Inf, length(param_names))
+  names(lower) <- param_names
+  names(upper) <- param_names
+
+  fits <- list()
+  port <- tryCatch(
+    fit_nlreg_once(
+      formula, dat, start = as.list(start),
+      algorithm = "port", lower = lower, upper = upper
+    ),
+    error = function(err) NULL
+  )
+  if (!is.null(port)) {
+    conv <- port$convInfo
+    if (is.null(conv) || is.null(conv$isConv) || isTRUE(conv$isConv)) {
+      fits[[length(fits) + 1L]] <- port
+    }
+  }
+  if (length(fits) == 0L) {
+    plain <- tryCatch(
+      fit_nlreg_once(formula, dat, start = as.list(start)),
+      error = function(err) NULL
+    )
+    if (!is.null(plain)) {
+      conv <- plain$convInfo
+      if (is.null(conv) || is.null(conv$isConv) || isTRUE(conv$isConv)) {
+        fits[[length(fits) + 1L]] <- plain
+      }
+    }
+  }
+  fits
+}
+
+custom_fit_sse <- function(fit) {
+  residuals <- tryCatch(stats::residuals(fit), error = function(err) NULL)
+  if (is.null(residuals) || any(!is.finite(residuals))) {
+    return(Inf)
+  }
+  sum(residuals^2)
+}
+
+register_method("customFit", function(params) {
+  ctx <- "customFit"
+  x_raw <- as_numeric_input(params$x, "x", ctx)
+  y_raw <- as_numeric_input(params$y, "y", ctx)
+  pair <- complete_pair(x_raw, y_raw, ctx, "x", "y")
+  if (pair$n < 3L) {
+    method_error(ctx, "at least 3 complete observations are required")
+  }
+  x <- pair$x
+  y <- pair$y
+  if (length(unique(x)) < 2L) {
+    method_error(ctx, "'x' must contain at least 2 distinct values")
+  }
+  equation <- string_param(params$equation, "equation", ctx)
+  parsed <- custom_fit_parse_equation(equation, ctx)
+  param_names <- parsed$param_names
+  level <- ci_param(params, ctx)
+  supplied_starts <- custom_fit_start_values(
+    params$starts, param_names, ctx
+  )
+
+  primary <- rep(1, length(param_names))
+  names(primary) <- param_names
+  for (nm in names(supplied_starts)) {
+    primary[[nm]] <- supplied_starts[[nm]]
+  }
+  supplied <- length(supplied_starts) > 0L
+
+  # Use an internal response name that cannot collide with a fitted
+  # parameter. A parameter named `y` is legal in the user-facing grammar, but
+  # would otherwise be shadowed by the response column in `y ~ ...`.
+  response_name <- ".darkn_response"
+  while (response_name %in% param_names) {
+    response_name <- paste0(response_name, "_")
+  }
+  dat <- data.frame(x = x)
+  dat[[response_name]] <- y
+  # Build the formula directly from the validated AST; the raw string is not
+  # evaluated. The formula environment is an empty child of baseenv() so only
+  # data/start values can resolve the symbols in the expression.
+  formula <- stats::as.formula(
+    call("~", as.name(response_name), parsed$ast),
+    env = new.env(parent = baseenv())
+  )
+
+  candidates <- custom_fit_candidate_starts(
+    primary, param_names, x, y, supplied
+  )
+
+  best_fit <- NULL
+  best_sse <- Inf
+  for (start in candidates) {
+    fits <- custom_fit_nls_from_start(formula, dat, start, param_names)
+    for (fit in fits) {
+      sse <- custom_fit_sse(fit)
+      if (is.finite(sse) && sse < best_sse) {
+        best_sse <- sse
+        best_fit <- fit
+      }
+    }
+  }
+
+  # Stage 2: derivative-free polish from the best starts, then a bounded nls
+  # refinement. This helps custom equations with poor generic starts while the
+  # caller-supplied start remains the first candidate.
+  objective <- function(values) {
+    names(values) <- param_names
+    fitted <- custom_fit_values(parsed$ast, x, values)
+    if (is.null(fitted)) {
+      return(1e100)
+    }
+    sum((y - fitted)^2)
+  }
+  raw_sse <- vapply(candidates, objective, numeric(1))
+  order <- order(raw_sse)
+  optim_starts <- candidates[order[seq_len(min(3L, length(order)))]]
+  if (!is.null(best_fit)) {
+    optim_starts[[length(optim_starts) + 1L]] <- stats::coef(best_fit)
+  }
+  for (start in optim_starts) {
+    opt <- tryCatch(
+      suppressWarnings(stats::optim(
+        par = as.numeric(start),
+        fn = objective,
+        method = "Nelder-Mead",
+        control = list(maxit = 1000L, reltol = 1e-12)
+      )),
+      error = function(err) NULL
+    )
+    if (is.null(opt) || length(opt$par) != length(param_names) ||
+        any(!is.finite(opt$par))) {
+      next
+    }
+    names(opt$par) <- param_names
+    fits <- custom_fit_nls_from_start(formula, dat, opt$par, param_names)
+    for (fit in fits) {
+      sse <- custom_fit_sse(fit)
+      if (is.finite(sse) && sse < best_sse) {
+        best_sse <- sse
+        best_fit <- fit
+      }
+    }
+  }
+
+  if (is.null(best_fit)) {
+    method_error(ctx, paste(
+      "the custom equation did not converge.",
+      "Try supplying starts with plausible values."
+    ))
+  }
+
+  conv <- best_fit$convInfo
+  converged <- if (is.null(conv) || is.null(conv$isConv)) {
+    TRUE
+  } else {
+    isTRUE(conv$isConv)
+  }
+  iterations <- if (is.null(conv) || is.null(conv$finIter)) {
+    NA_integer_
+  } else {
+    as.integer(conv$finIter)
+  }
+  if (!converged) {
+    method_error(ctx, "the custom equation did not converge")
+  }
+
+  sm <- summary(best_fit)
+  coefs <- sm$coefficients
+  ci <- NULL
+  invisible(utils::capture.output(
+    ci <- tryCatch(
+      suppressWarnings(suppressMessages(
+        stats::confint(best_fit, level = level)
+      )),
+      error = function(err) NULL
+    )
+  ))
+  crit <- if (df.residual(best_fit) > 0) {
+    stats::qt((1 + level) / 2, df = df.residual(best_fit))
+  } else {
+    NA_real_
+  }
+
+  param_rows <- lapply(rownames(coefs), function(nm) {
+    estimate <- unname(coefs[nm, 1L])
+    se <- unname(coefs[nm, 2L])
+    if (!is.null(ci) && nm %in% rownames(ci)) {
+      low <- unname(ci[nm, 1L])
+      high <- unname(ci[nm, 2L])
+    } else if (is.finite(crit) && is.finite(se)) {
+      low <- estimate - crit * se
+      high <- estimate + crit * se
+    } else {
+      low <- NA_real_
+      high <- NA_real_
+    }
+    list(
+      name = sc(nm),
+      estimate = sc(estimate),
+      se = sc(se),
+      ciLow = sc(low),
+      ciHigh = sc(high)
+    )
+  })
+
+  fitted_values <- num_vec(fitted(best_fit))
+  residual_values <- num_vec(residuals(best_fit))
+  sse <- sum(residual_values^2)
+  sst <- sum((y - mean(y))^2)
+  r2 <- if (is.finite(sst) && sst > 0) 1 - sse / sst else NA_real_
+
+  residual_df <- df.residual(best_fit)
+  residual_se <- if (is.finite(residual_df) && residual_df > 0) {
+    sqrt(sse / residual_df)
+  } else {
+    NA_real_
+  }
+  std_resids <- if (is.finite(residual_se) && residual_se > 0) {
+    residual_values / residual_se
+  } else {
+    rep(NA_real_, length(residual_values))
+  }
+  diagnostics <- list(
+    fitted = fitted_values,
+    residuals = residual_values,
+    stdResids = num_vec(std_resids)
+  )
+
+  list(
+    model = sc("custom"),
+    equation = sc(equation),
+    params = param_rows,
+    r2 = sc(r2),
+    fitted = fitted_values,
+    residuals = residual_values,
+    converged = sc(converged),
+    iterations = sc(iterations),
+    diagnostics = diagnostics
+  )
+})
+
+# ---------------------------------------------------------------------------
 # Correlation and contingency tables
 # ---------------------------------------------------------------------------
 

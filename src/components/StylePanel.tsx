@@ -1,16 +1,22 @@
 import { useEffect, useState, type ReactNode } from "react";
 import {
+  countPlottedPoints,
   createDefaultGraphStyle,
   DEFAULT_ANNOTATION_COLOR,
   findErrorColumn,
   FONT_FAMILIES,
   PALETTES,
+  pickTraceType,
   resolveGraphStyle,
   resolvePairedMode,
   resolveYError,
+  WEBGL_POINT_THRESHOLD,
   withAnnotations,
   withGraphStyle,
+  withSeriesAxis,
   withYError,
+  type RenderMode,
+  type SecondaryAxisStyle,
   type YErrorMode,
 } from "../lib/graphs";
 import {
@@ -18,6 +24,7 @@ import {
   resultsSheets,
   type AxisScale,
   type AxisStyle,
+  type Column,
   type ErrorBarMode,
   type ErrorBarSource,
   type GraphAnnotation,
@@ -270,6 +277,21 @@ const BACKGROUND_OPTIONS: { value: GraphBackground; label: string }[] = [
   { value: "transparent", label: "Transparent" },
   { value: "lightGray", label: "Light gray" },
 ];
+
+const RENDER_MODE_OPTIONS: { value: RenderMode; label: string }[] = [
+  { value: "auto", label: "Auto (WebGL above 4,000 points)" },
+  { value: "svg", label: "SVG (always)" },
+  { value: "webgl", label: "WebGL (always)" },
+];
+
+const AXIS_SIDE_OPTIONS: { value: "left" | "right"; label: string }[] = [
+  { value: "left", label: "Left" },
+  { value: "right", label: "Right" },
+];
+
+const WEBGL_EXPORT_TOOLTIP =
+  "WebGL renders huge datasets fast. Exports keep raster-sized fonts identical; " +
+  "SVG export still works via Plotly.toImage.";
 
 const ANNOTATION_KIND_OPTIONS: {
   value: GraphAnnotationKind;
@@ -579,6 +601,39 @@ export function StylePanel({
     ? ERROR_SOURCE_OPTIONS
     : ERROR_SOURCE_OPTIONS.filter((option) => option.value !== "replicates");
 
+  const renderMode: RenderMode = style.renderMode ?? "auto";
+  const pointCount = countPlottedPoints(spec, table);
+  const webglActive =
+    (spec.graphType === "scatter" || spec.graphType === "line") &&
+    pickTraceType("scatter", pointCount, renderMode) === "scattergl";
+  const pointCountLabel = `${pointCount.toLocaleString("en-US")} points — ${
+    webglActive ? "WebGL" : "SVG"
+  }`;
+
+  // Only column-backed graph types have per-series axis assignment.
+  const axisCapable =
+    spec.graphType === "scatter" ||
+    spec.graphType === "line" ||
+    spec.graphType === "bar" ||
+    spec.graphType === "groupedBar" ||
+    spec.graphType === "box" ||
+    spec.graphType === "violin";
+  const selectedAxisColumns = spec.yColumnIds
+    .map((id) => table.columns.find((column) => column.id === id))
+    .filter(
+      (column): column is Column =>
+        column !== undefined && column.kind !== "label",
+    );
+  const axisSeries = axisCapable
+    ? selectedAxisColumns.length > 0
+      ? selectedAxisColumns
+      : spec.graphType === "groupedBar"
+        ? table.columns.filter((column) => column.kind === "y")
+        : []
+    : [];
+  const secondaryIds = new Set(style.secondaryAxis?.seriesIds ?? []);
+  const hasRightAxis = axisSeries.some((column) => secondaryIds.has(column.id));
+
   const updateStyle = (next: GraphStyle) => {
     onSpecChange(withGraphStyle(spec, next));
   };
@@ -601,6 +656,18 @@ export function StylePanel({
 
   const patchAxis = (key: "xAxis" | "yAxis", patch: Partial<AxisStyle>) => {
     updateStyle({ ...style, [key]: { ...style[key], ...patch } });
+  };
+
+  const setSeriesAxis = (seriesId: string, axis: "left" | "right") => {
+    updateStyle(withSeriesAxis(style, seriesId, axis));
+  };
+
+  const patchSecondaryAxis = (patch: Partial<SecondaryAxisStyle>) => {
+    const current = style.secondaryAxis ?? { seriesIds: [] };
+    updateStyle({
+      ...style,
+      secondaryAxis: { ...current, ...patch },
+    });
   };
 
   const changeErrorSource = (value: ErrorSourceChoice) => {
@@ -1061,6 +1128,23 @@ export function StylePanel({
       {axisControls("xAxis", "X")}
       {axisControls("yAxis", "Y")}
 
+      <Section title="Performance">
+        <SelectField
+          label="Render mode"
+          value={renderMode}
+          options={RENDER_MODE_OPTIONS}
+          onChange={(value) => patchStyle({ renderMode: value })}
+        />
+        <p className="style-hint" title={WEBGL_EXPORT_TOOLTIP}>
+          {pointCountLabel}
+        </p>
+        <p className="style-hint">
+          Auto switches scatter and line graphs to WebGL above{" "}
+          {WEBGL_POINT_THRESHOLD.toLocaleString("en-US")} points. WebGL export
+          keeps the same font sizing; SVG export still works via Plotly.toImage.
+        </p>
+      </Section>
+
       <Section title="Fonts">
         <SelectField
           label="Font family"
@@ -1188,6 +1272,61 @@ export function StylePanel({
             checked={style.showPoints === true}
             onChange={(checked) => patchStyle({ showPoints: checked })}
           />
+        )}
+        {axisSeries.length > 0 && (
+          <fieldset className="style-fieldset">
+            <legend>Y axis</legend>
+            {axisSeries.map((column) => (
+              <SelectField
+                key={column.id}
+                label={column.title}
+                value={secondaryIds.has(column.id) ? "right" : "left"}
+                options={AXIS_SIDE_OPTIONS}
+                onChange={(axis) => setSeriesAxis(column.id, axis)}
+              />
+            ))}
+          </fieldset>
+        )}
+        {hasRightAxis && (
+          <>
+            <TextField
+              label="Right axis title"
+              value={style.secondaryAxis?.title ?? ""}
+              placeholder="Auto"
+              onChange={(title) => patchSecondaryAxis({ title })}
+            />
+            <CheckField
+              label="Right axis log scale"
+              checked={style.secondaryAxis?.log === true}
+              onChange={(log) => patchSecondaryAxis({ log })}
+            />
+            <div className="style-row-2">
+              <NumberField
+                label="Right min"
+                value={style.secondaryAxis?.range?.min ?? null}
+                onChange={(min) =>
+                  patchSecondaryAxis({
+                    range: {
+                      ...style.secondaryAxis?.range,
+                      min: min ?? undefined,
+                    },
+                  })
+                }
+              />
+              <NumberField
+                label="Right max"
+                value={style.secondaryAxis?.range?.max ?? null}
+                onChange={(max) =>
+                  patchSecondaryAxis({
+                    range: {
+                      ...style.secondaryAxis?.range,
+                      max: max ?? undefined,
+                    },
+                  })
+                }
+              />
+            </div>
+          </>
         )}
       </Section>
 
