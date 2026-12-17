@@ -2015,6 +2015,204 @@ run_test("ttestMatrix BY/Hochberg", {
   }
 })
 
+# deming ---------------------------------------------------------------------
+run_test("deming", {
+  x <- c(1, 2, 3, 4, 5, 6, 7, 8)
+  y <- c(2.1, 4.0, 6.2, 7.9, 10.1, 11.8, 14.2, 15.9)
+  for (lambda in c(1, 2, 0.5)) {
+    res <- dispatch("deming", list(
+      a = x, b = y, errorRatio = lambda, ciWidth = 95
+    ))
+    n <- length(x)
+    mx <- mean(x)
+    my <- mean(y)
+    u <- sum((x - mx)^2)
+    q <- sum((y - my)^2)
+    p <- sum((x - mx) * (y - my))
+    r <- p / sqrt(u * q)
+    slope <- (lambda * q - u + sqrt((u - lambda * q)^2 + 4 * lambda * p^2)) /
+      (2 * lambda * p)
+    intercept <- my - slope * mx
+    se_slope <- sqrt(slope^2 * ((1 - r^2) / r^2) / (n - 2))
+    se_intercept <- sqrt(se_slope^2 * sum(x^2) / n)
+    crit <- qt(0.975, df = n - 2)
+    assert_close(res$intercept, intercept, paste("intercept", lambda))
+    assert_close(res$slope, slope, paste("slope", lambda))
+    assert_close(res$seIntercept, se_intercept, paste("seIntercept", lambda))
+    assert_close(res$seSlope, se_slope, paste("seSlope", lambda))
+    assert_close(res$ciSlopeLow, slope - crit * se_slope, "slope CI low")
+    assert_close(res$ciSlopeHigh, slope + crit * se_slope, "slope CI high")
+    assert_close(res$ciInterceptLow,
+                 intercept - crit * se_intercept, "intercept CI low")
+    assert_close(res$ciInterceptHigh,
+                 intercept + crit * se_intercept, "intercept CI high")
+    assert_close(res$errorRatio, lambda, "errorRatio")
+    assert_close(res$fitted, intercept + slope * x, "fitted")
+    assert_close(res$residuals, y - (intercept + slope * x), "residuals")
+    assert_close(res$n, n, "n")
+  }
+  assert_error(
+    dispatch("deming", list(a = c(1, 1, 1), b = c(1, 2, 3))),
+    "zero-variance Deming input"
+  )
+  assert_error(
+    dispatch("deming", list(a = c(1, 2, 3), b = c(1, 2, 3), errorRatio = 0)),
+    "non-positive Deming error ratio"
+  )
+})
+
+# passingBablok --------------------------------------------------------------
+run_test("passingBablok", {
+  # Reference values independently generated from mcr 1.3.3.1's
+  # mc.paba(slope.measure = "radian").
+  x <- c(1, 2, 3, 4, 5, 6, 7, 8)
+  y <- c(2.1, 4.0, 6.2, 7.9, 10.1, 11.8, 14.2, 15.9)
+  res <- dispatch("passingBablok", list(a = x, b = y, ciWidth = 95))
+  assert_close(res$intercept, 0.1018499, "intercept", tol = 1e-6)
+  assert_close(res$slope, 1.9773667, "slope", tol = 1e-6)
+  assert_close(res$ciSlopeLow, 1.9333333, "slope CI low", tol = 1e-6)
+  assert_close(res$ciSlopeHigh, 2.05, "slope CI high", tol = 1e-6)
+  assert_close(res$ciInterceptLow, -0.15, "intercept CI low", tol = 1e-6)
+  assert_close(res$ciInterceptHigh, 0.30, "intercept CI high", tol = 1e-6)
+  assert_close(res$fitted,
+               res$intercept + res$slope * x, "fitted")
+  assert_close(res$residuals, y - (res$intercept + res$slope * x),
+               "residuals")
+
+  # A second reference case with repeats exercises the rank shift.
+  x2 <- c(1, 2, 2, 3, 4, 5, 6, 7, 8, 9)
+  y2 <- c(2, 3.1, 2.9, 5, 5.5, 7.2, 8.1, 9.4, 10.2, 11)
+  res2 <- dispatch("passingBablok", list(a = x2, b = y2, ciWidth = 95))
+  assert_close(res2$intercept, 0.8285714, "repeat intercept", tol = 1e-6)
+  assert_close(res2$slope, 1.1714286, "repeat slope", tol = 1e-6)
+  assert_close(res2$ciSlopeLow, 1.04, "repeat slope CI low", tol = 1e-6)
+  assert_close(res2$ciSlopeHigh, 1.30, "repeat slope CI high", tol = 1e-6)
+  assert_close(res2$ciInterceptLow, 0.30, "repeat intercept CI low", tol = 1e-6)
+  assert_close(res2$ciInterceptHigh, 1.75, "repeat intercept CI high", tol = 1e-6)
+
+  assert_error(
+    dispatch("passingBablok", list(a = seq_len(2001), b = seq_len(2001))),
+    "Passing-Bablok n > 2000"
+  )
+})
+
+# gofChisq -------------------------------------------------------------------
+run_test("gofChisq", {
+  observed <- c(10, 20, 30)
+  probabilities <- c(0.25, 0.25, 0.5)
+  res <- dispatch("gofChisq", list(
+    observed = observed, expected = probabilities, expectedType = "auto"
+  ))
+  reference <- suppressWarnings(
+    stats::chisq.test(observed, p = probabilities)
+  )
+  assert_close(res$chiSq, unname(reference$statistic), "chi-square")
+  assert_close(res$df, unname(reference$parameter), "df")
+  assert_close(res$p, unname(reference$p.value), "p")
+  assert_close(res$expected, unname(reference$expected), "expected")
+  assert_close(res$residuals, unname(reference$residuals), "residuals")
+  assert_close(res$stdResiduals, unname(reference$stdres),
+               "standardized residuals")
+  assert_chr(res$expectedType, "probabilities", "auto probability type")
+  assert_close(res$total, sum(observed), "total")
+
+  counts <- dispatch("gofChisq", list(
+    observed = observed, expected = c(1, 1, 2)
+  ))
+  assert_chr(counts$expectedType, "counts", "auto count type")
+  assert_close(counts$expected, c(15, 15, 30), "normalized expected counts")
+  assert_close(counts$chiSq, res$chiSq, "count/probability equivalence")
+
+  uniform <- dispatch("gofChisq", list(observed = observed))
+  uniform_ref <- suppressWarnings(stats::chisq.test(observed))
+  assert_chr(uniform$expectedType, "uniform", "uniform type")
+  assert_close(uniform$chiSq, unname(uniform_ref$statistic),
+               "uniform chi-square")
+
+  forced_counts <- dispatch("gofChisq", list(
+    observed = observed, expected = c(0.2, 0.3, 0.5),
+    expectedType = "counts"
+  ))
+  assert_chr(forced_counts$expectedType, "counts", "forced count type")
+  assert_close(forced_counts$expected, c(12, 18, 30),
+               "forced normalized counts")
+
+  assert_error(
+    dispatch("gofChisq", list(observed = c(1.5, 2), expected = c(1, 1))),
+    "non-integer observed counts"
+  )
+  assert_error(
+    dispatch("gofChisq", list(observed = c(1, 2), expected = c(1, 2, 3))),
+    "mismatched expected length"
+  )
+  assert_error(
+    dispatch("gofChisq", list(observed = c(1, 2), expected = c(0, 0))),
+    "zero expected sum"
+  )
+  assert_error(
+    dispatch("gofChisq", list(
+      observed = c(1, 2), expected = c(1, -1)
+    )),
+    "negative expected value"
+  )
+})
+
+# twoSiteBinding / allostericSigmoid -----------------------------------------
+run_test("twoSiteBinding", {
+  x <- c(0.01, 0.03, 0.1, 0.3, 1, 3, 10, 30)
+  y <- 40 * x / (2 + x) + 25 * x / (20 + x)
+  res <- suppressWarnings(dispatch("nlreg", list(
+    x = x, y = y, model = "twoSiteBinding", ciWidth = 95
+  )))
+  estimates <- vapply(res$params, function(z) as.numeric(z$estimate), numeric(1))
+  names(estimates) <- vapply(res$params, function(z) as.character(z$name),
+                            character(1))
+  assert_close(sort(c(estimates[["Kd1"]], estimates[["Kd2"]])),
+               c(2, 20), "two-site Kd values", tol = 1e-4)
+  ord <- order(c(estimates[["Kd1"]], estimates[["Kd2"]]))
+  assert_close(c(estimates[["Bmax1"]], estimates[["Bmax2"]])[ord],
+               c(40, 25), "two-site Bmax values", tol = 1e-4)
+  assert_close(res$r2, 1, "two-site R squared", tol = 1e-8)
+  assert_close(res$fitted,
+               40 * x / (2 + x) + 25 * x / (20 + x),
+               "two-site fitted", tol = 1e-5)
+})
+
+run_test("allostericSigmoid", {
+  x <- c(0, 0.1, 0.3, 1, 3, 10, 30, 100)
+  y <- 50 * x^1.5 / (20^1.5 + x^1.5)
+  res <- suppressWarnings(dispatch("nlreg", list(
+    x = x, y = y, model = "allostericSigmoid", ciWidth = 95
+  )))
+  estimates <- vapply(res$params, function(z) as.numeric(z$estimate), numeric(1))
+  names(estimates) <- vapply(res$params, function(z) as.character(z$name),
+                            character(1))
+  assert_close(estimates[["Vmax"]], 50, "Vmax", tol = 1e-5)
+  assert_close(estimates[["Khalf"]], 20, "Khalf", tol = 1e-5)
+  assert_close(estimates[["h"]], 1.5, "Hill coefficient", tol = 1e-5)
+  assert_close(res$r2, 1, "allosteric R squared", tol = 1e-8)
+  assert_error(
+    dispatch("nlreg", list(
+      x = c(-1, 0, 1, 2), y = c(0, 1, 2, 3),
+      model = "allostericSigmoid"
+    )),
+    "negative x for allosteric sigmoid"
+  )
+})
+
+# Results-sheet chaining aliases ---------------------------------------------
+run_test("chain parameter aliases", {
+  x <- c(1, 2, 3, 4, 5, 6, 7, 8)
+  y <- c(2.1, 4.0, 6.2, 7.9, 10.1, 11.8, 14.2, 15.9)
+  cor_xy <- dispatch("correlate", list(x = x, y = y))
+  cor_ab <- dispatch("correlate", list(a = x, b = y))
+  assert_close(cor_ab$r, cor_xy$r, "correlate a/b alias")
+  sign_values <- dispatch("signTest", list(values = c(1, 2, 3, 4, 5), mu = 3))
+  sign_a <- dispatch("signTest", list(a = c(1, 2, 3, 4, 5), mu = 3))
+  assert_close(sign_values$p, sign_a$p, "signTest values alias")
+  assert_close(sign_values$nUsed, sign_a$nUsed, "signTest nUsed alias")
+})
+
 cat(sprintf("\n%d passed, %d failed\n", passes, failures))
 if (failures > 0L) quit(status = 1L)
 quit(status = 0L)

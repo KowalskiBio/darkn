@@ -63,11 +63,63 @@ function hasNonZeroVariance(field: ResultArrayField): boolean {
   return values.some((value) => value !== mean);
 }
 
-/** Numeric arrays that satisfy a one-array method's R-side requirements. */
+/** Number of complete rows shared by the supplied result arrays. */
+function completeFieldCount(fields: ResultArrayField[]): number {
+  if (fields.length === 0) {
+    return 0;
+  }
+  const length = Math.min(...fields.map((field) => field.values.length));
+  let count = 0;
+  for (let index = 0; index < length; index += 1) {
+    if (
+      fields.every((field) => {
+        const value = field.values[index];
+        return value !== null && Number.isFinite(value);
+      })
+    ) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+/** Minimum number of complete rows a chained method needs. */
+function minimumCompleteRows(def: MethodDef): number {
+  switch (def.id) {
+    case "normality":
+    case "correlate":
+    case "deming":
+    case "passingBablok":
+      return 3;
+    case "ttestOne":
+    case "ttestUnpaired":
+    case "ttestPaired":
+    case "blandAltman":
+      return 2;
+    case "partialCorr":
+      return 4;
+    case "grubbs":
+    case "runsTest":
+      return 3;
+    default:
+      return 1;
+  }
+}
+
+/** Independent-group tests consume each array as its own sample. */
+function isIndependentArrayMethod(def: MethodDef): boolean {
+  return def.id === "ttestUnpaired" || def.id === "wilcoxonRankSum";
+}
+
+/** Numeric arrays that satisfy a method's per-array R-side requirements. */
 function fieldsForMethod(
   methodId: string,
   fields: ResultArrayField[],
 ): ResultArrayField[] {
+  const def = methodById(methodId);
+  if (def?.chainable === undefined) {
+    return [];
+  }
   switch (methodId) {
     case "normality":
       return fields.filter((field) => {
@@ -78,11 +130,78 @@ function fieldsForMethod(
       return fields.filter(
         (field) => finiteCount(field) >= 2 && hasNonZeroVariance(field),
       );
+    case "ttestUnpaired":
+    case "ttestPaired":
+      return fields.filter((field) => finiteCount(field) >= 2);
     case "correlate":
       return fields.filter((field) => finiteCount(field) >= 3);
+    case "passingBablok":
+      return fields.filter((field) => {
+        const n = finiteCount(field);
+        return n >= 3 && n <= 2000;
+      });
+    case "deming":
+      return fields.filter((field) => finiteCount(field) >= 3);
+    case "blandAltman":
+      return fields.filter((field) => finiteCount(field) >= 2);
+    case "grubbs":
+    case "runsTest":
+      return fields.filter((field) => finiteCount(field) >= 3);
+    case "partialCorr":
+      return fields.filter((field) => finiteCount(field) >= 4);
     default:
-      return [];
+      return fields.filter((field) => finiteCount(field) >= 1);
   }
+}
+
+function firstDistinctCombination(
+  fields: ResultArrayField[],
+  count: number,
+  chosen: ResultArrayField[] = [],
+): ResultArrayField[] | null {
+  if (chosen.length === count) {
+    return chosen;
+  }
+  for (const field of fields) {
+    if (chosen.some((entry) => entry.path === field.path)) {
+      continue;
+    }
+    const found = firstDistinctCombination(fields, count, [...chosen, field]);
+    if (found !== null) {
+      return found;
+    }
+  }
+  return null;
+}
+
+function firstCompleteCombination(
+  fields: ResultArrayField[],
+  count: number,
+  minimum: number,
+  chosen: ResultArrayField[] = [],
+): ResultArrayField[] | null {
+  if (chosen.length === count) {
+    return completeFieldCount(chosen) >= minimum ? chosen : null;
+  }
+  for (const field of fields) {
+    if (chosen.some((entry) => entry.path === field.path)) {
+      continue;
+    }
+    const next = [...chosen, field];
+    if (completeFieldCount(next) < minimum) {
+      continue;
+    }
+    const found = firstCompleteCombination(
+      fields,
+      count,
+      minimum,
+      next,
+    );
+    if (found !== null) {
+      return found;
+    }
+  }
+  return null;
 }
 
 /** Fields that can be paired with at least one other field for correlate. */
@@ -125,12 +244,26 @@ function compatibleResultsFor(
   results: SheetResults[],
   fieldsByResult: Map<string, ResultArrayField[]>,
 ): SheetResults[] {
+  const roleCount = def.chainable?.roles.length ?? 0;
+  if (roleCount === 0) {
+    return [];
+  }
   return results.filter((sheet) => {
     const fields = fieldsByResult.get(sheet.id) ?? [];
-    if (def.id === "correlate") {
-      return pairableCorrelateFields(fields).length >= 2;
+    const eligible = fieldsForMethod(def.id, fields);
+    if (roleCount === 1) {
+      return eligible.length > 0;
     }
-    return fieldsForMethod(def.id, fields).length > 0;
+    if (isIndependentArrayMethod(def)) {
+      return firstDistinctCombination(eligible, roleCount) !== null;
+    }
+    return (
+      firstCompleteCombination(
+        eligible,
+        roleCount,
+        minimumCompleteRows(def),
+      ) !== null
+    );
   });
 }
 
@@ -138,6 +271,17 @@ function defaultChainSelection(
   def: MethodDef,
   fields: ResultArrayField[],
 ): ChainedAnalysisSelection {
+  const roleCount = def.chainable?.roles.length ?? 0;
+  const eligible = fieldsForMethod(def.id, fields);
+  if (roleCount <= 1) {
+    const preferred =
+      preferredField(eligible, ["residuals", "fitted"]) ?? eligible[0];
+    return {
+      primary: preferred?.path ?? null,
+      secondary: null,
+      tertiary: null,
+    };
+  }
   if (def.id === "correlate") {
     const pairable = pairableCorrelateFields(fields);
     const fitted = preferredField(pairable, ["fitted"]);
@@ -151,12 +295,21 @@ function defaultChainSelection(
     return {
       primary: x?.path ?? null,
       secondary: y?.path ?? null,
+      tertiary: null,
     };
   }
-  const eligible = fieldsForMethod(def.id, fields);
-  const preferred =
-    preferredField(eligible, ["residuals", "fitted"]) ?? eligible[0];
-  return { primary: preferred?.path ?? null, secondary: null };
+  const combination = isIndependentArrayMethod(def)
+    ? (firstDistinctCombination(eligible, roleCount) ?? [])
+    : (firstCompleteCombination(
+        eligible,
+        roleCount,
+        minimumCompleteRows(def),
+      ) ?? []);
+  return {
+    primary: combination[0]?.path ?? null,
+    secondary: combination[1]?.path ?? null,
+    tertiary: combination[2]?.path ?? null,
+  };
 }
 
 function initialSelection(
@@ -302,6 +455,7 @@ export function AnalysisDialog({
     useState<ChainedAnalysisSelection>({
       primary: null,
       secondary: null,
+      tertiary: null,
     });
   const [selection, setSelection] = useState<AnalysisSelection>(() =>
     initialSelection(def, table),
@@ -352,33 +506,42 @@ export function AnalysisDialog({
     selectedResult !== null
       ? (fieldsByResult.get(selectedResult.id) ?? [])
       : [];
-  const eligibleFields =
-    def.id === "correlate"
-      ? pairableCorrelateFields(selectedFields)
-      : fieldsForMethod(def.id, selectedFields);
-  const primaryField =
-    eligibleFields.find(
-      (field) => field.path === chainSelection.primary,
-    ) ?? null;
-  const secondaryFieldsFor = (
-    primaryPath: string | null,
-  ): ResultArrayField[] => {
-    const first = eligibleFields.find(
-      (field) => field.path === primaryPath,
-    );
-    if (first === undefined) {
-      return [];
-    }
-    return eligibleFields.filter(
+  const chainRoles = def.chainable?.roles ?? [];
+  const eligibleFields = fieldsForMethod(def.id, selectedFields);
+  const selectedPaths = [
+    chainSelection.primary,
+    chainSelection.secondary ?? null,
+    chainSelection.tertiary ?? null,
+  ];
+  const roleFields = chainRoles.map((_, index) =>
+    eligibleFields.filter(
       (field) =>
-        field.path !== first.path &&
-        pairedFieldValues(first, field).x.length >= 3,
-    );
+        !selectedPaths.some(
+          (path, otherIndex) =>
+            otherIndex !== index && path === field.path,
+        ),
+    ),
+  );
+  const setRolePath = (index: number, path: string | null) => {
+    const next: ChainedAnalysisSelection = {
+      primary: chainSelection.primary,
+      secondary: chainSelection.secondary ?? null,
+      tertiary: chainSelection.tertiary ?? null,
+    };
+    const slots = ["primary", "secondary", "tertiary"] as const;
+    const slot = slots[index];
+    if (slot === undefined) {
+      return;
+    }
+    next[slot] = path;
+    for (let later = index + 1; later < slots.length; later += 1) {
+      const laterSlot = slots[later];
+      if (next[laterSlot] === path) {
+        next[laterSlot] = null;
+      }
+    }
+    setChainSelection(next);
   };
-  const secondaryFields =
-    def.id === "correlate" && primaryField !== null
-      ? secondaryFieldsFor(primaryField.path)
-      : eligibleFields;
   const linearityFields =
     def.id === "correlate"
       ? pairableCorrelateFields(selectedFields)
@@ -392,7 +555,11 @@ export function AnalysisDialog({
     sheet: SheetResults | undefined,
   ) => {
     if (sheet === undefined) {
-      setChainSelection({ primary: null, secondary: null });
+      setChainSelection({
+        primary: null,
+        secondary: null,
+        tertiary: null,
+      });
       return;
     }
     setChainSelection(
@@ -476,6 +643,7 @@ export function AnalysisDialog({
       setChainSelection({
         primary: fitted.path,
         secondary: residuals.path,
+        tertiary: null,
       });
     }
   };
@@ -606,89 +774,44 @@ export function AnalysisDialog({
               </span>
             </label>
 
-            {selectedResult !== null && def.mode === "one" && (
-              <label className="field">
-                <span className="field-label">{def.roleLabels[0]}</span>
-                <select
-                  value={chainSelection.primary ?? ""}
-                  onChange={(event) =>
-                    setChainSelection({
-                      primary:
+            {selectedResult !== null &&
+              chainRoles.map((role, index) => (
+                <label className="field" key={role}>
+                  <span className="field-label">
+                    {def.roleLabels[index] ?? role}
+                  </span>
+                  <select
+                    value={selectedPaths[index] ?? ""}
+                    onChange={(event) =>
+                      setRolePath(
+                        index,
                         event.target.value === ""
                           ? null
                           : event.target.value,
-                      secondary: null,
-                    })
-                  }
-                >
-                  {eligibleFields.length === 0 && (
-                    <option value="">No numeric arrays</option>
-                  )}
-                  {eligibleFields.map((field) => (
-                    <option key={field.path} value={field.path}>
-                      {field.label} ({finiteCount(field)} values)
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-
-            {selectedResult !== null && def.id === "correlate" && (
-              <>
-                <label className="field">
-                  <span className="field-label">X array</span>
-                  <select
-                    value={chainSelection.primary ?? ""}
-                    onChange={(event) => {
-                      const primary =
-                        event.target.value === ""
-                          ? null
-                          : event.target.value;
-                      const nextSecondary =
-                        secondaryFieldsFor(primary)[0]?.path ?? null;
-                      setChainSelection({
-                        primary,
-                        secondary: nextSecondary,
-                      });
-                    }}
-                  >
-                    {eligibleFields.map((field) => (
-                      <option key={field.path} value={field.path}>
-                        {field.label} ({finiteCount(field)} values)
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="field">
-                  <span className="field-label">Y array</span>
-                  <select
-                    value={chainSelection.secondary ?? ""}
-                    onChange={(event) =>
-                      setChainSelection({
-                        ...chainSelection,
-                        secondary:
-                          event.target.value === ""
-                            ? null
-                            : event.target.value,
-                      })
+                      )
                     }
                   >
-                    {secondaryFields.map((field) => (
+                    {(roleFields[index] ?? []).length === 0 && (
+                      <option value="">No numeric arrays</option>
+                    )}
+                    {(roleFields[index] ?? []).map((field) => (
                       <option key={field.path} value={field.path}>
                         {field.label} ({finiteCount(field)} values)
                       </option>
                     ))}
                   </select>
                 </label>
-                <button
-                  type="button"
-                  onClick={applyLinearityCheck}
-                  disabled={!canApplyLinearity}
-                  title="Use fitted values as X and residuals as Y"
-                >
-                  Use fitted vs residuals (linearity check)
-                </button>
-              </>
+              ))}
+
+            {selectedResult !== null && def.id === "correlate" && (
+              <button
+                type="button"
+                onClick={applyLinearityCheck}
+                disabled={!canApplyLinearity}
+                title="Use fitted values as X and residuals as Y"
+              >
+                Use fitted vs residuals (linearity check)
+              </button>
             )}
           </>
         )}
@@ -855,7 +978,9 @@ export function AnalysisDialog({
                   if (
                     model === "quadratic" ||
                     model === "gaussian" ||
-                    model === "twoPhaseDecay"
+                    model === "twoPhaseDecay" ||
+                    model === "twoSiteBinding" ||
+                    model === "allostericSigmoid"
                   ) {
                     setOptions({
                       ...options,
@@ -876,6 +1001,54 @@ export function AnalysisDialog({
                 <option value="quadratic">Quadratic</option>
                 <option value="gaussian">Gaussian</option>
                 <option value="twoPhaseDecay">Two-phase decay</option>
+                <option value="twoSiteBinding">Two-site binding</option>
+                <option value="allostericSigmoid">
+                  Allosteric sigmoid (Hill)
+                </option>
+              </select>
+            </label>
+          )}
+          {def.supportsErrorRatio && (
+            <label className="field">
+              <span className="field-label">Error ratio (λ)</span>
+              <input
+                type="number"
+                min={0.000001}
+                step="any"
+                value={options.errorRatio ?? 1}
+                onChange={(event) =>
+                  setOptions({
+                    ...options,
+                    errorRatio: Number(event.target.value),
+                  })
+                }
+              />
+              <span className="field-hint">
+                Ratio of error variances B/A; 1 gives orthogonal
+                (Deming) regression.
+              </span>
+            </label>
+          )}
+          {def.supportsExpectedType && (
+            <label className="field">
+              <span className="field-label">Expected values</span>
+              <select
+                value={options.expectedType ?? "auto"}
+                onChange={(event) =>
+                  setOptions({
+                    ...options,
+                    expectedType:
+                      event.target.value === "counts"
+                        ? "counts"
+                        : event.target.value === "probabilities"
+                          ? "probabilities"
+                          : "auto",
+                  })
+                }
+              >
+                <option value="auto">Auto-detect counts or probabilities</option>
+                <option value="counts">Expected counts</option>
+                <option value="probabilities">Probabilities</option>
               </select>
             </label>
           )}

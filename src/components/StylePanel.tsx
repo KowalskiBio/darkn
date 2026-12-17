@@ -33,6 +33,7 @@ import {
   type Project,
   type SheetData,
 } from "../lib/model";
+import { saveTemplate } from "../lib/templates";
 
 export interface StylePanelProps {
   spec: GraphSpec;
@@ -550,6 +551,9 @@ export function StylePanel({
   const [annotationEditor, setAnnotationEditor] = useState<
     { mode: "new" } | { mode: "edit"; index: number } | null
   >(null);
+  const [templateFormOpen, setTemplateFormOpen] = useState(false);
+  const [templateName, setTemplateName] = useState("");
+  const [templateStatus, setTemplateStatus] = useState("");
   const style = resolveGraphStyle(spec);
   const pairedMode = resolvePairedMode(spec);
   const graphTypeOptions =
@@ -577,6 +581,18 @@ export function StylePanel({
 
   const updateStyle = (next: GraphStyle) => {
     onSpecChange(withGraphStyle(spec, next));
+  };
+
+  const saveCurrentTemplate = () => {
+    const trimmed = templateName.trim();
+    if (trimmed === "") {
+      setTemplateStatus("Enter a template name.");
+      return;
+    }
+    const template = saveTemplate(trimmed, spec);
+    setTemplateName("");
+    setTemplateFormOpen(false);
+    setTemplateStatus(`Saved “${template.name}”.`);
   };
 
   const patchStyle = (patch: Partial<GraphStyle>) => {
@@ -795,7 +811,10 @@ export function StylePanel({
   };
 
   return (
-    <aside className={`style-panel ${className ?? ""}`.trim()}>
+    <aside
+      className={`style-panel ${className ?? ""}`.trim()}
+      data-tour="style-panel"
+    >
       <div className="style-panel-header">
         <h3>Graph style</h3>
         <button
@@ -806,6 +825,59 @@ export function StylePanel({
           Reset
         </button>
       </div>
+
+      <div className="style-template-actions">
+        <button
+          type="button"
+          aria-expanded={templateFormOpen}
+          onClick={() => {
+            setTemplateFormOpen((current) => !current);
+            setTemplateStatus("");
+          }}
+          title="Save this graph's style and annotations as a reusable template"
+        >
+          Save as template…
+        </button>
+      </div>
+      {templateFormOpen && (
+        <form
+          className="style-template-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            saveCurrentTemplate();
+          }}
+        >
+          <input
+            autoFocus
+            type="text"
+            aria-label="Template name"
+            placeholder="Template name"
+            value={templateName}
+            onChange={(event) => setTemplateName(event.target.value)}
+          />
+          <div className="template-save-actions">
+            <button type="submit" className="primary">
+              Save
+            </button>
+            <button
+              type="button"
+              className="link-button"
+              onClick={() => {
+                setTemplateFormOpen(false);
+                setTemplateName("");
+                setTemplateStatus("");
+              }}
+            >
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
+      {templateStatus !== "" && (
+        <p className="style-hint" role="status">
+          {templateStatus}
+        </p>
+      )}
 
       <Section title="Data" defaultOpen>
         <SelectField

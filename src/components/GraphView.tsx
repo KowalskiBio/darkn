@@ -10,6 +10,12 @@ import {
   type Project,
   type SheetGraph,
 } from "../lib/model";
+import {
+  applyTemplate,
+  listTemplates,
+  saveTemplate,
+  type GraphTemplate,
+} from "../lib/templates";
 import { AnnotationForm, StylePanel } from "./StylePanel";
 
 const ANNOTATION_PLACEMENT_OPTIONS: {
@@ -101,13 +107,38 @@ export function GraphView({
   const [plotDiv, setPlotDiv] = useState<Plotly.PlotlyHTMLElement | null>(
     null,
   );
+  const [templates, setTemplates] = useState<GraphTemplate[]>([]);
+  const [templateFormOpen, setTemplateFormOpen] = useState(false);
+  const [templateName, setTemplateName] = useState("");
+  const [templateStatus, setTemplateStatus] = useState("");
   const graphDivRef = useRef<HTMLElement | null>(null);
   const exportMenuRef = useRef<HTMLDetailsElement | null>(null);
   const annotationMenuRef = useRef<HTMLDetailsElement | null>(null);
+  const templateMenuRef = useRef<HTMLDetailsElement | null>(null);
 
   const handleSpecChange = (next: GraphSpec) => {
     setDraftSpec(next);
     onSpecChange?.(next);
+  };
+
+  const saveCurrentTemplate = () => {
+    const template = saveTemplate(templateName, draftSpec);
+    setTemplates(listTemplates());
+    setTemplateName("");
+    setTemplateFormOpen(false);
+    setTemplateStatus(`Saved template “${template.name}”.`);
+  };
+
+  const applySelectedTemplate = (id: string) => {
+    const template = templates.find((candidate) => candidate.id === id);
+    if (template === undefined) {
+      return;
+    }
+    handleSpecChange(applyTemplate(draftSpec, template));
+    setTemplateStatus(`Applied template “${template.name}”.`);
+    if (templateMenuRef.current !== null) {
+      templateMenuRef.current.open = false;
+    }
   };
 
   useEffect(() => {
@@ -245,7 +276,7 @@ export function GraphView({
             {GRAPH_TYPE_LABELS[draftSpec.graphType]} · {table.title}
           </p>
         </div>
-        <div className="graph-actions">
+        <div className="graph-actions" data-tour="graph-actions">
           {showStylePanel && (
             <button
               type="button"
@@ -275,6 +306,87 @@ export function GraphView({
                   {option.label}
                 </button>
               ))}
+            </div>
+          </details>
+          <details
+            className="export-menu"
+            ref={templateMenuRef}
+            onToggle={(event) => {
+              if (event.currentTarget.open) {
+                setTemplates(listTemplates());
+                setTemplateStatus("");
+              }
+            }}
+          >
+            <summary>Templates ▾</summary>
+            <div className="export-menu-items template-menu-items">
+              {templateFormOpen ? (
+                <form
+                  className="template-save-form"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    saveCurrentTemplate();
+                  }}
+                >
+                  <input
+                    autoFocus
+                    type="text"
+                    aria-label="Template name"
+                    placeholder="Template name"
+                    value={templateName}
+                    onChange={(event) => setTemplateName(event.target.value)}
+                  />
+                  <div className="template-save-actions">
+                    <button type="submit" className="primary">
+                      Save
+                    </button>
+                    <button
+                      type="button"
+                      className="link-button"
+                      onClick={() => {
+                        setTemplateFormOpen(false);
+                        setTemplateName("");
+                      }}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTemplateFormOpen(true);
+                    setTemplateStatus("");
+                  }}
+                >
+                  Save as template…
+                </button>
+              )}
+              <label className="template-apply-field">
+                <span className="field-label">Apply template</span>
+                <select
+                  aria-label="Apply template"
+                  value=""
+                  disabled={
+                    templates.length === 0 || onSpecChange === undefined
+                  }
+                  onChange={(event) =>
+                    applySelectedTemplate(event.target.value)
+                  }
+                >
+                  <option value="">
+                    {templates.length === 0
+                      ? "No saved templates"
+                      : "Choose a template…"}
+                  </option>
+                  {templates.map((template) => (
+                    <option key={template.id} value={template.id}>
+                      {template.name} · {GRAPH_TYPE_LABELS[template.graphType]}
+                    </option>
+                  ))}
+                </select>
+              </label>
             </div>
           </details>
           {placementKind !== null && (
@@ -328,6 +440,11 @@ export function GraphView({
       {placementStatus !== "" && (
         <p className="export-status" role="status">
           {placementStatus}
+        </p>
+      )}
+      {templateStatus !== "" && (
+        <p className="export-status" role="status">
+          {templateStatus}
         </p>
       )}
       {annotationDraft !== null && (

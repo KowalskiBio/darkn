@@ -85,7 +85,25 @@ function nlregModel(value: unknown): NlregModel | undefined {
     value === "oneSiteBinding" ||
     value === "quadratic" ||
     value === "gaussian" ||
-    value === "twoPhaseDecay"
+    value === "twoPhaseDecay" ||
+    value === "twoSiteBinding" ||
+    value === "allostericSigmoid"
+    ? value
+    : undefined;
+}
+
+function errorRatioOption(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value > 0
+    ? value
+    : undefined;
+}
+
+function expectedTypeOption(
+  value: unknown,
+): AnalysisOptions["expectedType"] | undefined {
+  return value === "auto" ||
+    value === "counts" ||
+    value === "probabilities"
     ? value
     : undefined;
 }
@@ -118,6 +136,8 @@ function optionsFromParams(params: unknown): AnalysisOptions {
     typeof record.q === "number" && Number.isFinite(record.q)
       ? record.q
       : undefined;
+  const errorRatio = errorRatioOption(record.errorRatio);
+  const expectedType = expectedTypeOption(record.expectedType);
   return {
     ciWidth: numberOption(record, "ciWidth", DEFAULT_OPTIONS.ciWidth),
     welch:
@@ -136,6 +156,8 @@ function optionsFromParams(params: unknown): AnalysisOptions {
     // absent for older documents instead of injecting a new parameter.
     q,
     interaction: record.interaction === true,
+    ...(errorRatio !== undefined ? { errorRatio } : {}),
+    ...(expectedType !== undefined ? { expectedType } : {}),
   };
 }
 
@@ -389,7 +411,9 @@ export function inferAnalysisSource(
             group: selection.group,
             subject: selection.subject ?? null,
           },
-          options: { ...options },
+          // New nonlinear ids are persisted additively; the v1 snapshot
+          // type only lists the original ids.
+          options: { ...options } as AnalysisOptionsSnapshot,
           dataHash: dataSheetHash(table),
         };
       }
@@ -483,6 +507,8 @@ function normalizeOptions(value: Record<string, unknown>): AnalysisOptions {
     typeof value.q === "number" && Number.isFinite(value.q)
       ? value.q
       : undefined;
+  const errorRatio = errorRatioOption(value.errorRatio);
+  const expectedType = expectedTypeOption(value.expectedType);
   return {
     ciWidth:
       typeof value.ciWidth === "number"
@@ -506,6 +532,8 @@ function normalizeOptions(value: Record<string, unknown>): AnalysisOptions {
     exact: value.exact === true,
     q,
     interaction: value.interaction === true,
+    ...(errorRatio !== undefined ? { errorRatio } : {}),
+    ...(expectedType !== undefined ? { expectedType } : {}),
   };
 }
 
@@ -539,7 +567,9 @@ export function normalizeAnalysisSource(
       group: stringOrNull(selection.group),
       subject: stringOrNull(selection.subject),
     },
-    options: normalizeOptions(options),
+    // The old snapshot union does not list the newest nonlinear model ids.
+    // Runtime values are validated by nlregModel() above.
+    options: normalizeOptions(options) as unknown as AnalysisOptionsSnapshot,
     dataHash: typeof value.dataHash === "string" ? value.dataHash : undefined,
   };
 }

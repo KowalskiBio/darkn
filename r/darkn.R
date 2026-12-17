@@ -584,7 +584,9 @@ register_method("wilcoxonOne", function(params) {
 # to `ties` but not to the binomial test, whose null probability is 1/2.
 register_method("signTest", function(params) {
   ctx <- "signTest"
-  a_raw <- as_numeric_input(params$a, "a", ctx)
+  # One-array chaining supplies `values`; paired callers keep using a/b.
+  a_input <- if (!is.null(params$a)) params$a else params$values
+  a_raw <- as_numeric_input(a_input, "a", ctx)
   if (any(is.infinite(a_raw))) {
     method_error(ctx, "'a' must contain only finite numbers or missing values")
   }
@@ -1600,6 +1602,45 @@ nlreg_spec <- function(model, x, y) {
           k2 = 10 / xr, plateau = y_min)
       )
     )
+  } else if (identical(model, "twoSiteBinding")) {
+    # Sum of two independent hyperbolas:
+    # y = Bmax1*x/(Kd1+x) + Bmax2*x/(Kd2+x).
+    bmax0 <- if (abs(y_max) >= abs(y_min)) y_max else y_min
+    if (bmax0 == 0) bmax0 <- 1
+    list(
+      param_names = c("Bmax1", "Kd1", "Bmax2", "Kd2"),
+      formula = y ~ Bmax1 * x / (Kd1 + x) + Bmax2 * x / (Kd2 + x),
+      self_start = FALSE,
+      defaults = list(
+        c(Bmax1 = 0.6 * bmax0, Kd1 = kd0 * 0.3,
+          Bmax2 = 0.4 * bmax0, Kd2 = kd0 * 3),
+        c(Bmax1 = 0.5 * bmax0, Kd1 = kd0 * 0.1,
+          Bmax2 = 0.5 * bmax0, Kd2 = kd0 * 10),
+        c(Bmax1 = bmax0, Kd1 = kd0,
+          Bmax2 = 0.1 * bmax0, Kd2 = kd0 * 10),
+        c(Bmax1 = 0.5 * bmax0, Kd1 = kd0 * 3,
+          Bmax2 = 0.5 * bmax0, Kd2 = kd0 * 0.3)
+      )
+    )
+  } else if (identical(model, "allostericSigmoid")) {
+    # Hill/allosteric sigmoid: y = Vmax*x^h/(Khalf^h + x^h).
+    # Khalf is the substrate concentration at half-maximal velocity and h is
+    # the Hill coefficient (h = 1 reduces to one-site saturation).
+    vmax0 <- if (abs(y_max) >= abs(y_min)) y_max else y_min
+    if (vmax0 == 0) vmax0 <- 1
+    khalf0 <- nlreg_half_effect_x(x, y)
+    if (!is.finite(khalf0) || khalf0 <= 0) khalf0 <- kd0
+    list(
+      param_names = c("Vmax", "Khalf", "h"),
+      formula = y ~ Vmax * x^h / (Khalf^h + x^h),
+      self_start = FALSE,
+      defaults = list(
+        c(Vmax = vmax0, Khalf = khalf0, h = 1),
+        c(Vmax = vmax0, Khalf = kd0, h = 1.5),
+        c(Vmax = vmax0 * 1.2, Khalf = khalf0 * 0.5, h = 0.7),
+        c(Vmax = vmax0, Khalf = khalf0 * 2, h = 2)
+      )
+    )
   } else {
     method_error("nlreg", sprintf("unknown model '%s'", model))
   }
@@ -1622,6 +1663,9 @@ parse_start_overrides <- function(raw, model, param_names, ctx) {
   out <- list()
   aliases <- c(
     bmax = "Bmax", kd = "Kd",
+    bmax1 = "Bmax1", kd1 = "Kd1",
+    bmax2 = "Bmax2", kd2 = "Kd2",
+    vmax = "Vmax", khalf = "Khalf", h = "h",
     asym = "Asym", r0 = "R0",
     lrc = "lrc", xmid = "xmid", scal = "scal",
     a = "A", b = "B",
@@ -1727,6 +1771,16 @@ nlreg_port_bounds <- function(model, x, y, start) {
                k2 = 1e-12 / xr, plateau = min(y) - big)
     upper <- c(span1 = big, k1 = 1e4 / max(1, xr), span2 = big,
                k2 = 1e4 / max(1, xr), plateau = max(y) + big)
+  } else if (identical(model, "twoSiteBinding")) {
+    lower <- c(Bmax1 = -big, Kd1 = max(1e-12, xr * 1e-12),
+               Bmax2 = -big, Kd2 = max(1e-12, xr * 1e-12))
+    upper <- c(Bmax1 = big, Kd1 = max(xr, 1) * 1e6,
+               Bmax2 = big, Kd2 = max(xr, 1) * 1e6)
+  } else if (identical(model, "allostericSigmoid")) {
+    lower <- c(Vmax = min(y) - yr - 1,
+               Khalf = max(1e-12, xr * 1e-12), h = 0.05)
+    upper <- c(Vmax = max(y) + yr + 1,
+               Khalf = max(xr, 1) * 1e6, h = 10)
   } else {
     lower <- c(Bmax = min(y) - yr - 1, Kd = max(1e-12, xr * 1e-12))
     upper <- c(Bmax = max(y) + yr + 1, Kd = max(xr, 1) * 1e6)
@@ -1816,12 +1870,17 @@ register_method("nlreg", function(params) {
   model <- string_param(params$model, "model", ctx)
   if (!(model %in% c(
     "fourPL", "exponentialDecay", "oneSiteBinding",
-    "quadratic", "gaussian", "twoPhaseDecay"
+    "quadratic", "gaussian", "twoPhaseDecay",
+    "twoSiteBinding", "allostericSigmoid"
   ))) {
     method_error(ctx, sprintf(paste(
       "unknown model '%s' (expected fourPL, exponentialDecay, oneSiteBinding,",
-      "quadratic, gaussian, or twoPhaseDecay)"
+      "quadratic, gaussian, twoPhaseDecay, twoSiteBinding, or",
+      "allostericSigmoid)"
     ), model))
+  }
+  if (identical(model, "allostericSigmoid") && any(x < 0)) {
+    method_error(ctx, "'x' must be non-negative for allostericSigmoid")
   }
   level <- ci_param(params, ctx)
   spec <- nlreg_spec(model, x, y)
@@ -2006,8 +2065,12 @@ register_method("nlreg", function(params) {
 
 register_method("correlate", function(params) {
   ctx <- "correlate"
-  x_raw <- as_numeric_input(params$x, "x", ctx)
-  y_raw <- as_numeric_input(params$y, "y", ctx)
+  # Results-sheet chaining uses the shared two-array role names a/b; the
+  # original x/y contract remains accepted for existing callers.
+  x_input <- if (!is.null(params$a)) params$a else params$x
+  y_input <- if (!is.null(params$b)) params$b else params$y
+  x_raw <- as_numeric_input(x_input, "x", ctx)
+  y_raw <- as_numeric_input(y_input, "y", ctx)
   pair <- complete_pair(x_raw, y_raw, ctx, "x", "y")
   if (pair$n < 3L) {
     method_error(ctx, "at least 3 complete observations are required")
@@ -2047,6 +2110,398 @@ register_method("correlate", function(params) {
     )
   }
   result
+})
+
+# Deming regression accounts for measurement error in both methods. The
+# error ratio lambda is var(error in b) / var(error in a); lambda = 1 is
+# orthogonal (Deming) regression. Standard errors follow Linnet's large-sample
+# expressions, also used by mcr::mc.deming().
+register_method("deming", function(params) {
+  ctx <- "deming"
+  a_raw <- as_numeric_input(params$a, "a", ctx)
+  b_raw <- as_numeric_input(params$b, "b", ctx)
+  pair <- complete_pair(a_raw, b_raw, ctx, "a", "b")
+  if (pair$n < 3L) {
+    method_error(ctx, "at least 3 complete pairs are required")
+  }
+  x <- pair$x
+  y <- pair$y
+  if (length(unique(x)) < 2L) {
+    method_error(ctx, "'a' must contain at least 2 distinct values")
+  }
+  if (stats::sd(y) == 0) {
+    method_error(ctx, "'b' must contain at least 2 distinct values")
+  }
+  lambda <- scalar_numeric_param(
+    if (!is.null(params$errorRatio)) params$errorRatio else params$lambda,
+    "errorRatio", ctx, default = 1
+  )
+  if (lambda <= 0) {
+    method_error(ctx, "'errorRatio' must be greater than 0")
+  }
+  level <- ci_param(params, ctx)
+
+  n <- length(x)
+  mean_x <- mean(x)
+  mean_y <- mean(y)
+  u <- sum((x - mean_x)^2)
+  q <- sum((y - mean_y)^2)
+  p <- sum((x - mean_x) * (y - mean_y))
+  if (u <= 0 || q <= 0 || p == 0) {
+    method_error(ctx, "Deming regression is undefined for zero-variance or uncorrelated inputs")
+  }
+  r <- p / sqrt(u * q)
+  discriminant <- (u - lambda * q)^2 + 4 * lambda * p^2
+  slope <- (lambda * q - u + sqrt(discriminant)) / (2 * lambda * p)
+  intercept <- mean_y - slope * mean_x
+  if (!is.finite(slope) || !is.finite(intercept)) {
+    method_error(ctx, "could not estimate a finite Deming line")
+  }
+
+  # mcr's analytical standard errors (Strike / Linnet): the correlation
+  # coefficient enters through (1 - r^2) / r^2.
+  se_slope <- sqrt(slope^2 * ((1 - r^2) / r^2) / (n - 2))
+  se_intercept <- sqrt(se_slope^2 * (sum(x^2) / n))
+  crit <- stats::qt((1 + level) / 2, df = n - 2)
+  ci_slope <- c(slope - crit * se_slope, slope + crit * se_slope)
+  ci_intercept <- c(
+    intercept - crit * se_intercept,
+    intercept + crit * se_intercept
+  )
+
+  fitted_values <- num_vec(intercept + slope * x)
+  residual_values <- num_vec(y - fitted_values)
+  residual_df <- n - 2L
+  residual_se <- sqrt(sum(residual_values^2) / residual_df)
+  std_resids <- if (is.finite(residual_se) && residual_se > 0) {
+    residual_values / residual_se
+  } else {
+    rep(NA_real_, n)
+  }
+
+  list(
+    method = sc("Deming"),
+    intercept = sc(intercept),
+    slope = sc(slope),
+    seIntercept = sc(se_intercept),
+    seSlope = sc(se_slope),
+    ciInterceptLow = sc(ci_intercept[1L]),
+    ciInterceptHigh = sc(ci_intercept[2L]),
+    ciSlopeLow = sc(ci_slope[1L]),
+    ciSlopeHigh = sc(ci_slope[2L]),
+    r = sc(r),
+    r2 = sc(r^2),
+    errorRatio = sc(lambda),
+    lambda = sc(lambda),
+    xMean = sc(mean_x),
+    yMean = sc(mean_y),
+    n = sc(as.integer(n)),
+    fitted = fitted_values,
+    residuals = residual_values,
+    diagnostics = list(
+      fitted = fitted_values,
+      residuals = residual_values,
+      stdResids = num_vec(std_resids),
+      fittedOrder = as.integer(order(fitted_values))
+    )
+  )
+})
+
+# Passing-Bablok regression: the median of all pairwise slopes after the
+# Passing-Bablok rank shift, with the rank-based confidence interval from
+# Passing & Bablok (1983). Vertical pairs (equal x) contribute +/-Inf slopes
+# according to the direction of association, matching mcr's reference
+# implementation. n is capped because the pairwise slope set grows O(n^2).
+register_method("passingBablok", function(params) {
+  ctx <- "passingBablok"
+  a_raw <- as_numeric_input(params$a, "a", ctx)
+  b_raw <- as_numeric_input(params$b, "b", ctx)
+  pair <- complete_pair(a_raw, b_raw, ctx, "a", "b")
+  if (pair$n > 2000L) {
+    method_error(ctx, paste(
+      "Passing-Bablok is limited to 2000 complete observations",
+      "because its pairwise slope set grows quadratically"
+    ))
+  }
+  if (pair$n < 3L) {
+    method_error(ctx, "at least 3 complete pairs are required")
+  }
+  x <- pair$x
+  y <- pair$y
+  if (length(unique(x)) < 2L) {
+    method_error(ctx, "'a' must contain at least 2 distinct values")
+  }
+  level <- ci_param(params, ctx)
+  alpha <- 1 - level
+  n <- length(x)
+  pos_cor <- suppressWarnings(stats::cor(x, y, method = "kendall")) >= 0
+  if (length(pos_cor) != 1L || is.na(pos_cor)) {
+    method_error(ctx, "could not determine the direction of association")
+  }
+
+  # All unordered pairs i < j, vectorized to avoid an R-level double loop.
+  lens <- (n - 1L):1L
+  left <- rep.int(seq_len(n - 1L), lens)
+  right <- sequence(lens) + left
+  dx <- x[right] - x[left]
+  dy <- y[right] - y[left]
+  eps <- 1e-12
+  zero_dx <- abs(dx) < eps * (abs(x[right]) + abs(x[left])) / 2
+  zero_dy <- abs(dy) < eps * (abs(y[right]) + abs(y[left])) / 2
+
+  finite_idx <- which(!zero_dx)
+  vertical_idx <- which(zero_dx & !zero_dy)
+  n_angles <- length(finite_idx) + length(vertical_idx)
+  if (n_angles < 1L) {
+    method_error(ctx, "no pairwise slopes can be computed")
+  }
+  angles <- numeric(n_angles)
+  if (length(finite_idx) > 0L) {
+    angles[seq_along(finite_idx)] <- atan(dy[finite_idx] / dx[finite_idx])
+  }
+  if (length(vertical_idx) > 0L) {
+    angles[length(finite_idx) + seq_along(vertical_idx)] <-
+      if (pos_cor) pi / 2 else -pi / 2
+  }
+
+  n_all <- length(angles)
+  n_neg <- sum(angles <= -pi / 4)
+  n_neg2 <- sum(angles < -pi / 4)
+  n_pos <- sum(angles >= pi / 4)
+  n_pos2 <- sum(angles > pi / 4)
+  offset <- if (pos_cor) n_neg + n_neg2 else -(n_pos + n_pos2)
+  n_shifted <- n_all + offset
+  if (n_shifted < 1L) {
+    method_error(ctx, "could not determine the Passing-Bablok slope rank")
+  }
+  sorted_angles <- sort.int(angles, method = "quick")
+
+  pick_angle <- function(index) {
+    if (index < 1L || index > n_all) NA_real_ else sorted_angles[index]
+  }
+  shifted_median <- function(count) {
+    half <- (count + 1L) %/% 2L
+    if (count %% 2L == 0L) {
+      left_angle <- pick_angle(half)
+      right_angle <- pick_angle(half + 1L)
+      if (is.na(left_angle) || is.na(right_angle)) {
+        return(NA_real_)
+      }
+      tan((left_angle + right_angle) / 2)
+    } else {
+      angle <- pick_angle(half)
+      if (is.na(angle)) NA_real_ else tan(angle)
+    }
+  }
+
+  slope <- shifted_median(n_shifted)
+  if (!is.finite(slope)) {
+    method_error(ctx, "could not estimate a finite Passing-Bablok slope")
+  }
+
+  # Passing-Bablok confidence limits use the normal quantile and the
+  # variance of the Kendall-type rank statistic.
+  d_conf <- floor(
+    stats::qnorm(1 - alpha / 2) *
+      sqrt(n * (n - 1) * (2 * n + 5) / 18) + 0.5
+  )
+  ci_from_rank <- function(count) {
+    n_items <- (count + 1L) %/% 2L
+    if (n_items < 1L || n_items > n_all) {
+      return(NA_real_)
+    }
+    if (count %% 2L == 0L) {
+      if (n_items + 1L > n_all) {
+        return(NA_real_)
+      }
+      left_angle <- pick_angle(n_items)
+      right_angle <- pick_angle(n_items + 1L)
+      if (is.na(left_angle) || is.na(right_angle)) {
+        return(NA_real_)
+      }
+      tan((left_angle + right_angle) / 2)
+    } else {
+      angle <- pick_angle(n_items)
+      if (is.na(angle)) NA_real_ else tan(angle)
+    }
+  }
+  lower_rank <- n_all - d_conf + offset
+  upper_rank <- n_all + d_conf + offset
+  lowest_index <- if (pos_cor) {
+    2 * (n_neg - n_neg2) + 1
+  } else {
+    2 * (n_pos - n_pos2) + 1
+  }
+  lower_items <- (lower_rank + 1L) %/% 2L
+  slope_low <- if (lower_items >= lowest_index) {
+    ci_from_rank(lower_rank)
+  } else {
+    NA_real_
+  }
+  slope_high <- if (((upper_rank + 1L) %/% 2L) <= n_all) {
+    ci_from_rank(upper_rank)
+  } else {
+    NA_real_
+  }
+  # mcr reports an unbounded interval if either side is undefined.
+  if (is.na(slope_low) || is.na(slope_high)) {
+    slope_low <- NA_real_
+    slope_high <- NA_real_
+  }
+
+  intercept_values <- y - slope * x
+  intercept <- stats::median(intercept_values)
+  intercept_low <- if (is.na(slope_high)) {
+    NA_real_
+  } else {
+    stats::median(y - slope_high * x)
+  }
+  intercept_high <- if (is.na(slope_low)) {
+    NA_real_
+  } else {
+    stats::median(y - slope_low * x)
+  }
+
+  fitted_values <- num_vec(intercept + slope * x)
+  residual_values <- num_vec(y - fitted_values)
+  residual_se <- sqrt(sum(residual_values^2) / (n - 2L))
+  std_resids <- if (is.finite(residual_se) && residual_se > 0) {
+    residual_values / residual_se
+  } else {
+    rep(NA_real_, n)
+  }
+
+  list(
+    method = sc("Passing-Bablok"),
+    intercept = sc(intercept),
+    slope = sc(slope),
+    seIntercept = na_sc(),
+    seSlope = na_sc(),
+    ciInterceptLow = sc(intercept_low),
+    ciInterceptHigh = sc(intercept_high),
+    ciSlopeLow = sc(slope_low),
+    ciSlopeHigh = sc(slope_high),
+    ciIntercept = list(low = sc(intercept_low), high = sc(intercept_high)),
+    ciSlope = list(low = sc(slope_low), high = sc(slope_high)),
+    n = sc(as.integer(n)),
+    nSlopes = sc(as.integer(n_all)),
+    positiveCorrelation = sc(pos_cor),
+    fitted = fitted_values,
+    residuals = residual_values,
+    diagnostics = list(
+      fitted = fitted_values,
+      residuals = residual_values,
+      stdResids = num_vec(std_resids),
+      fittedOrder = as.integer(order(fitted_values))
+    )
+  )
+})
+
+# Chi-square goodness-of-fit for one-way frequency tables. `expected` may be
+# counts (normalized to the observed total) or probabilities (used directly
+# after normalization); an omitted expected vector means a uniform model.
+register_method("gofChisq", function(params) {
+  ctx <- "gofChisq"
+  observed_input <- if (!is.null(params$observed)) {
+    params$observed
+  } else if (!is.null(params$counts)) {
+    params$counts
+  } else {
+    params$values
+  }
+  observed <- as_numeric_input(observed_input, "observed", ctx)
+  if (length(observed) < 2L) {
+    method_error(ctx, "at least 2 observed categories are required")
+  }
+  if (any(is.na(observed)) || any(!is.finite(observed)) || any(observed < 0)) {
+    method_error(ctx, "'observed' must contain only finite, non-negative counts")
+  }
+  if (any(abs(observed - round(observed)) > 1e-8)) {
+    method_error(ctx, "'observed' must contain integer counts")
+  }
+  total <- sum(observed)
+  if (total <= 0) {
+    method_error(ctx, "'observed' must have a positive total")
+  }
+
+  expected_type <- string_param(
+    params$expectedType, "expectedType", ctx, default = "auto"
+  )
+  expected_type <- tolower(expected_type)
+  if (expected_type %in% c("probability", "probabilities", "p")) {
+    expected_type <- "probabilities"
+  } else if (expected_type %in% c("count", "counts")) {
+    expected_type <- "counts"
+  } else if (!identical(expected_type, "auto")) {
+    method_error(ctx, "'expectedType' must be 'auto', 'counts', or 'probabilities'")
+  }
+  if (!is.null(params$p) && is.null(params$expected)) {
+    expected_type <- "probabilities"
+    params$expected <- params$p
+  }
+
+  if (is.null(params$expected)) {
+    probabilities <- rep(1 / length(observed), length(observed))
+    expected <- probabilities * total
+    resolved_type <- "uniform"
+  } else {
+    expected_raw <- as_numeric_input(params$expected, "expected", ctx)
+    if (length(expected_raw) != length(observed)) {
+      method_error(ctx, "'expected' must have the same length as 'observed'")
+    }
+    if (any(is.na(expected_raw)) || any(!is.finite(expected_raw)) ||
+        any(expected_raw < 0)) {
+      method_error(ctx, "'expected' must contain only finite, non-negative numbers")
+    }
+    if (sum(expected_raw) <= 0) {
+      method_error(ctx, "'expected' must have a positive sum")
+    }
+    as_probabilities <- identical(expected_type, "probabilities") ||
+      (identical(expected_type, "auto") && abs(sum(expected_raw) - 1) <= 1e-8)
+    probabilities <- expected_raw / sum(expected_raw)
+    expected <- probabilities * total
+    resolved_type <- if (as_probabilities) "probabilities" else "counts"
+  }
+  if (any(!is.finite(expected)) || any(expected <= 0)) {
+    method_error(ctx, "expected counts must be positive for every category")
+  }
+
+  residuals <- (observed - expected) / sqrt(expected)
+  chi_sq <- sum(residuals^2)
+  df <- length(observed) - 1L
+  p_value <- stats::pchisq(chi_sq, df = df, lower.tail = FALSE)
+  proportions <- expected / sum(expected)
+  std_denom <- sqrt(expected * pmax(0, 1 - proportions))
+  std_residuals <- ifelse(
+    std_denom > 0,
+    (observed - expected) / std_denom,
+    NA_real_
+  )
+
+  list(
+    method = sc("Chi-square goodness-of-fit"),
+    chiSq = sc(chi_sq),
+    chi2 = sc(chi_sq),
+    statistic = sc(chi_sq),
+    df = sc(as.integer(df)),
+    p = sc(p_value),
+    pValue = sc(p_value),
+    n = sc(as.integer(length(observed))),
+    total = sc(total),
+    observed = num_vec(observed),
+    expected = num_vec(expected),
+    expectedType = sc(resolved_type),
+    probabilities = num_vec(probabilities),
+    residuals = num_vec(residuals),
+    stdResiduals = num_vec(std_residuals),
+    contributions = num_vec(residuals^2),
+    diagnostics = list(
+      fitted = num_vec(expected),
+      residuals = num_vec(residuals),
+      stdResids = num_vec(std_residuals),
+      fittedOrder = as.integer(order(expected))
+    )
+  )
 })
 
 as_numeric_matrix <- function(x, arg, ctx) {

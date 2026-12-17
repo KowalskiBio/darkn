@@ -16,9 +16,14 @@ import { ImportDialog } from "./components/ImportDialog";
 import { LayoutEditor } from "./components/LayoutEditor";
 import { LayoutView } from "./components/LayoutView";
 import { Modal } from "./components/Modal";
+import {
+  OnboardingTour,
+  type OnboardingTourHandle,
+} from "./components/OnboardingTour";
 import { ResultsView } from "./components/ResultsView";
 import { SamplesGallery } from "./components/SamplesGallery";
 import { Sidebar } from "./components/Sidebar";
+import { TemplateManager } from "./components/TemplateManager";
 import { createDemoProject } from "./lib/sampleData";
 import {
   createDataTable,
@@ -39,6 +44,7 @@ import {
   autosaveModifiedMs,
   deleteFile,
 } from "./lib/persistence";
+import { applyTemplate, type GraphTemplate } from "./lib/templates";
 import {
   createProject as createBackendProject,
   errorMessage,
@@ -79,6 +85,7 @@ type DialogState =
   | { type: "layout"; sheetId: string }
   | { type: "import" }
   | { type: "samples" }
+  | { type: "templates" }
   | null;
 
 interface RefreshTask {
@@ -182,6 +189,7 @@ export default function App() {
   if (historyRef.current === null) {
     historyRef.current = createHistoryManager();
   }
+  const tourRef = useRef<OnboardingTourHandle | null>(null);
   const history = historyRef.current;
 
   const updateRuntime = useCallback(
@@ -900,6 +908,24 @@ export default function App() {
     setNotice(`Created “${sheet.title}”.`);
   }
 
+  function applyTemplateToCurrentGraph(template: GraphTemplate) {
+    const target = projectRef.current.sheets.find(
+      (sheet): sheet is SheetGraph =>
+        sheet.id === activeSheetId && sheet.type === "Graph",
+    );
+    if (target === undefined) {
+      setNotice("Open a graph sheet to apply a template.");
+      return;
+    }
+    // graph/updateSpec is history-tracked, so applying a template is undoable.
+    dispatchTracked({
+      type: "graph/updateSpec",
+      sheetId: target.id,
+      spec: applyTemplate(target.spec, template),
+    });
+    setNotice(`Applied template “${template.name}” to “${target.title}”.`);
+  }
+
   function onImportCreated(sheet: SheetData) {
     dispatchTracked({ type: "sheet/add", table: sheet });
     openSheet(sheet);
@@ -1000,6 +1026,7 @@ export default function App() {
         <span className="toolbar-separator" />
         <button
           type="button"
+          data-tour="import"
           onClick={() => setDialog({ type: "import" })}
           title="Import a CSV/TSV file or pasted text as a new table"
         >
@@ -1014,10 +1041,19 @@ export default function App() {
         </button>
         <button
           type="button"
+          data-tour="report"
           onClick={() => setReportOpen(true)}
           title="Preview, download, or copy a full project report"
         >
           Report
+        </button>
+        <button
+          type="button"
+          data-tour="templates"
+          onClick={() => setDialog({ type: "templates" })}
+          title="Save, apply, and share reusable graph templates"
+        >
+          Templates
         </button>
         <span className="toolbar-separator" />
         <button
@@ -1050,6 +1086,14 @@ export default function App() {
         </button>
         <button
           type="button"
+          data-tour="tour-button"
+          onClick={() => tourRef.current?.open()}
+          title="Replay the guided tour"
+        >
+          Tour
+        </button>
+        <button
+          type="button"
           className="help-button"
           onClick={() => setHelpOpen(true)}
           title="Help, analysis reference, and keyboard shortcuts"
@@ -1076,7 +1120,7 @@ export default function App() {
           onDuplicate={duplicateSheet}
         />
 
-        <main className="main">
+        <main className="main" data-tour="main">
           <div className="tabs" role="tablist" aria-label="Open sheets">
             {openSheets.map((sheet) => {
               const state =
@@ -1127,7 +1171,7 @@ export default function App() {
             })}
           </div>
 
-          <section className="pane">
+          <section className="pane" data-tour="workspace">
             {activeSheet === undefined && (
               <div className="empty-state">
                 <p>No sheet is open.</p>
@@ -1342,10 +1386,18 @@ export default function App() {
           onLoadDemo={onLoadDemoProject}
         />
       )}
+      {dialog?.type === "templates" && (
+        <TemplateManager
+          onClose={() => setDialog(null)}
+          canApplyToCurrentGraph={activeSheet?.type === "Graph"}
+          onApplyToCurrentGraph={applyTemplateToCurrentGraph}
+        />
+      )}
       {helpOpen && <HelpDialog onClose={() => setHelpOpen(false)} />}
       {reportOpen && (
         <ReportDialog project={project} onClose={() => setReportOpen(false)} />
       )}
+      <OnboardingTour ref={tourRef} />
     </div>
   );
 }

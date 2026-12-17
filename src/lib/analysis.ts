@@ -47,6 +47,9 @@ export type MethodId =
   | "fisherRxC"
   | "mcnemar"
   | "blandAltman"
+  | "deming"
+  | "passingBablok"
+  | "gofChisq"
   | "roc"
   | "pca"
   | "runsTest";
@@ -68,7 +71,21 @@ export type NlregModel =
   | LegacyNlregModel
   | "quadratic"
   | "gaussian"
-  | "twoPhaseDecay";
+  | "twoPhaseDecay"
+  | "twoSiteBinding"
+  | "allostericSigmoid";
+
+/** Parameter name used for a Results-sheet chaining role. */
+export type ChainRole = "values" | "a" | "b" | "x" | "y" | "z";
+
+/**
+ * Declares how a method can consume numeric arrays from a Results sheet.
+ * One-array methods use `values`; paired methods use `a`/`b`; partial
+ * correlation uses `x`/`y`/`z`.
+ */
+export interface ChainableSpec {
+  roles: ChainRole[];
+}
 
 export type PAdjMethod =
   | "tukey"
@@ -136,6 +153,12 @@ export interface MethodDef {
   supportsPosthoc?: boolean;
   /** Adjustment choices that are meaningful for this method. */
   pAdjMethods?: PAdjMethod[];
+  /** Present when this method can be run from Results-sheet arrays. */
+  chainable?: ChainableSpec;
+  /** Deming error-ratio input. */
+  supportsErrorRatio?: boolean;
+  /** Goodness-of-fit expected values may be counts or probabilities. */
+  supportsExpectedType?: boolean;
 }
 
 export const METHODS: MethodDef[] = [
@@ -152,6 +175,7 @@ export const METHODS: MethodDef[] = [
     supportsMu: false,
     supportsCorrelationMethod: false,
     supportsNlregModel: false,
+    chainable: { roles: ["values"] },
   },
   {
     id: "normality",
@@ -166,6 +190,7 @@ export const METHODS: MethodDef[] = [
     supportsMu: false,
     supportsCorrelationMethod: false,
     supportsNlregModel: false,
+    chainable: { roles: ["values"] },
   },
   {
     id: "ttestUnpaired",
@@ -181,6 +206,7 @@ export const METHODS: MethodDef[] = [
     supportsCorrelationMethod: false,
     supportsNlregModel: false,
     supportsExact: true,
+    chainable: { roles: ["a", "b"] },
   },
   {
     id: "ttestPaired",
@@ -196,6 +222,7 @@ export const METHODS: MethodDef[] = [
     supportsCorrelationMethod: false,
     supportsNlregModel: false,
     supportsExact: true,
+    chainable: { roles: ["a", "b"] },
   },
   {
     id: "ttestOne",
@@ -211,6 +238,7 @@ export const METHODS: MethodDef[] = [
     supportsCorrelationMethod: false,
     supportsNlregModel: false,
     supportsExact: true,
+    chainable: { roles: ["values"] },
   },
   {
     id: "wilcoxonRankSum",
@@ -226,14 +254,16 @@ export const METHODS: MethodDef[] = [
     supportsCorrelationMethod: false,
     supportsNlregModel: false,
     supportsExact: true,
+    chainable: { roles: ["a", "b"] },
   },
   {
     id: "wilcoxonSigned",
     label: "Wilcoxon signed-rank test",
     category: "Nonparametric",
-    description: "One-sample signed-rank test against a location value.",
-    mode: "one",
-    roleLabels: ["Values"],
+    description:
+      "Paired signed-rank test comparing two matched conditions.",
+    mode: "two",
+    roleLabels: ["Condition A", "Condition B"],
     supportsCiWidth: true,
     supportsWelch: false,
     supportsTails: true,
@@ -241,6 +271,7 @@ export const METHODS: MethodDef[] = [
     supportsCorrelationMethod: false,
     supportsNlregModel: false,
     supportsExact: true,
+    chainable: { roles: ["a", "b"] },
   },
   {
     id: "wilcoxonOne",
@@ -257,6 +288,7 @@ export const METHODS: MethodDef[] = [
     supportsCorrelationMethod: false,
     supportsNlregModel: false,
     supportsExact: true,
+    chainable: { roles: ["values"] },
   },
   {
     id: "signTest",
@@ -272,6 +304,7 @@ export const METHODS: MethodDef[] = [
     supportsMu: true,
     supportsCorrelationMethod: false,
     supportsNlregModel: false,
+    chainable: { roles: ["values"] },
   },
   {
     id: "anovaOne",
@@ -345,6 +378,7 @@ export const METHODS: MethodDef[] = [
     supportsCorrelationMethod: false,
     supportsNlregModel: false,
     supportsRunsMedian: true,
+    chainable: { roles: ["values"] },
   },
   {
     id: "anovaTwo",
@@ -432,6 +466,7 @@ export const METHODS: MethodDef[] = [
     supportsMu: false,
     supportsCorrelationMethod: true,
     supportsNlregModel: false,
+    chainable: { roles: ["a", "b"] },
   },
   {
     id: "contingency",
@@ -596,6 +631,7 @@ export const METHODS: MethodDef[] = [
     supportsMu: false,
     supportsCorrelationMethod: false,
     supportsNlregModel: false,
+    chainable: { roles: ["x", "y", "z"] },
   },
   {
     id: "grubbs",
@@ -610,6 +646,7 @@ export const METHODS: MethodDef[] = [
     supportsMu: false,
     supportsCorrelationMethod: false,
     supportsNlregModel: false,
+    chainable: { roles: ["values"] },
   },
   {
     id: "routOutlier",
@@ -690,6 +727,56 @@ export const METHODS: MethodDef[] = [
     supportsMu: false,
     supportsCorrelationMethod: false,
     supportsNlregModel: false,
+    chainable: { roles: ["a", "b"] },
+  },
+  {
+    id: "deming",
+    label: "Deming regression",
+    category: "Agreement",
+    description:
+      "Errors-in-variables regression for two measurement methods, with an adjustable error ratio (lambda = 1 is orthogonal regression).",
+    mode: "two",
+    roleLabels: ["Method A (reference)", "Method B (test)"],
+    supportsCiWidth: true,
+    supportsWelch: false,
+    supportsTails: false,
+    supportsMu: false,
+    supportsCorrelationMethod: false,
+    supportsNlregModel: false,
+    supportsErrorRatio: true,
+    chainable: { roles: ["a", "b"] },
+  },
+  {
+    id: "passingBablok",
+    label: "Passing–Bablok regression",
+    category: "Agreement",
+    description:
+      "Robust median pairwise-slope method-comparison regression with rank-based confidence intervals (up to 2000 pairs).",
+    mode: "two",
+    roleLabels: ["Method A (reference)", "Method B (test)"],
+    supportsCiWidth: true,
+    supportsWelch: false,
+    supportsTails: false,
+    supportsMu: false,
+    supportsCorrelationMethod: false,
+    supportsNlregModel: false,
+    chainable: { roles: ["a", "b"] },
+  },
+  {
+    id: "gofChisq",
+    label: "Chi-square goodness-of-fit",
+    category: "Contingency",
+    description:
+      "Compares observed category counts with expected counts or probabilities; expected values are normalized to the observed total.",
+    mode: "two",
+    roleLabels: ["Observed counts", "Expected (counts or probabilities)"],
+    supportsCiWidth: false,
+    supportsWelch: false,
+    supportsTails: false,
+    supportsMu: false,
+    supportsCorrelationMethod: false,
+    supportsNlregModel: false,
+    supportsExpectedType: true,
   },
   {
     id: "roc",
@@ -794,6 +881,10 @@ export interface AnalysisOptions {
   linregDegree?: LinregDegree;
   /** One-way ANOVA post-hoc family (default keeps the method default). */
   anovaPosthoc?: AnovaPosthocSetting;
+  /** Deming regression error ratio lambda = var(error in B)/var(error in A). */
+  errorRatio?: number;
+  /** Goodness-of-fit expected vector interpretation. */
+  expectedType?: "auto" | "counts" | "probabilities";
 }
 
 export const DEFAULT_OPTIONS = {
@@ -815,6 +906,8 @@ export const DEFAULT_OPTIONS = {
   runsMedian: true,
   linregDegree: 1,
   anovaPosthoc: "default",
+  errorRatio: 1,
+  expectedType: "auto",
 } as const satisfies AnalysisOptions;
 
 /** Effective adjustment, including the extended BY/Hochberg methods. */
@@ -838,17 +931,54 @@ export interface ResultArrayField {
   values: (number | null)[];
 }
 
-export type ChainableMethodId = "normality" | "ttestOne" | "correlate";
+export type ChainableMethodId =
+  | "describe"
+  | "normality"
+  | "ttestOne"
+  | "wilcoxonOne"
+  | "signTest"
+  | "grubbs"
+  | "runsTest"
+  | "ttestUnpaired"
+  | "ttestPaired"
+  | "wilcoxonRankSum"
+  | "wilcoxonSigned"
+  | "correlate"
+  | "blandAltman"
+  | "deming"
+  | "passingBablok"
+  | "partialCorr";
 
+/** True when a method declares Results-sheet chaining roles. */
 export function isChainableMethod(id: string): id is ChainableMethodId {
-  return id === "normality" || id === "ttestOne" || id === "correlate";
+  return methodById(id)?.chainable !== undefined;
+}
+
+/** Declared chaining roles for a method, in picker/parameter order. */
+export function chainableRoles(id: string): ChainRole[] {
+  return methodById(id)?.chainable?.roles ?? [];
 }
 
 export interface ChainedAnalysisSelection {
-  /** `ResultArrayField.path` for the primary role. */
+  /** `ResultArrayField.path` for the first declared role. */
   primary: string | null;
-  /** `ResultArrayField.path` for the secondary role (correlate only). */
-  secondary: string | null;
+  /** `ResultArrayField.path` for the second declared role, if any. */
+  secondary?: string | null;
+  /** `ResultArrayField.path` for the third declared role (partialCorr). */
+  tertiary?: string | null;
+  /**
+   * Optional explicit role-to-path mapping. When present it takes precedence
+   * over the positional slots; this keeps the persisted/simple picker shape
+   * compatible while allowing callers to address roles by name.
+   */
+  roles?: Partial<Record<ChainRole, string | null>>;
+  /** Direct role-path aliases; `a`/`b` etc. take precedence when supplied. */
+  values?: string | null;
+  a?: string | null;
+  b?: string | null;
+  x?: string | null;
+  y?: string | null;
+  z?: string | null;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -964,94 +1094,368 @@ export function pairedFieldValues(
  * Build a request for a Results-sheet source. Only methods whose R inputs are
  * plain numeric vectors can be chained; no new R methods are required.
  */
+function chainedRolePath(
+  selection: ChainedAnalysisSelection,
+  role: ChainRole,
+  index: number,
+): string | null {
+  const explicit = selection.roles?.[role];
+  if (explicit !== undefined) {
+    return explicit;
+  }
+  const direct = selection[role];
+  if (direct !== undefined) {
+    return direct;
+  }
+  const positional = [
+    selection.primary,
+    selection.secondary ?? null,
+    selection.tertiary ?? null,
+  ];
+  return positional[index] ?? null;
+}
+
+/** Complete rows across two or more result arrays, in output order. */
+function completeFieldColumns(
+  selected: ResultArrayField[],
+): { columns: number[][]; excluded: number } {
+  const length = Math.min(...selected.map((field) => field.values.length));
+  let excluded = selected.reduce(
+    (sum, field) => sum + Math.max(0, field.values.length - length),
+    0,
+  );
+  const columns = selected.map(() => [] as number[]);
+  for (let index = 0; index < length; index += 1) {
+    let complete = true;
+    for (const field of selected) {
+      const value = field.values[index];
+      if (value === null || !Number.isFinite(value)) {
+        complete = false;
+        break;
+      }
+    }
+    if (!complete) {
+      excluded += 1;
+      continue;
+    }
+    selected.forEach((field, columnIndex) => {
+      columns[columnIndex].push(field.values[index] as number);
+    });
+  }
+  return { columns, excluded };
+}
+
+function missingValueWarning(excluded: number): string[] {
+  return excluded > 0
+    ? [`${excluded} missing value${excluded === 1 ? "" : "s"} excluded.`]
+    : [];
+}
+
+function missingWarning(excluded: number): string[] {
+  return excluded > 0
+    ? [
+        `${excluded} row${excluded === 1 ? "" : "s"} with missing values excluded.`,
+      ]
+    : [];
+}
+
+/**
+ * Build a request for a Results-sheet source. The method's declared
+ * `chainable.roles` determine both how many arrays are required and the R
+ * parameter names, so one-array, paired, and three-array methods share the
+ * same picker/request path.
+ */
 export function buildChainedAnalysisRequest(
   def: MethodDef,
   source: SheetResults,
   selection: ChainedAnalysisSelection,
   options: AnalysisOptions,
 ): AnalysisRequest {
-  if (!isChainableMethod(def.id)) {
+  const roles = def.chainable?.roles;
+  if (roles === undefined || !isChainableMethod(def.id)) {
     throw new Error(`${def.label} cannot be run from a Results sheet.`);
   }
   const fields = numericArrayFields(source.output);
-  const warnings: string[] = [];
-  const primary = resultFieldByPath(fields, selection.primary);
-
-  if (def.id === "normality" || def.id === "ttestOne") {
-    if (primary === undefined) {
-      throw new Error("Choose a numeric result array.");
-    }
-    const values = finiteFieldValues(primary);
-    const missing = primary.values.length - values.length;
-    if (missing > 0) {
-      warnings.push(
-        `${missing} missing value${missing === 1 ? "" : "s"} excluded.`,
-      );
-    }
-    if (def.id === "normality") {
-      if (values.length < 3) {
-        throw new Error(
-          "Shapiro-Wilk requires at least 3 non-missing values.",
-        );
-      }
-      if (values.length > 5000) {
-        throw new Error(
-          "Shapiro-Wilk supports at most 5000 non-missing values.",
-        );
-      }
-      return {
-        method: def.id,
-        params: { x: values, values },
-        warnings,
-      };
-    }
-    if (values.length < 2) {
+  const selected: ResultArrayField[] = [];
+  const paths: string[] = [];
+  for (const [index, role] of roles.entries()) {
+    const path = chainedRolePath(selection, role, index);
+    const field = resultFieldByPath(fields, path);
+    if (field === undefined) {
       throw new Error(
-        "A one-sample t-test requires at least 2 non-missing values.",
+        roles.length === 1
+          ? "Choose a numeric result array."
+          : `Choose a numeric result array for ${def.roleLabels[index] ?? role}.`,
       );
     }
-    const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
-    const variance =
-      values.reduce((sum, value) => sum + (value - mean) ** 2, 0) /
-      (values.length - 1);
-    if (!(variance > 0) || !Number.isFinite(variance)) {
-      throw new Error("The selected result array has zero variance.");
+    if (paths.includes(field.path)) {
+      throw new Error("Choose a different result array for each role.");
+    }
+    paths.push(field.path);
+    selected.push(field);
+  }
+
+  const warnings: string[] = [];
+
+  if (roles.length === 1) {
+    const primary = selected[0];
+    const values = finiteFieldValues(primary);
+    warnings.push(...missingValueWarning(primary.values.length - values.length));
+    if (values.length === 0) {
+      throw new Error("The selected result array has no numeric values.");
+    }
+    switch (def.id) {
+      case "normality": {
+        if (values.length < 3) {
+          throw new Error(
+            "Shapiro-Wilk requires at least 3 non-missing values.",
+          );
+        }
+        if (values.length > 5000) {
+          throw new Error(
+            "Shapiro-Wilk supports at most 5000 non-missing values.",
+          );
+        }
+        return { method: def.id, params: { values }, warnings };
+      }
+      case "ttestOne": {
+        if (values.length < 2) {
+          throw new Error(
+            "A one-sample t-test requires at least 2 non-missing values.",
+          );
+        }
+        const mean =
+          values.reduce((sum, value) => sum + value, 0) / values.length;
+        const variance =
+          values.reduce((sum, value) => sum + (value - mean) ** 2, 0) /
+          (values.length - 1);
+        if (!(variance > 0) || !Number.isFinite(variance)) {
+          throw new Error("The selected result array has zero variance.");
+        }
+        return {
+          method: def.id,
+          params: {
+            values,
+            mu: options.mu,
+            tails: options.tails,
+            ciWidth: options.ciWidth,
+            ...exactOption(options),
+          },
+          warnings,
+        };
+      }
+      case "wilcoxonOne":
+        return {
+          method: def.id,
+          params: {
+            values,
+            mu: options.mu,
+            tails: options.tails,
+            ...exactOption(options),
+          },
+          warnings,
+        };
+      case "signTest":
+        return {
+          method: def.id,
+          params: { values, mu: options.mu },
+          warnings,
+        };
+      case "grubbs":
+        if (values.length < 3) {
+          throw new Error(
+            "The Grubbs test requires at least 3 non-missing values.",
+          );
+        }
+        return { method: def.id, params: { values }, warnings };
+      case "describe":
+        return {
+          method: def.id,
+          params: { values, ciWidth: options.ciWidth },
+          warnings,
+        };
+      case "runsTest":
+        if (values.length < 3) {
+          throw new Error(
+            "The runs test requires at least 3 non-missing values.",
+          );
+        }
+        return {
+          method: def.id,
+          params: { values, median: options.runsMedian !== false },
+          warnings,
+        };
+      default:
+        throw new Error(`${def.label} cannot be run from a Results sheet.`);
+    }
+  }
+
+  if (roles.length === 3) {
+    const { columns, excluded } = completeFieldColumns(selected);
+    warnings.push(...missingWarning(excluded));
+    const [x, y, z] = columns;
+    if (x.length < 4) {
+      throw new Error(
+        "Partial correlation requires at least 4 complete observations.",
+      );
+    }
+    if (new Set(z).size < 2) {
+      throw new Error(
+        "The control array must contain at least 2 distinct values.",
+      );
     }
     return {
       method: def.id,
-      params: {
-        x: values,
-        values,
-        mu: options.mu,
-        tails: options.tails,
-        ciWidth: options.ciWidth,
-        ...exactOption(options),
-      },
+      params: { x, y, z },
       warnings,
     };
   }
 
-  const secondary = resultFieldByPath(fields, selection.secondary);
-  if (primary === undefined || secondary === undefined) {
-    throw new Error("Choose two numeric result arrays for correlation.");
-  }
-  if (primary.path === secondary.path) {
-    throw new Error("Choose two different result arrays for correlation.");
-  }
-  const { x, y, excluded } = pairedFieldValues(primary, secondary);
-  if (excluded > 0) {
-    warnings.push(
-      `${excluded} row${excluded === 1 ? "" : "s"} with missing values excluded.`,
+  // Independent-group tests must not discard a valid value in one array just
+  // because the same-index value in the other array is missing. Paired
+  // methods, in contrast, use complete pairs only.
+  const independent =
+    def.id === "ttestUnpaired" || def.id === "wilcoxonRankSum";
+  let columns: number[][];
+  if (independent) {
+    const excluded = selected.reduce(
+      (sum, field) => sum + field.values.length - finiteFieldValues(field).length,
+      0,
     );
+    warnings.push(...missingValueWarning(excluded));
+    columns = selected.map((field) => finiteFieldValues(field));
+  } else {
+    const complete = completeFieldColumns(selected);
+    warnings.push(...missingWarning(complete.excluded));
+    columns = complete.columns;
   }
-  if (x.length < 3) {
-    throw new Error("Correlation requires at least 3 complete pairs.");
+
+  const [a, b] = columns;
+  switch (def.id) {
+    case "ttestUnpaired":
+      if (a.length < 2 || b.length < 2) {
+        throw new Error(
+          "An unpaired t-test requires at least 2 values per group.",
+        );
+      }
+      return {
+        method: def.id,
+        params: {
+          a,
+          b,
+          welch: options.welch,
+          tails: options.tails,
+          ciWidth: options.ciWidth,
+          ...exactOption(options),
+        },
+        warnings,
+      };
+    case "ttestPaired":
+      if (a.length < 2) {
+        throw new Error(
+          "A paired t-test requires at least 2 complete pairs.",
+        );
+      }
+      return {
+        method: def.id,
+        params: {
+          a,
+          b,
+          tails: options.tails,
+          ciWidth: options.ciWidth,
+          ...exactOption(options),
+        },
+        warnings,
+      };
+    case "wilcoxonRankSum":
+      if (a.length < 1 || b.length < 1) {
+        throw new Error(
+          "The rank-sum test requires at least 1 value per group.",
+        );
+      }
+      return {
+        method: def.id,
+        params: {
+          a,
+          b,
+          tails: options.tails,
+          ciWidth: options.ciWidth,
+          ...exactOption(options),
+        },
+        warnings,
+      };
+    case "wilcoxonSigned":
+      if (a.length < 1) {
+        throw new Error(
+          "The signed-rank test requires at least 1 complete pair.",
+        );
+      }
+      return {
+        method: def.id,
+        params: {
+          a,
+          b,
+          tails: options.tails,
+          ciWidth: options.ciWidth,
+          ...exactOption(options),
+        },
+        warnings,
+      };
+    case "correlate":
+      if (a.length < 3) {
+        throw new Error("Correlation requires at least 3 complete pairs.");
+      }
+      return {
+        method: def.id,
+        params: { a, b, method: options.correlationMethod },
+        warnings,
+      };
+    case "blandAltman":
+      if (a.length < 2) {
+        throw new Error(
+          "Bland–Altman analysis requires at least 2 complete pairs.",
+        );
+      }
+      return {
+        method: def.id,
+        params: { a, b, ciWidth: options.ciWidth },
+        warnings,
+      };
+    case "deming": {
+      if (a.length < 3) {
+        throw new Error(
+          "Deming regression requires at least 3 complete pairs.",
+        );
+      }
+      const errorRatio = options.errorRatio ?? 1;
+      if (!(errorRatio > 0) || !Number.isFinite(errorRatio)) {
+        throw new Error("The Deming error ratio must be greater than 0.");
+      }
+      return {
+        method: def.id,
+        params: { a, b, errorRatio, ciWidth: options.ciWidth },
+        warnings,
+      };
+    }
+    case "passingBablok":
+      if (a.length < 3) {
+        throw new Error(
+          "Passing–Bablok regression requires at least 3 complete pairs.",
+        );
+      }
+      if (a.length > 2000) {
+        throw new Error(
+          "Passing–Bablok regression is limited to 2000 complete pairs because its pairwise slope set grows quadratically.",
+        );
+      }
+      return {
+        method: def.id,
+        params: { a, b, ciWidth: options.ciWidth },
+        warnings,
+      };
+    default:
+      throw new Error(`${def.label} cannot be run from a Results sheet.`);
   }
-  return {
-    method: def.id,
-    params: { x, y, method: options.correlationMethod },
-    warnings,
-  };
 }
 
 function requireColumn(
@@ -1349,6 +1753,8 @@ interface AnalysisSourceState {
   linregDegree?: LinregDegree;
   anovaPosthoc?: AnovaPosthoc;
   pAdjExtended?: PAdjExtendedMethod;
+  errorRatio?: number;
+  expectedType?: "auto" | "counts" | "probabilities";
 }
 
 function sourceStateFor(
@@ -1379,6 +1785,20 @@ function sourceStateFor(
     (def.pAdjMethods ?? []).includes(options.pAdjExtended)
   ) {
     state.pAdjExtended = options.pAdjExtended;
+  }
+  if (
+    def.supportsErrorRatio &&
+    options.errorRatio !== undefined &&
+    options.errorRatio !== 1
+  ) {
+    state.errorRatio = options.errorRatio;
+  }
+  if (
+    def.supportsExpectedType &&
+    options.expectedType !== undefined &&
+    options.expectedType !== "auto"
+  ) {
+    state.expectedType = options.expectedType;
   }
   return Object.keys(state).length > 0 ? state : null;
 }
@@ -1422,6 +1842,20 @@ function parseSourceState(value: string): AnalysisSourceState | null {
     ) {
       state.pAdjExtended = record.pAdjExtended;
     }
+    if (
+      typeof record.errorRatio === "number" &&
+      Number.isFinite(record.errorRatio) &&
+      record.errorRatio > 0
+    ) {
+      state.errorRatio = record.errorRatio;
+    }
+    if (
+      record.expectedType === "auto" ||
+      record.expectedType === "counts" ||
+      record.expectedType === "probabilities"
+    ) {
+      state.expectedType = record.expectedType;
+    }
     return Object.keys(state).length > 0 ? state : null;
   } catch {
     return null;
@@ -1452,7 +1886,10 @@ export function analysisSourceFor(
     group: `${SOURCE_STATE_PREFIX}${JSON.stringify(state)}`,
     subject: selection.subject ?? null,
   };
-  const optionsSnapshot: AnalysisOptionsSnapshot = {
+  // The persisted snapshot union predates twoSiteBinding and
+  // allostericSigmoid. Keep writing the runtime model id; readers validate
+  // it through refresh.ts rather than relying on the old type union.
+  const optionsSnapshot = {
     ciWidth: options.ciWidth,
     welch: options.welch,
     tails: options.tails,
@@ -1466,7 +1903,7 @@ export function analysisSourceFor(
     exact: options.exact ?? false,
     q: options.q,
     interaction: options.interaction ?? false,
-  };
+  } as AnalysisOptionsSnapshot;
   return { selection: selectionSnapshot, options: optionsSnapshot };
 }
 
@@ -1479,6 +1916,8 @@ function restoreSourceState(
     def.supportsWeights === true ||
     def.supportsLinregDegree === true ||
     def.supportsPosthoc === true ||
+    def.supportsErrorRatio === true ||
+    def.supportsExpectedType === true ||
     (def.pAdjMethods ?? []).some(
       (method) => method === "by" || method === "hochberg",
     );
@@ -1512,6 +1951,18 @@ function restoreSourceState(
     state.pAdjExtended !== undefined
   ) {
     restoredOptions.pAdjExtended = state.pAdjExtended;
+  }
+  if (
+    restoredOptions.errorRatio === undefined &&
+    state.errorRatio !== undefined
+  ) {
+    restoredOptions.errorRatio = state.errorRatio;
+  }
+  if (
+    restoredOptions.expectedType === undefined &&
+    state.expectedType !== undefined
+  ) {
+    restoredOptions.expectedType = state.expectedType;
   }
   return { selection: restoredSelection, options: restoredOptions };
 }
@@ -1630,15 +2081,25 @@ export function buildAnalysisRequest(
       };
     }
     case "wilcoxonSigned": {
-      const column = requireColumn(table, selection.primary, "values");
-      noteExclusions(column);
-      const values = requireNumbers(column, "the signed-rank test");
+      const aColumn = requireColumn(table, selection.primary, "condition A");
+      const bColumn = requireColumn(table, selection.secondary, "condition B");
+      noteExclusions(aColumn);
+      noteExclusions(bColumn);
+      const { a, b } = pairedNumbers(
+        aColumn,
+        bColumn,
+        "the signed-rank test",
+      );
+      if (a.length < 1) {
+        throw new Error(
+          "The signed-rank test requires at least 1 complete pair.",
+        );
+      }
       return {
         method: def.id,
         params: {
-          x: values,
-          values,
-          mu: options.mu,
+          a,
+          b,
           tails: options.tails,
           ciWidth: options.ciWidth,
           ...exactOption(options),
@@ -2283,6 +2744,115 @@ export function buildAnalysisRequest(
       return {
         method: def.id,
         params: { a, b, ciWidth: options.ciWidth },
+        warnings,
+      };
+    }
+    case "deming": {
+      const aColumn = requireColumn(table, selection.primary, "method A");
+      const bColumn = requireColumn(table, selection.secondary, "method B");
+      noteExclusions(aColumn);
+      noteExclusions(bColumn);
+      const { a, b } = pairedNumbers(
+        aColumn,
+        bColumn,
+        "Deming regression",
+      );
+      if (a.length < 3) {
+        throw new Error(
+          "Deming regression requires at least 3 complete pairs.",
+        );
+      }
+      const errorRatio = options.errorRatio ?? 1;
+      if (!(errorRatio > 0) || !Number.isFinite(errorRatio)) {
+        throw new Error("The Deming error ratio must be greater than 0.");
+      }
+      return {
+        method: def.id,
+        params: { a, b, errorRatio, ciWidth: options.ciWidth },
+        warnings,
+      };
+    }
+    case "passingBablok": {
+      const aColumn = requireColumn(table, selection.primary, "method A");
+      const bColumn = requireColumn(table, selection.secondary, "method B");
+      noteExclusions(aColumn);
+      noteExclusions(bColumn);
+      const { a, b } = pairedNumbers(
+        aColumn,
+        bColumn,
+        "Passing–Bablok regression",
+      );
+      if (a.length < 3) {
+        throw new Error(
+          "Passing–Bablok regression requires at least 3 complete pairs.",
+        );
+      }
+      if (a.length > 2000) {
+        throw new Error(
+          "Passing–Bablok regression is limited to 2000 complete pairs because its pairwise slope set grows quadratically.",
+        );
+      }
+      return {
+        method: def.id,
+        params: { a, b, ciWidth: options.ciWidth },
+        warnings,
+      };
+    }
+    case "gofChisq": {
+      const observedColumn = requireColumn(
+        table,
+        selection.primary,
+        "observed counts",
+      );
+      const expectedColumn = requireColumn(
+        table,
+        selection.secondary,
+        "expected counts or probabilities",
+      );
+      noteExclusions(observedColumn);
+      noteExclusions(expectedColumn);
+      const { a: observed, b: expected } = pairedNumbers(
+        observedColumn,
+        expectedColumn,
+        "chi-square goodness-of-fit",
+      );
+      if (observed.length < 2) {
+        throw new Error(
+          "Chi-square goodness-of-fit requires at least 2 categories.",
+        );
+      }
+      if (
+        observed.some(
+          (value) =>
+            value < 0 ||
+            !Number.isFinite(value) ||
+            Math.abs(value - Math.round(value)) > 1e-8,
+        )
+      ) {
+        throw new Error("Observed values must be non-negative integer counts.");
+      }
+      if (observed.reduce((sum, value) => sum + value, 0) <= 0) {
+        throw new Error("Observed counts must have a positive total.");
+      }
+      if (
+        expected.some(
+          (value) => value < 0 || !Number.isFinite(value),
+        )
+      ) {
+        throw new Error(
+          "Expected values must be finite, non-negative numbers.",
+        );
+      }
+      if (expected.reduce((sum, value) => sum + value, 0) <= 0) {
+        throw new Error("Expected values must have a positive sum.");
+      }
+      return {
+        method: def.id,
+        params: {
+          observed,
+          expected,
+          expectedType: options.expectedType ?? "auto",
+        },
         warnings,
       };
     }

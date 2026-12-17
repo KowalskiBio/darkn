@@ -59,6 +59,12 @@ export const R_METHOD_REFERENCES: Record<MethodId, string> = {
   cox: "survival::coxph (+ survival::survdiff log-rank test)",
   blandAltman:
     "Bland & Altman (1986) bias and limits of agreement using stats::sd and stats::qt",
+  deming:
+    "Deming/orthogonal errors-in-variables regression (base R formulas; Linnet/Strike standard errors)",
+  passingBablok:
+    "Passing & Bablok (1983) median pairwise-slope regression with rank-based confidence limits (base R; n ≤ 2000)",
+  gofChisq:
+    "One-way chi-square goodness-of-fit (expected counts/probabilities normalized to the observed total; stats::pchisq)",
   roc:
     "Empirical ROC/trapezoidal AUC + Hanley–McNeil (1982) standard error",
   pca: "stats::prcomp (+ stats::complete.cases)",

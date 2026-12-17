@@ -16,6 +16,11 @@ import {
   type SheetResults,
 } from "../lib/model";
 import { errorMessage, rInvoke } from "../lib/tauri";
+import {
+  applyTemplate,
+  listTemplates,
+  type GraphTemplate,
+} from "../lib/templates";
 import { ColumnChecklist, ColumnSelect } from "./ColumnPicker";
 import { Modal } from "./Modal";
 
@@ -79,6 +84,13 @@ export function GraphDialog({
   const [linkedResultId, setLinkedResultId] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [templates] = useState<GraphTemplate[]>(() => listTemplates());
+  const [startTemplateId, setStartTemplateId] = useState("");
+  const startTemplate =
+    templates.find((template) => template.id === startTemplateId) ?? null;
+  const graphTypeOptions = GRAPH_TYPES.includes(graphType)
+    ? GRAPH_TYPES
+    : [...GRAPH_TYPES, graphType];
 
   const anovaResults = useMemo(
     () =>
@@ -92,7 +104,7 @@ export function GraphDialog({
 
   const create = async () => {
     setError(null);
-    const spec: GraphSpec = {
+    let spec: GraphSpec = {
       ...createEmptyGraphSpec(graphType),
       xColumnId,
       yColumnIds,
@@ -159,6 +171,13 @@ export function GraphDialog({
       setRunning(false);
     }
 
+    if (startTemplate !== null) {
+      // Copy the template's presentation and annotations, then keep the
+      // graph type the user settled on (they may have changed it after
+      // choosing "Start from").
+      spec = { ...applyTemplate(spec, startTemplate), graphType };
+    }
+
     onCreated({
       type: "Graph",
       id: createId(),
@@ -171,13 +190,42 @@ export function GraphDialog({
   return (
     <Modal title={`New graph — ${table.title}`} onClose={onClose} width={560}>
       <div className="form-grid">
+        <label className="field" data-tour="start-from">
+          <span className="field-label">Start from</span>
+          <select
+            value={startTemplateId}
+            onChange={(event) => {
+              const id = event.target.value;
+              setStartTemplateId(id);
+              const template = templates.find(
+                (candidate) => candidate.id === id,
+              );
+              if (template !== undefined) {
+                setGraphType(template.graphType);
+              }
+            }}
+          >
+            <option value="">Blank</option>
+            {templates.map((template) => (
+              <option key={template.id} value={template.id}>
+                {template.name} · {GRAPH_TYPE_LABELS[template.graphType]}
+              </option>
+            ))}
+          </select>
+          <span className="field-hint">
+            {startTemplate === null
+              ? "Optionally reuse a saved graph's style and annotations."
+              : `Copies “${startTemplate.name}” presentation; columns still come from this table.`}
+          </span>
+        </label>
+
         <label className="field">
           <span className="field-label">Graph type</span>
           <select
             value={graphType}
             onChange={(event) => setGraphType(event.target.value as GraphType)}
           >
-            {GRAPH_TYPES.map((type) => (
+            {graphTypeOptions.map((type) => (
               <option key={type} value={type}>
                 {GRAPH_TYPE_LABELS[type]}
               </option>
