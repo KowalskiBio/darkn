@@ -163,7 +163,7 @@ Verdicts: PENDING -> FAIL -> FIXED / GAP-DOCUMENTED / PASS. Updated continuously
 | C057 | complex | Cell biology & flow cytometry | Colony formation: seeding density and colony counts; plating efficiency and | GAP-DOCUMENTED | findings-complex-6.md |
 | C058 | complex | Cell biology & flow cytometry | Wound assay pseudoreplication: multiple fields nested within wells; mixed | PASS | findings-complex-6.md |
 | C059 | complex | Cell biology & flow cytometry | Organoid growth: size over 14 days, 3 lines, 3 batches; mixed model; per-line | GAP-DOCUMENTED | findings-complex-6.md |
-| C060 | complex | Cell biology & flow cytometry | EdU proliferation index: percent EdU-positive nuclei; compare transformation | FAIL | findings-complex-6.md |
+| C060 | complex | Cell biology & flow cytometry | EdU proliferation index: percent EdU-positive nuclei; compare transformation | FIXED | findings-complex-6.md |
 | C061 | complex | Cell biology & flow cytometry | Transwell migration: counts per field per condition; nested mixed model; | PASS | findings-complex-6.md |
 | C062 | complex | Cell biology & flow cytometry | Drug washout recovery: signal recovery to baseline percentage after washout; | PASS | findings-complex-6.md |
 | C063 | complex | Signaling, imaging & physiology | Calcium imaging: peak dF/F0 per cell, cells nested within 3 coverslips per | GAP-DOCUMENTED | findings-complex-7.md |
