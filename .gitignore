@@ -31,3 +31,5 @@ MORNING.md
 *.njsproj
 *.sln
 *.sw?
+
+qa/*/tmp/
