@@ -27,9 +27,22 @@ interface CellInputProps {
   value: Cell | undefined;
   onCommit: (value: Cell) => void;
   onPaste: (text: string) => void;
+  cellKey: string;
+  onNavigate: (
+    direction: "down" | "right" | "left",
+    from: { row: number; col: number },
+  ) => void;
+  cell: { row: number; col: number };
 }
 
-function CellInput({ value, onCommit, onPaste }: CellInputProps) {
+function CellInput({
+  value,
+  onCommit,
+  onPaste,
+  cellKey,
+  onNavigate,
+  cell,
+}: CellInputProps) {
   const formatted = formatCell(value);
   const [text, setText] = useState(formatted);
   const [focused, setFocused] = useState(false);
@@ -54,6 +67,7 @@ function CellInput({ value, onCommit, onPaste }: CellInputProps) {
       className={
         typeof value === "string" ? "cell-input text-cell" : "cell-input"
       }
+      data-cell={cellKey}
       value={text}
       spellCheck={false}
       onChange={(event) => setText(event.target.value)}
@@ -69,7 +83,13 @@ function CellInput({ value, onCommit, onPaste }: CellInputProps) {
       }}
       onKeyDown={(event) => {
         if (event.key === "Enter") {
-          event.currentTarget.blur();
+          event.preventDefault();
+          commit();
+          onNavigate("down", cell);
+        } else if (event.key === "Tab") {
+          event.preventDefault();
+          commit();
+          onNavigate(event.shiftKey ? "left" : "right", cell);
         } else if (event.key === "Escape") {
           skipCommit.current = true;
           event.currentTarget.blur();
@@ -234,6 +254,41 @@ function ColumnTransformMenu({
 export function DataGrid({ sheet, dispatch }: DataGridProps) {
   const rows = rowCount(sheet);
   const columnCount = sheet.columns.length;
+  const gridRef = useRef<HTMLTableElement | null>(null);
+
+  /** Focus the input at (row, col), clamped to the grid; out-of-bounds is a no-op. */
+  const focusCell = (row: number, col: number) => {
+    if (row < 0 || col < 0 || row >= rows || col >= columnCount) {
+      return;
+    }
+    const target = gridRef.current?.querySelector<HTMLInputElement>(
+      `input[data-cell="${row}:${col}"]`,
+    );
+    target?.focus();
+  };
+
+  const navigate = (
+    direction: "down" | "right" | "left",
+    from: { row: number; col: number },
+  ) => {
+    if (direction === "down") {
+      focusCell(from.row + 1, from.col);
+    } else if (direction === "right") {
+      // End of a row wraps to the first cell of the next row.
+      if (from.col + 1 < columnCount) {
+        focusCell(from.row, from.col + 1);
+      } else {
+        focusCell(from.row + 1, 0);
+      }
+    } else {
+      // Left mirrors right: start of a row wraps to the previous row's last cell.
+      if (from.col > 0) {
+        focusCell(from.row, from.col - 1);
+      } else {
+        focusCell(from.row - 1, columnCount - 1);
+      }
+    }
+  };
 
   if (columnCount === 0) {
     return (
@@ -249,7 +304,7 @@ export function DataGrid({ sheet, dispatch }: DataGridProps) {
 
   return (
     <div className="data-grid-wrap">
-      <table className="data-grid">
+      <table className="data-grid" ref={gridRef}>
         <thead>
           <tr>
             <th className="row-number" aria-label="Row number">
@@ -319,6 +374,9 @@ export function DataGrid({ sheet, dispatch }: DataGridProps) {
                 >
                   <CellInput
                     value={column.values[rowIndex]}
+                    cellKey={`${rowIndex}:${columnIndex}`}
+                    cell={{ row: rowIndex, col: columnIndex }}
+                    onNavigate={navigate}
                     onCommit={(value) =>
                       dispatch({
                         type: "data/setCell",
