@@ -118,12 +118,12 @@ Verdicts: PENDING -> FAIL -> FIXED / GAP-DOCUMENTED / PASS. Updated continuously
 | C012 | complex | Western blots & protein quantification | Phospho/total ratio: paired phospho and total bands; ratio per sample; paired | PASS | findings-complex-2.md |
 | C013 | complex | Western blots & protein quantification | Phosphorylation time course: 6 timepoints of densitometry; repeated-measures | PASS | findings-complex-2.md |
 | C014 | complex | Western blots & protein quantification | Pulse-chase half-life: band intensity vs chase hours; exponential-decay nlreg; | PASS | findings-complex-2.md |
-| C015 | complex | Western blots & protein quantification | Protein quantitation: BCA/Bradford standards, linear fit, unknown interpolation — | PASS | findings-complex-2.md |
+| C015 | complex | Western blots & protein quantification | Protein quantitation: BCA/Bradford standards, linear fit, unknown interpolation — | GAP-DOCUMENTED (native back-calculation blocked) | findings-complex-2.md |
 | C016 | complex | Western blots & protein quantification | Purification table: per-step total protein and activity; derive specific activity, | PASS | findings-complex-2.md |
 | C017 | complex | Western blots & protein quantification | Co-immunoprecipitation: pulldown/input ratios across 3 conditions; ANOVA with | PASS | findings-complex-2.md |
 | C018 | complex | Western blots & protein quantification | Multiplex cytokine panel: 6 analytes, each its own 4PL standard curve on its own | PASS | findings-complex-2.md |
-| C019 | complex | ELISA & immunoassays | Sandwich ELISA: 8 standards in duplicate; CV% filter on replicates; 4PL fit; | PASS | findings-complex-2.md |
-| C020 | complex | ELISA & immunoassays | Parallel-line potency: test and reference standard curves; ANCOVA slope | PASS | findings-complex-2.md |
+| C019 | complex | ELISA & immunoassays | Sandwich ELISA: 8 standards in duplicate; CV% filter on replicates; 4PL fit; | GAP-DOCUMENTED (native QC/inversion blocked) | findings-complex-2.md |
+| C020 | complex | ELISA & immunoassays | Parallel-line potency: test and reference standard curves; ANCOVA slope | GAP-DOCUMENTED (native relative-potency CI blocked) | findings-complex-2.md |
 | C021 | complex | ELISA & immunoassays | Spike recovery: 3 spike levels into 2 sample matrices; recovery percentage | PASS | findings-complex-2.md |
 | C022 | complex | ELISA & immunoassays | Lot-to-lot bridging: 30 patient samples on two antibody lots; paired t-test + | PASS | findings-complex-2.md |
 | C023 | complex | ELISA & immunoassays | Dilution linearity: serial dilutions of high samples; observed/expected recovery; | PASS | findings-complex-2.md |
