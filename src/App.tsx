@@ -44,7 +44,10 @@ import {
 import {
   autosaveFilePath,
   autosaveModifiedMs,
+  clearBrowserAutosave,
   deleteFile,
+  loadBrowserAutosave,
+  saveBrowserAutosave,
 } from "./lib/persistence";
 import { applyTemplate, type GraphTemplate } from "./lib/templates";
 import {
@@ -83,6 +86,8 @@ import "./styles.css";
 const PROJECT_FILE_NAME = "darkn-project.json";
 const RECOMPUTE_DEBOUNCE_MS = 500;
 const AUTOSAVE_DEBOUNCE_MS = 800;
+/** RecoveryState.path marker for the browser localStorage autosave. */
+const BROWSER_AUTOSAVE_PATH = "browser-local";
 
 type DialogState =
   | { type: "analysis"; tableId: string }
@@ -814,9 +819,10 @@ export default function App() {
       (snapshot) => {
         autosaveWriteChainRef.current = autosaveWriteChainRef.current
           .then(async () => {
-            // Autosave recovery is a desktop feature; browser mode saves
-            // explicitly through the server project list.
             if (!isTauriRuntime()) {
+              // Browser mode: localStorage autosave so a refresh never loses
+              // unsaved work (desktop mode writes to the app data directory).
+              saveBrowserAutosave(snapshot);
               return;
             }
             try {
@@ -845,6 +851,16 @@ export default function App() {
     let cancelled = false;
     const checkAutosave = async () => {
       if (!isTauriRuntime()) {
+        const saved = loadBrowserAutosave();
+        if (saved && !cancelled) {
+          const recovered = withInferredSources(saved.project);
+          setRecovery({
+            project: recovered,
+            path: BROWSER_AUTOSAVE_PATH,
+            savedAt: saved.savedAt,
+          });
+          return; // Paused until the banner is resolved, like desktop mode.
+        }
         autosaveReadyRef.current = true;
         return;
       }
@@ -1179,7 +1195,11 @@ export default function App() {
       return;
     }
     try {
-      await deleteFile(recovery.path);
+      if (!isTauriRuntime()) {
+        clearBrowserAutosave();
+      } else {
+        await deleteFile(recovery.path);
+      }
       autosaveReadyRef.current = true;
       setRecovery(null);
       // Autosave was paused while the banner was pending; resume it with the

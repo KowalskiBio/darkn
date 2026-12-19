@@ -613,6 +613,58 @@ export function serializeProject(project: Project): WireProject {
 /* ------------------------------ autosave ------------------------------- */
 
 export const AUTOSAVE_DIRECTORY = "darkn";
+
+/* Browser-mode autosave lives in localStorage (desktop mode uses the app
+ * data directory via Tauri commands). Best-effort by design: quota errors
+ * and private-mode restrictions must never break the editing session. */
+
+const BROWSER_AUTOSAVE_KEY = "darkn.autosave.v1";
+
+export function saveBrowserAutosave(project: Project): void {
+  try {
+    localStorage.setItem(
+      BROWSER_AUTOSAVE_KEY,
+      JSON.stringify({
+        project: serializeProject(project),
+        savedAt: new Date().toISOString(),
+      }),
+    );
+  } catch (error: unknown) {
+    console.warn("Browser autosave failed:", error);
+  }
+}
+
+export function loadBrowserAutosave(): {
+  project: Project;
+  savedAt: Date;
+} | null {
+  try {
+    const raw = localStorage.getItem(BROWSER_AUTOSAVE_KEY);
+    if (raw === null) {
+      return null;
+    }
+    const parsed = JSON.parse(raw) as { project?: unknown; savedAt?: unknown };
+    const project = parseProject(parsed.project);
+    return {
+      project,
+      savedAt:
+        typeof parsed.savedAt === "string"
+          ? new Date(parsed.savedAt)
+          : new Date(),
+    };
+  } catch (error: unknown) {
+    console.warn("Browser autosave unreadable:", error);
+    return null;
+  }
+}
+
+export function clearBrowserAutosave(): void {
+  try {
+    localStorage.removeItem(BROWSER_AUTOSAVE_KEY);
+  } catch {
+    // Best-effort: private-mode browsers may block removal.
+  }
+}
 export const AUTOSAVE_FILE_NAME = "autosave.json";
 
 /** `<appDataDir>/darkn/autosave.json`. */

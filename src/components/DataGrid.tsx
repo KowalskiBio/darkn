@@ -255,6 +255,20 @@ export function DataGrid({ sheet, dispatch }: DataGridProps) {
   const rows = rowCount(sheet);
   const columnCount = sheet.columns.length;
   const gridRef = useRef<HTMLTableElement | null>(null);
+  const pendingFocusRef = useRef<{ row: number; col: number } | null>(null);
+
+  // After an Enter/Tab created a new row, focus the target cell once it renders.
+  useEffect(() => {
+    if (pendingFocusRef.current === null) {
+      return;
+    }
+    const target = pendingFocusRef.current;
+    pendingFocusRef.current = null;
+    const cell = gridRef.current?.querySelector<HTMLInputElement>(
+      `input[data-cell="${target.row}:${target.col}"]`,
+    );
+    cell?.focus();
+  }, [rows, columnCount]);
 
   /** Focus the input at (row, col), clamped to the grid; out-of-bounds is a no-op. */
   const focusCell = (row: number, col: number) => {
@@ -271,14 +285,25 @@ export function DataGrid({ sheet, dispatch }: DataGridProps) {
     direction: "down" | "right" | "left",
     from: { row: number; col: number },
   ) => {
+    const makeRowAndFocus = (col: number) => {
+      // No row to move into: create one, then focus the new cell after render.
+      pendingFocusRef.current = { row: rows, col };
+      dispatch({ type: "data/addRow", sheetId: sheet.id });
+    };
     if (direction === "down") {
-      focusCell(from.row + 1, from.col);
+      if (from.row + 1 < rows) {
+        focusCell(from.row + 1, from.col);
+      } else {
+        makeRowAndFocus(from.col);
+      }
     } else if (direction === "right") {
       // End of a row wraps to the first cell of the next row.
       if (from.col + 1 < columnCount) {
         focusCell(from.row, from.col + 1);
-      } else {
+      } else if (from.row + 1 < rows) {
         focusCell(from.row + 1, 0);
+      } else {
+        makeRowAndFocus(0);
       }
     } else {
       // Left mirrors right: start of a row wraps to the previous row's last cell.
