@@ -182,16 +182,16 @@ Verdicts: PENDING -> FAIL -> FIXED / GAP-DOCUMENTED / PASS. Updated continuously
 | C076 | complex | Omics & multi-factor designs | 16S relative abundance: phylum-level proportions across treatments; | PASS | findings-complex-8.md |
 | C077 | complex | Omics & multi-factor designs | Cross-platform validation: 12 genes measured by microarray and qPCR; log2 fold | PASS | findings-complex-8.md |
 | C078 | complex | Omics & multi-factor designs | Flow panel screening: 8 markers x 2 groups; multiple t-test matrix with Holm; | GAP-DOCUMENTED | findings-complex-8.md |
-| C079 | complex | Stability, validation & QC | Freeze-thaw stability: aliquots through 0-3 cycles; repeated-measures ANOVA + | PENDING | — |
-| C080 | complex | Stability, validation & QC | Bench stability: samples held 0/2/4/8 h; exponential decay fit; percent | PENDING | — |
-| C081 | complex | Stability, validation & QC | Dilution linearity: 5 serial dilutions; observed/expected recovery; linear | PENDING | — |
-| C082 | complex | Stability, validation & QC | Matrix effect: spikes into buffer vs serum; ANCOVA parallel-slope test; report | PENDING | — |
-| C083 | complex | Stability, validation & QC | Inter-day precision: 3 days x 3 operators x 2 concentration levels; two-way | PENDING | — |
-| C084 | complex | Stability, validation & QC | LOD/LOQ estimation: 12 blanks plus low calibrators; mean + 3SD and mean + 10SD | PENDING | — |
-| C085 | complex | Stability, validation & QC | Outlier policy audit: 20 plates x triplicates; Grubbs sweep across every | PENDING | — |
-| C086 | complex | Stability, validation & QC | Instrument comparison: 40 samples on two readers; Deming + Passing-Bablok + | PENDING | — |
-| C087 | complex | Stability, validation & QC | Robustness mini-DoE: pH +/-0.2 and temperature +/-2 degrees in a 2x2 design; | PENDING | — |
-| C088 | complex | Stability, validation & QC | Reference range establishment: 120 healthy donor values; Shapiro-Wilk; ROUT | PENDING | — |
+| C079 | complex | Stability, validation & QC | Freeze-thaw stability: aliquots through 0-3 cycles; repeated-measures ANOVA + | PASS | findings-complex-9.md |
+| C080 | complex | Stability, validation & QC | Bench stability: samples held 0/2/4/8 h; exponential decay fit; percent | PASS | findings-complex-9.md |
+| C081 | complex | Stability, validation & QC | Dilution linearity: 5 serial dilutions; observed/expected recovery; linear | PASS | findings-complex-9.md |
+| C082 | complex | Stability, validation & QC | Matrix effect: spikes into buffer vs serum; ANCOVA parallel-slope test; report | PASS | findings-complex-9.md |
+| C083 | complex | Stability, validation & QC | Inter-day precision: 3 days x 3 operators x 2 concentration levels; two-way | PASS | findings-complex-9.md |
+| C084 | complex | Stability, validation & QC | LOD/LOQ estimation: 12 blanks plus low calibrators; mean + 3SD and mean + 10SD | PASS | findings-complex-9.md |
+| C085 | complex | Stability, validation & QC | Outlier policy audit: 20 plates x triplicates; Grubbs sweep across every | PASS | findings-complex-9.md |
+| C086 | complex | Stability, validation & QC | Instrument comparison: 40 samples on two readers; Deming + Passing-Bablok + | PASS | findings-complex-9.md |
+| C087 | complex | Stability, validation & QC | Robustness mini-DoE: pH +/-0.2 and temperature +/-2 degrees in a 2x2 design; | PASS | findings-complex-9.md |
+| C088 | complex | Stability, validation & QC | Reference range establishment: 120 healthy donor values; Shapiro-Wilk; ROUT | PASS | findings-complex-9.md |
 | C089 | complex | Assay development & reporting | Model discrimination: same binding dataset fit as 4PL and as 5PL (custom | PENDING | — |
 | C090 | complex | Assay development & reporting | Weighting comparison: unweighted vs 1/y^2-weighted standard curve (custom | PENDING | — |
 | C091 | complex | Assay development & reporting | Cross-species parallelism: dilution curves from 4 species; ANCOVA slope | PENDING | — |

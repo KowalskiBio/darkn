@@ -1,0 +1,391 @@
+{
+  "batch": "complex-9",
+  "workflows": "C079-C088",
+  "generatedAt": "2026-12-19T01:58:40.888Z",
+  "c079": {
+    "decisions": {
+      "Cycle1": {
+        "mean": 98.8235,
+        "ciLow": 97.4839,
+        "ciHigh": 100.163,
+        "pVs90": 1.1951e-07,
+        "pass": true
+      },
+      "Cycle2": {
+        "mean": 94.3448,
+        "ciLow": 93.2596,
+        "ciHigh": 95.4301,
+        "pVs90": 8.1105e-06,
+        "pass": true
+      },
+      "Cycle3": {
+        "mean": 85.9798,
+        "ciLow": 84.4809,
+        "ciHigh": 87.4786,
+        "pVs90": 0.0002,
+        "pass": false
+      }
+    },
+    "rmP": 2.6442e-18,
+    "posthoc": "No native RM Tukey; six paired t-tests with manual Bonferroni"
+  },
+  "c080Fit": {
+    "r2": 0.9733,
+    "lrc": -2.7666,
+    "k": 0.0629,
+    "halfLife": 11.0242,
+    "asymCiLow": null,
+    "note": "k and half-life are manual exp(lrc) and ln(2)/k; no native derived-parameter CI"
+  },
+  "c080": {
+    "0": {
+      "mean": 100,
+      "ciLow": 98.2894,
+      "ciHigh": 101.7106,
+      "pVs80": 7.649e-07,
+      "pass": true
+    },
+    "2": {
+      "mean": 90.8427,
+      "ciLow": 88.2565,
+      "ciHigh": 93.4288,
+      "pVs80": 0.0001,
+      "pass": true
+    },
+    "4": {
+      "mean": 83.7555,
+      "ciLow": 81.5134,
+      "ciHigh": 85.9976,
+      "pVs80": 0.0077,
+      "pass": true
+    },
+    "8": {
+      "mean": 70.6811,
+      "ciLow": 69.373,
+      "ciHigh": 71.9893,
+      "pVs80": 8.9294e-06,
+      "pass": false
+    }
+  },
+  "c081Slope": {
+    "slope": 1.0149,
+    "low": 1.0019,
+    "high": 1.0279,
+    "r2": 0.9989,
+    "slopeOneInCi": false,
+    "nativePTestsSlopeZero": true,
+    "acceptance": "Slope-vs-1 gate fails: the 95% slope CI is wholly above 1"
+  },
+  "c081": {
+    "1": {
+      "meanRecovery": 100.0974,
+      "ciLow": 97.8635,
+      "ciHigh": 102.3312,
+      "p": 0.9152,
+      "pass": true
+    },
+    "2": {
+      "meanRecovery": 99.2551,
+      "ciLow": 98.1827,
+      "ciHigh": 100.3275,
+      "p": 0.1342,
+      "pass": true
+    },
+    "4": {
+      "meanRecovery": 98.6179,
+      "ciLow": 95.5021,
+      "ciHigh": 101.7338,
+      "p": 0.3059,
+      "pass": true
+    },
+    "8": {
+      "meanRecovery": 98.9363,
+      "ciLow": 97.6256,
+      "ciHigh": 100.2471,
+      "p": 0.0914,
+      "pass": true
+    },
+    "16": {
+      "meanRecovery": 88.9958,
+      "ciLow": 87.4392,
+      "ciHigh": 90.5525,
+      "p": 9.2746e-06,
+      "pass": false
+    }
+  },
+  "c082Ancova": {
+    "interactionP": 5.8887e-26,
+    "interactionEstimate": -0.1333,
+    "additiveValidUnderNonParallelSlopes": false
+  },
+  "c082": {
+    "decisions": {
+      "Buffer": {
+        "slope": 0.9943,
+        "slopeCiLow": 0.9861,
+        "slopeCiHigh": 1.0025,
+        "meanRecovery": 100.0241,
+        "recoveryCiLow": 99.119,
+        "recoveryCiHigh": 100.9291,
+        "p": 0.9566
+      },
+      "Serum": {
+        "slope": 0.861,
+        "slopeCiLow": 0.852,
+        "slopeCiHigh": 0.8699,
+        "meanRecovery": 85.9415,
+        "recoveryCiLow": 84.9149,
+        "recoveryCiHigh": 86.9681,
+        "p": 2.1844e-19
+      }
+    },
+    "acceptance": "Buffer passes 90-110% recovery; serum fails and slopes are non-parallel"
+  },
+  "c083": {
+    "components": {
+      "Low": {
+        "day": 0.0013,
+        "operator": 0.0416,
+        "interaction": 0.0146,
+        "residual": 0.0063,
+        "cv": 2.2307
+      },
+      "High": {
+        "day": 12.6319,
+        "operator": 0.996,
+        "interaction": 0.8514,
+        "residual": 0.4272,
+        "cv": 3.2839
+      }
+    },
+    "note": "Expected-MS random-effect decomposition and CV% are manual; native output stops at SS/MS/df/F/p"
+  },
+  "c084": {
+    "lodSignal": 0.0857,
+    "loqSignal": 0.1563,
+    "lodConcentration": 0.1765,
+    "loqConcentration": 0.531,
+    "rates": [
+      {
+        "level": 0.1,
+        "lod": 0,
+        "loq": 0
+      },
+      {
+        "level": 0.2,
+        "lod": 0.8333,
+        "loq": 0
+      },
+      {
+        "level": 0.5,
+        "lod": 1,
+        "loq": 0.5
+      },
+      {
+        "level": 1,
+        "lod": 1,
+        "loq": 1
+      },
+      {
+        "level": 2,
+        "lod": 1,
+        "loq": 1
+      },
+      {
+        "level": 5,
+        "lod": 1,
+        "loq": 1
+      }
+    ],
+    "note": "Thresholds are manual mean+3SD/mean+10SD columns; detection flags are manual 0/1 rules"
+  },
+  "c085Sweep": {
+    "twoSided": [
+      "P02",
+      "P07",
+      "P08"
+    ],
+    "oneSided": [
+      "P02",
+      "P07",
+      "P08",
+      "P16"
+    ],
+    "twoSidedFalsePositives": [
+      "P02",
+      "P08"
+    ],
+    "oneSidedExtra": "P16"
+  },
+  "c085P07": {
+    "g": 1.1544,
+    "twoSidedCritical": 1.1543,
+    "oneSidedCritical": 1.1531,
+    "twoSidedP": 0.0419,
+    "oneSidedP": 0.0209
+  },
+  "c085Exclusions": [
+    {
+      "plate": "P07",
+      "well": "Rep2",
+      "value": 1.8,
+      "reason": "Planted assignable high well; Grubbs two-sided p=0.0419",
+      "exclude": true
+    },
+    {
+      "plate": "P02",
+      "well": "Rep2",
+      "reason": "Unadjusted n=3 flag with trivial absolute effect; investigate, do not auto-exclude",
+      "exclude": false
+    },
+    {
+      "plate": "P08",
+      "well": "Rep1",
+      "reason": "Unadjusted n=3 flag with trivial absolute effect; investigate, do not auto-exclude",
+      "exclude": false
+    }
+  ],
+  "c085Note": "20 two-sided tests have no sweep-level multiplicity control; 2/20 non-planted plates flag. One-sided adds P16.",
+  "c086": {
+    "demingSlope": 1.0481,
+    "demingCi": [
+      1.0334,
+      1.0627
+    ],
+    "pbSlope": 1.0505,
+    "pbCi": [
+      1.0335,
+      1.0649
+    ],
+    "baBias": -4.7859,
+    "baLoA": [
+      -12.0539,
+      2.4822
+    ],
+    "r": 0.9991,
+    "acceptance": "Not interchangeable: both slope CIs exclude 1 and BA bias CI excludes 0; high r alone is not agreement"
+  },
+  "c087": {
+    "phP": 0,
+    "temperatureP": 0.0805,
+    "interactionP": 0.0005,
+    "interactionContrast": 6.1371,
+    "acceptance": "Robustness claim fails: pH x temperature interaction is significant",
+    "posthocNote": "Native posthoc has two main-effect families; simple-effect slices are manual"
+  },
+  "c087Graph": {
+    "traces": 2,
+    "plottedCellMeans": 4,
+    "note": "Temperature-specific Y columns are manual; grouped bars show pH means per temperature"
+  },
+  "c088": {
+    "rawShapiroP": 4.063e-06,
+    "cleanShapiroP": 0.2146,
+    "outliers": [
+      17,
+      63,
+      101
+    ],
+    "nClean": 117,
+    "parametricCentral95": [
+      3.877,
+      6.1516
+    ],
+    "empiricalCentral95": [
+      3.9895,
+      6.3005
+    ],
+    "note": "Describe CI is a CI for the mean, not a reference interval; central 95% is manual"
+  },
+  "rRequests": 97,
+  "completedAt": "2026-12-19T01:58:44.418Z",
+  "baseR": {
+    "c079": {
+      "rmP": 2.6442e-18,
+      "cycle3Mean": 85.9798,
+      "cycle3Pass": false
+    },
+    "c080": {
+      "k": 0.0629,
+      "halfLife": 11.0242,
+      "r2": 0.9733,
+      "eightHourMean": 70.6811,
+      "eightHourPass": false
+    },
+    "c081": {
+      "slope": 1.0149,
+      "slopeCi": [1.0019, 1.0279],
+      "slopeOneInCi": false,
+      "recovery16": 88.9958
+    },
+    "c082": {
+      "interactionP": 5.8887e-26,
+      "bufferSlope": 0.9943,
+      "serumSlope": 0.861,
+      "bufferRecovery": 100.0241,
+      "serumRecovery": 85.9415
+    },
+    "c083": {
+      "Low": {
+        "day": 0.0013,
+        "operator": 0.0416,
+        "interaction": 0.0146,
+        "residual": 0.0063,
+        "cvPercent": 2.2307
+      },
+      "High": {
+        "day": 12.6319,
+        "operator": 0.996,
+        "interaction": 0.8514,
+        "residual": 0.4272,
+        "cvPercent": 3.2839
+      }
+    },
+    "c084": {
+      "lodSignal": 0.0857,
+      "loqSignal": 0.1563,
+      "lodConcentration": 0.1765,
+      "loqConcentration": 0.531,
+      "rates": [
+        [0.1, 0, 0],
+        [0.2, 0.8333, 0],
+        [0.5, 1, 0.5],
+        [1, 1, 1],
+        [2, 1, 1],
+        [5, 1, 1]
+      ],
+      "blankFlags": 0
+    },
+    "c085": {
+      "twoSided": ["P02", "P07", "P08"],
+      "oneSided": ["P02", "P07", "P08", "P16"],
+      "p07TwoSidedP": 0.0419,
+      "p07OneSidedP": 0.0209
+    },
+    "c086": {
+      "demingSlope": 1.0481,
+      "demingCi": [1.0334, 1.0627],
+      "pbSlope": 1.0505,
+      "pbCi": [1.0335, 1.0649],
+      "baBias": -4.7859,
+      "baLoA": [-12.0539, 2.4822],
+      "r": 0.9991
+    },
+    "c087": {
+      "interactionP": 0.0005,
+      "temperatureP": 0.0805,
+      "interactionContrast": 6.1371
+    },
+    "c088": {
+      "rawShapiroP": 4.063e-06,
+      "cleanShapiroP": 0.2146,
+      "outliers": [17, 63, 101],
+      "cleanN": 117,
+      "parametricCentral95": [3.877, 6.1516],
+      "empiricalCentral95": [3.9895, 6.3005]
+    },
+    "checks": 593,
+    "failures": 0,
+    "completedAt": "2026-12-19T01:58:52Z"
+  }
+}
