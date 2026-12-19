@@ -128,16 +128,16 @@ Verdicts: PENDING -> FAIL -> FIXED / GAP-DOCUMENTED / PASS. Updated continuously
 | C022 | complex | ELISA & immunoassays | Lot-to-lot bridging: 30 patient samples on two antibody lots; paired t-test + | PENDING | — |
 | C023 | complex | ELISA & immunoassays | Dilution linearity: serial dilutions of high samples; observed/expected recovery; | PENDING | — |
 | C024 | complex | ELISA & immunoassays | Calibration bridging: 6 calibrator levels old vs new formulation; Deming | PENDING | — |
-| C025 | complex | Enzyme kinetics | Textbook Michaelis-Menten: 10 substrate concentrations in triplicate; | PENDING | — |
-| C026 | complex | Enzyme kinetics | Substrate inhibition: rates decrease at high [S]; custom equation | PENDING | — |
-| C027 | complex | Enzyme kinetics | Lineweaver-Burk linearization: derive 1/v and 1/[S] columns; linear regression; | PENDING | — |
-| C028 | complex | Enzyme kinetics | Eadie-Hofstee: v vs v/[S] via derived columns; slope = -Km; same comparison as | PENDING | — |
-| C029 | complex | Enzyme kinetics | Competitive inhibition series: rates at 5 inhibitor concentrations; Km(app) per | PENDING | — |
-| C030 | complex | Enzyme kinetics | Allosteric sigmoid kinetics: allostericSigmoid fit; Hill coefficient h with CI; | PENDING | — |
-| C031 | complex | Enzyme kinetics | Thermal stability: residual activity vs temperature for two enzymes; gaussian | PENDING | — |
-| C032 | complex | Enzyme kinetics | pH-rate profile: activity vs pH; bell-shaped fit; optimal pH with CI. | PENDING | — |
-| C033 | complex | Enzyme kinetics | Progress curves to initial rates: 6 early timepoints per substrate on separate | PENDING | — |
-| C034 | complex | Enzyme kinetics | Single-turnover kcat/KM: kobs from exponential-decay fits per enzyme | PENDING | — |
+| C025 | complex | Enzyme kinetics | Textbook Michaelis-Menten: 10 substrate concentrations in triplicate; | PASS | findings-complex-3.md |
+| C026 | complex | Enzyme kinetics | Substrate inhibition: rates decrease at high [S]; custom equation | PASS | findings-complex-3.md |
+| C027 | complex | Enzyme kinetics | Lineweaver-Burk linearization: derive 1/v and 1/[S] columns; linear regression; | GAP-DOCUMENTED (in-app derived step impossible; precomputed workaround used) | findings-complex-3.md |
+| C028 | complex | Enzyme kinetics | Eadie-Hofstee: v vs v/[S] via derived columns; slope = -Km; same comparison as | PASS | findings-complex-3.md |
+| C029 | complex | Enzyme kinetics | Competitive inhibition series: rates at 5 inhibitor concentrations; Km(app) per | PASS | findings-complex-3.md |
+| C030 | complex | Enzyme kinetics | Allosteric sigmoid kinetics: allostericSigmoid fit; Hill coefficient h with CI; | PASS | findings-complex-3.md |
+| C031 | complex | Enzyme kinetics | Thermal stability: residual activity vs temperature for two enzymes; gaussian | PASS | findings-complex-3.md |
+| C032 | complex | Enzyme kinetics | pH-rate profile: activity vs pH; bell-shaped fit; optimal pH with CI. | PASS | findings-complex-3.md |
+| C033 | complex | Enzyme kinetics | Progress curves to initial rates: 6 early timepoints per substrate on separate | GAP-DOCUMENTED (in-app derived step impossible; precomputed workaround used) | findings-complex-3.md |
+| C034 | complex | Enzyme kinetics | Single-turnover kcat/KM: kobs from exponential-decay fits per enzyme | PASS | findings-complex-3.md |
 | C035 | complex | Dose-response & pharmacology | Cytotoxicity IC50: 10 doses x 8 replicates; blank-correct; normalize to vehicle | PENDING | — |
 | C036 | complex | Dose-response & pharmacology | Two-compound comparison: independent 4PL fits; compare log(IC50) replicates; | PENDING | — |
 | C037 | complex | Dose-response & pharmacology | Partial vs full agonist: compare the Emax (top) parameters across fits; discuss | PENDING | — |
