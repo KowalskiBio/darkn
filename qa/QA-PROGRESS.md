@@ -64,16 +64,16 @@ Verdicts: PENDING -> FAIL -> FIXED / GAP-DOCUMENTED / PASS. Updated continuously
 | S058 | simple | C. Statistical edge cases | Contingency with a zero margin row/column | PENDING | — |
 | S059 | simple | C. Statistical edge cases | Fisher exact on tiny counts (n<20) | PENDING | — |
 | S060 | simple | C. Statistical edge cases | ROC where all values are identical | PENDING | — |
-| S061 | simple | D. Results, chaining & recompute | Chain normality on residuals -> then edit the source data -> re-snapshot? | PENDING | — |
-| S062 | simple | D. Results, chaining & recompute | Chain fitted-vs-residuals, then change the fit's polynomial degree | PENDING | — |
-| S063 | simple | D. Results, chaining & recompute | Delete the source Results sheet of a chained result | PENDING | — |
-| S064 | simple | D. Results, chaining & recompute | Chain from a Results sheet whose arrays are all null | PENDING | — |
-| S065 | simple | D. Results, chaining & recompute | Recompute storm: 10 rapid cell edits -> queue deduplication | PENDING | — |
-| S066 | simple | D. Results, chaining & recompute | Undo across a recompute boundary — stale state consistent? | PENDING | — |
-| S067 | simple | D. Results, chaining & recompute | Autosave firing while an R call is in flight | PENDING | — |
-| S068 | simple | D. Results, chaining & recompute | Load an autosave produced by an older document version | PENDING | — |
-| S069 | simple | D. Results, chaining & recompute | Three-deep chain A->B->C | PENDING | — |
-| S070 | simple | D. Results, chaining & recompute | Kill the R process mid-computation on the VM -> recovery | PENDING | — |
+| S061 | simple | D. Results, chaining & recompute | Chain normality on residuals -> then edit the source data -> re-snapshot? | FIXED | findings-simple-D.md |
+| S062 | simple | D. Results, chaining & recompute | Chain fitted-vs-residuals, then change the fit's polynomial degree | FIXED | findings-simple-D.md |
+| S063 | simple | D. Results, chaining & recompute | Delete the source Results sheet of a chained result | FIXED | findings-simple-D.md |
+| S064 | simple | D. Results, chaining & recompute | Chain from a Results sheet whose arrays are all null | PASS | findings-simple-D.md |
+| S065 | simple | D. Results, chaining & recompute | Recompute storm: 10 rapid cell edits -> queue deduplication | PASS | findings-simple-D.md |
+| S066 | simple | D. Results, chaining & recompute | Undo across a recompute boundary — stale state consistent? | PASS | findings-simple-D.md |
+| S067 | simple | D. Results, chaining & recompute | Autosave firing while an R call is in flight | PASS | findings-simple-D.md |
+| S068 | simple | D. Results, chaining & recompute | Load an autosave produced by an older document version | PASS | findings-simple-D.md |
+| S069 | simple | D. Results, chaining & recompute | Three-deep chain A->B->C | FIXED | findings-simple-D.md |
+| S070 | simple | D. Results, chaining & recompute | Kill the R process mid-computation on the VM -> recovery | PASS | findings-simple-D.md |
 | S071 | simple | E. Graphs & layouts | Graph on an empty table | PENDING | — |
 | S072 | simple | E. Graphs & layouts | Graph with exactly 1 point | PENDING | — |
 | S073 | simple | E. Graphs & layouts | Scatter with 10k points -> WebGL switch | PENDING | — |

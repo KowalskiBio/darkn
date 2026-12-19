@@ -70,8 +70,11 @@ import { projectReducer, type ProjectAction } from "./state/projectReducer";
 import { createRecomputeQueue } from "./state/recomputeQueue";
 import {
   buildRefreshRequest,
+  chainedChildrenOf,
   dataSheetHash,
   inferAnalysisSource,
+  inferChainSource,
+  orderResultsByChainDependencies,
   withInferredSources,
 } from "./state/refresh";
 import "./styles.css";
@@ -147,6 +150,13 @@ function runtimeForLoadedProject(project: Project): ResultRunMap {
     }
   }
   return runtime;
+}
+
+/** Results sheets of a project, in sheet order. */
+function resultsOfProject(project: Project): SheetResults[] {
+  return project.sheets.filter((sheet): sheet is SheetResults => {
+    return sheet.type === "Results";
+  });
 }
 
 export default function App() {
@@ -225,6 +235,10 @@ export default function App() {
   const dispatchTrackedRef = useRef<
     (action: ProjectAction, options?: { recordHistory?: boolean }) => void
   >(() => undefined);
+  const scheduleRecomputeRef = useRef<() => void>(() => undefined);
+  const markSheetsStaleRef = useRef<(ids: readonly string[]) => void>(
+    () => undefined,
+  );
 
   if (queueRef.current === null) {
     queueRef.current = createRecomputeQueue<RefreshTask, RefreshResult>({
@@ -295,8 +309,24 @@ export default function App() {
             },
           };
         });
+        // Results chained from this sheet are derived from its output; the
+        // fresh output makes them outdated even when the source data did not
+        // change (e.g. a manual refresh or a changed fit). Re-snapshot them.
+        // Children that are already stale were marked by the same edit that
+        // queued this run; their queued/debounced refresh will read this fresh
+        // output (the queue is topologically ordered) without another
+        // revision bump.
+        const stale = runStateRef.current;
+        const children = chainedChildrenOf(
+          resultsOfProject(projectRef.current),
+          task.key,
+        ).filter((child) => stale[child.id]?.stale !== true);
+        if (children.length > 0) {
+          markSheetsStaleRef.current(children.map((child) => child.id));
+        }
       },
       onError: (task, error) => {
+        const message = errorMessage(error);
         updateRuntime((current) => {
           const state = current[task.key];
           if (state === undefined || state.revision !== task.version) {
@@ -309,10 +339,43 @@ export default function App() {
               stale: false,
               running: false,
               runningRevision: null,
-              error: errorMessage(error),
+              error: message,
             },
           };
         });
+        // A chained result cannot be fresher than the parent it was derived
+        // from. When the parent fails to refresh, surface that on the child
+        // instead of letting it look fresh against the old parent output.
+        const children = chainedChildrenOf(
+          resultsOfProject(projectRef.current),
+          task.key,
+        );
+        if (children.length > 0) {
+          const parentTitle =
+            projectRef.current.sheets.find(
+              (sheet) => sheet.id === task.key,
+            )?.title ?? task.key;
+          const childError = `Upstream result “${parentTitle}” failed to refresh: ${message}`;
+          updateRuntime((current) => {
+            let next = current;
+            for (const child of children) {
+              const state = current[child.id];
+              if (state === undefined) {
+                continue;
+              }
+              next =
+                next === current ? { ...current } : next;
+              next[child.id] = {
+                ...state,
+                stale: false,
+                running: false,
+                runningRevision: null,
+                error: childError,
+              };
+            }
+            return next;
+          });
+        }
       },
       onSettled: (task) => {
         updateRuntime((current) => {
@@ -336,6 +399,7 @@ export default function App() {
 
   const enqueueStaleResults = useCallback(() => {
     const runtime = runStateRef.current;
+    const stale: { sheet: SheetResults; dataHash: string | null }[] = [];
     for (const sheet of projectRef.current.sheets) {
       if (sheet.type !== "Results") {
         continue;
@@ -352,15 +416,29 @@ export default function App() {
             candidate.id === sheet.analysis.tableId &&
             candidate.type === "Data",
         );
-        queue.enqueue({
-          key: sheet.id,
-          version: state.revision,
+        stale.push({
+          sheet,
           dataHash:
             table !== undefined && table.type === "Data"
               ? dataSheetHash(table)
               : null,
         });
       }
+    }
+    // Chained results must re-derive from their parent's fresh output, so a
+    // parent is always enqueued before the results chained from it.
+    for (const entry of orderResultsByChainDependencies(
+      stale.map((item) => item.sheet),
+    )) {
+      const item = stale.find((candidate) => candidate.sheet === entry);
+      if (item === undefined) {
+        continue;
+      }
+      queue.enqueue({
+        key: entry.id,
+        version: runtime[entry.id].revision,
+        dataHash: item.dataHash,
+      });
     }
   }, [queue]);
 
@@ -373,6 +451,39 @@ export default function App() {
       enqueueStaleResults();
     }, RECOMPUTE_DEBOUNCE_MS);
   }, [enqueueStaleResults]);
+  scheduleRecomputeRef.current = scheduleRecompute;
+
+  /**
+   * Bump the revision of the given Results sheets and mark them stale, then
+   * schedule the debounced recompute pass. Used for results chained from a
+   * sheet whose output just changed.
+   */
+  const markSheetsStale = useCallback(
+    (ids: readonly string[]) => {
+      if (ids.length === 0) {
+        return;
+      }
+      updateRuntime((current) => {
+        let next = current;
+        for (const id of ids) {
+          const state = next[id] ?? EMPTY_RUN_STATE;
+          if (next === current) {
+            next = { ...current };
+          }
+          next[id] = {
+            ...state,
+            revision: state.revision + 1,
+            stale: true,
+            error: null,
+          };
+        }
+        return next;
+      });
+      scheduleRecompute();
+    },
+    [scheduleRecompute, updateRuntime],
+  );
+  markSheetsStaleRef.current = markSheetsStale;
 
   const handleDataTransition = useCallback(
     (previous: Project, next: Project) => {
@@ -384,9 +495,11 @@ export default function App() {
           .filter((sheet) => sheet.type === "Results")
           .map((sheet) => sheet.id),
       );
+      const removedResultIds: string[] = [];
       for (const sheet of previous.sheets) {
         if (sheet.type === "Results" && !nextResultIds.has(sheet.id)) {
           queue.cancel(sheet.id);
+          removedResultIds.push(sheet.id);
         }
       }
       const pruned = pruneRuntime(next, runStateRef.current);
@@ -412,10 +525,89 @@ export default function App() {
           restoredStale = true;
         }
       }
+      // Deleting the Results sheet a chain was built from leaves the chained
+      // result without a source. Flag it stale so the dangling chain is
+      // visible (the refresh then reports the missing parent) instead of
+      // presenting an outdated snapshot as fresh.
+      const danglingIds: string[] = [];
+      if (removedResultIds.length > 0) {
+        const survivors = resultsOfProject(next);
+        const children: string[] = [];
+        for (const removedId of removedResultIds) {
+          for (const child of chainedChildrenOf(survivors, removedId)) {
+            if (!children.includes(child.id)) {
+              children.push(child.id);
+            }
+          }
+        }
+        for (const childId of children) {
+          const state = nextRuntime[childId];
+          if (state === undefined || state.stale) {
+            continue;
+          }
+          nextRuntime = {
+            ...nextRuntime,
+            [childId]: {
+              ...state,
+              revision: state.revision + 1,
+              stale: true,
+              error: null,
+            },
+          };
+          danglingIds.push(childId);
+        }
+      }
+      // Undo of a deletion restores the parent sheet; chained results that
+      // errored while it was gone get a clean stale flag and re-derive.
+      const restoredParentIds: string[] = [];
+      for (const sheet of next.sheets) {
+        if (
+          sheet.type === "Results" &&
+          !previous.sheets.some(
+            (candidate) =>
+              candidate.type === "Results" && candidate.id === sheet.id,
+          )
+        ) {
+          restoredParentIds.push(sheet.id);
+        }
+      }
+      const rechainIds: string[] = [];
+      if (restoredParentIds.length > 0) {
+        const survivors = resultsOfProject(next);
+        const children: string[] = [];
+        for (const parentId of restoredParentIds) {
+          for (const child of chainedChildrenOf(survivors, parentId)) {
+            if (!children.includes(child.id)) {
+              children.push(child.id);
+            }
+          }
+        }
+        for (const childId of children) {
+          const state = nextRuntime[childId];
+          if (state === undefined || state.error === null) {
+            continue;
+          }
+          nextRuntime = {
+            ...nextRuntime,
+            [childId]: {
+              ...state,
+              revision: state.revision + 1,
+              stale: true,
+              error: null,
+            },
+          };
+          rechainIds.push(childId);
+        }
+      }
       if (nextRuntime !== runStateRef.current) {
         updateRuntime(() => nextRuntime);
       }
-      if (staleIds.length > 0 || restoredStale) {
+      if (
+        staleIds.length > 0 ||
+        restoredStale ||
+        danglingIds.length > 0 ||
+        rechainIds.length > 0
+      ) {
         scheduleRecompute();
       }
     },
@@ -469,6 +661,7 @@ export default function App() {
       sheet,
       table,
       projectRef.current.equations,
+      resultsOfProject(projectRef.current),
     );
     const output = await rInvoke<unknown>(request.method, request.params);
     return { output, params: request.params, source: request.source };
@@ -884,11 +1077,20 @@ export default function App() {
       (candidate) =>
         candidate.id === sheet.analysis.tableId && candidate.type === "Data",
     );
+    // Column-bound results carry their source from the dialog (or recover it
+    // by replaying the request builder against the table). Chained results
+    // are bound to arrays inside another Results sheet instead; recover that
+    // binding here so the async refresh layer can re-derive the chain when
+    // the underlying data changes. Column inference keeps precedence so
+    // ordinary analyses never lose their existing binding path.
     const inferred =
-      sheet.analysis.source == null &&
-      table !== undefined &&
-      table.type === "Data"
-        ? inferAnalysisSource(sheet, table)
+      sheet.analysis.source == null && table !== undefined && table.type === "Data"
+        ? (inferAnalysisSource(sheet, table) ??
+          inferChainSource(
+            sheet,
+            resultsOfProject(projectRef.current),
+            table,
+          ))
         : null;
     const enriched: SheetResults = {
       ...sheet,

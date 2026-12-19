@@ -1,10 +1,14 @@
 import {
   DEFAULT_OPTIONS,
   buildAnalysisRequest,
+  buildChainedAnalysisRequest,
+  isChainableMethod,
   methodById,
+  numericArrayFields,
   type AnalysisOptions,
   type AnalysisRequest,
   type AnalysisSelection,
+  type ChainedAnalysisSelection,
   type NlregModel,
   type PAdjSetting,
 } from "../lib/analysis";
@@ -21,6 +25,281 @@ import {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/* ----------------------------------------------------------------------- */
+/* Results-sheet chaining bindings                                          */
+/* ----------------------------------------------------------------------- */
+
+/**
+ * Opaque, versioned marker stored in the unused `group` selection slot of a
+ * chained result's source snapshot (the same technique
+ * `analysisSourceFor()` uses for weighted/polynomial state). It records which
+ * sibling Results sheet the arrays came from and which output paths filled
+ * each role, so a chained result can be re-derived from the parent's *current*
+ * output when the underlying data changes.
+ *
+ * The v1 snapshot schema is not widened: `normalizeAnalysisSource` keeps
+ * `group` and the role paths are carried by the binding itself, so the marker
+ * survives a save/load round-trip unchanged.
+ */
+const CHAIN_SOURCE_PREFIX = "darkn-chain-v1:";
+
+export interface ChainBinding {
+  /** Sheet id of the Results sheet the arrays were chained from. */
+  parentId: string;
+  /** `ResultArrayField.path` per declared role, in role order. */
+  paths: string[];
+}
+
+export function encodeChainBinding(binding: ChainBinding): string {
+  return `${CHAIN_SOURCE_PREFIX}${JSON.stringify({
+    parentId: binding.parentId,
+    paths: [...binding.paths],
+  })}`;
+}
+
+export function decodeChainBinding(
+  source: AnalysisSourceSnapshot | null | undefined,
+): ChainBinding | null {
+  const raw = source?.selection.group;
+  if (typeof raw !== "string" || !raw.startsWith(CHAIN_SOURCE_PREFIX)) {
+    return null;
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw.slice(CHAIN_SOURCE_PREFIX.length));
+    if (!isRecord(parsed)) {
+      return null;
+    }
+    const parentId = parsed.parentId;
+    const paths = parsed.paths;
+    if (
+      typeof parentId !== "string" ||
+      parentId === "" ||
+      !Array.isArray(paths) ||
+      paths.length === 0 ||
+      paths.some((path) => typeof path !== "string" || path === "")
+    ) {
+      return null;
+    }
+    return { parentId, paths: paths as string[] };
+  } catch {
+    return null;
+  }
+}
+
+/** True when the result's source snapshot binds it to another Results sheet. */
+export function isChainSource(
+  source: AnalysisSourceSnapshot | null | undefined,
+): boolean {
+  return decodeChainBinding(source) !== null;
+}
+
+/** Sheet id of the Results sheet this result was chained from, if any. */
+export function chainParentId(sheet: SheetResults): string | null {
+  return decodeChainBinding(sheet.analysis.source)?.parentId ?? null;
+}
+
+/** Surviving results whose chain source is the given parent sheet. */
+export function chainedChildrenOf(
+  sheets: readonly SheetResults[],
+  parentId: string,
+): SheetResults[] {
+  const cycles = chainCycleIds(sheets);
+  return sheets.filter(
+    (sheet) =>
+      chainParentId(sheet) === parentId && !cycles.has(sheet.id),
+  );
+}
+
+/**
+ * Sheet ids that sit on a cycle of chain-parent links. Normal documents are
+ * acyclic by construction (a chain's parent sheet must exist when the chain
+ * is created), but hand-crafted project files could link two results into a
+ * loop; auto-refreshing such a loop would never terminate.
+ */
+export function chainCycleIds(sheets: readonly SheetResults[]): Set<string> {
+  const cycles = new Set<string>();
+  for (const start of sheets) {
+    // Walk the parent links while remembering the traversal order. When a
+    // link points back into the current path, only the path segment from the
+    // re-entry point onward is the cycle; nodes leading into it are not.
+    const path: string[] = [start.id];
+    let current = chainParentId(start);
+    while (current !== null && !cycles.has(current)) {
+      const entry = path.indexOf(current);
+      if (entry !== -1) {
+        for (const id of path.slice(entry)) {
+          cycles.add(id);
+        }
+        break;
+      }
+      path.push(current);
+      const parent = sheets.find((sheet) => sheet.id === current);
+      current = parent === undefined ? null : chainParentId(parent);
+    }
+  }
+  return cycles;
+}
+
+function chainSelectionFromPaths(
+  paths: readonly string[],
+): ChainedAnalysisSelection {
+  return {
+    primary: paths[0] ?? null,
+    secondary: paths[1] ?? null,
+    tertiary: paths[2] ?? null,
+  };
+}
+
+function chainSourceSnapshot(
+  binding: ChainBinding,
+  options: AnalysisOptions,
+  table: SheetData,
+): AnalysisSourceSnapshot {
+  return {
+    selection: {
+      primary: null,
+      secondary: null,
+      tertiary: null,
+      many: [],
+      time: null,
+      status: null,
+      group: encodeChainBinding(binding),
+      subject: null,
+    },
+    options: options as unknown as AnalysisOptionsSnapshot,
+    dataHash: dataSheetHash(table),
+  };
+}
+
+/**
+ * Ordered distinct path combinations of the given length. Order matters:
+ * chained roles are positional, and the builder rejects repeated paths.
+ */
+function pathCombinations(paths: string[], length: number): string[][] {
+  if (length <= 0 || paths.length < length) {
+    return [];
+  }
+  let combos: string[][] = [[]];
+  for (let size = 0; size < length; size += 1) {
+    const next: string[][] = [];
+    for (const prefix of combos) {
+      for (const path of paths) {
+        if (!prefix.includes(path)) {
+          next.push([...prefix, path]);
+        }
+      }
+    }
+    combos = next;
+  }
+  return combos;
+}
+
+/** Safety cap so a pathological output cannot stall creation/refresh. */
+const MAX_CHAIN_CANDIDATES = 20000;
+
+/**
+ * Recover the chain binding of a Results-sheet-sourced analysis by replaying
+ * `buildChainedAnalysisRequest` against every sibling Results sheet until the
+ * stored params are reproduced exactly.
+ *
+ * This runs at creation time (the parent's output is unchanged, so the match
+ * is exact) and as a fallback for chained documents written before bindings
+ * were persisted.
+ */
+export function inferChainSource(
+  sheet: SheetResults,
+  siblings: readonly SheetResults[],
+  table: SheetData,
+): AnalysisSourceSnapshot | null {
+  const def = definitionForResultsMethod(sheet.analysis.method);
+  if (def === undefined || !isChainableMethod(def.id)) {
+    return null;
+  }
+  const roles = def.chainable?.roles;
+  if (roles === undefined || roles.length === 0) {
+    return null;
+  }
+  const options = optionsFromParams(sheet.analysis.params);
+  for (const parent of siblings) {
+    if (parent.id === sheet.id || parent.type !== "Results") {
+      continue;
+    }
+    const paths = numericArrayFields(parent.output).map((field) => field.path);
+    let budget = MAX_CHAIN_CANDIDATES;
+    for (const combo of pathCombinations(paths, roles.length)) {
+      if (budget <= 0) {
+        break;
+      }
+      budget -= 1;
+      try {
+        const request = buildChainedAnalysisRequest(
+          def,
+          parent,
+          chainSelectionFromPaths(combo),
+          options,
+        );
+        if (deepEqual(request.params, sheet.analysis.params)) {
+          return chainSourceSnapshot(
+            { parentId: parent.id, paths: combo },
+            options,
+            table,
+          );
+        }
+      } catch {
+        // Role combination not valid for this method; try the next one.
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Sort stale results so a chained result is always enqueued *after* the
+ * Results sheet it was chained from. The serial recompute queue then applies
+ * the parent's fresh output before the child re-derives from it, which keeps
+ * a whole chain to exactly one run per result per data edit. Unresolvable
+ * parents and cycles fall back to the original sheet order.
+ */
+export function orderResultsByChainDependencies(
+  sheets: readonly SheetResults[],
+): SheetResults[] {
+  const index = new Map<string, number>();
+  sheets.forEach((sheet, position) => index.set(sheet.id, position));
+  const inDegree = new Map<string, number>();
+  const children = new Map<string, string[]>();
+  for (const sheet of sheets) {
+    inDegree.set(sheet.id, 0);
+  }
+  for (const sheet of sheets) {
+    const parentId = chainParentId(sheet);
+    if (parentId === null || !index.has(parentId) || parentId === sheet.id) {
+      continue;
+    }
+    inDegree.set(sheet.id, (inDegree.get(sheet.id) ?? 0) + 1);
+    const list = children.get(parentId) ?? [];
+    list.push(sheet.id);
+    children.set(parentId, list);
+  }
+  const ordered: SheetResults[] = [];
+  const remaining = [...sheets];
+  while (remaining.length > 0) {
+    const position = remaining.findIndex(
+      (sheet) => (inDegree.get(sheet.id) ?? 0) === 0,
+    );
+    if (position === -1) {
+      // Cycle: keep the remaining sheets in their original order.
+      ordered.push(...remaining);
+      break;
+    }
+    const [sheet] = remaining.splice(position, 1);
+    ordered.push(sheet);
+    for (const childId of children.get(sheet.id) ?? []) {
+      inDegree.set(childId, Math.max(0, (inDegree.get(childId) ?? 1) - 1));
+    }
+  }
+  return ordered;
 }
 
 /**
@@ -460,6 +739,9 @@ export function inferAnalysisSource(
 /** Attach inferred bindings to results that predate persisted lineage. */
 export function withInferredSources(project: Project): Project {
   let changed = false;
+  const siblings = project.sheets.filter(
+    (sheet): sheet is SheetResults => sheet.type === "Results",
+  );
   const sheets = project.sheets.map((sheet) => {
     if (sheet.type !== "Results") {
       return sheet;
@@ -488,7 +770,9 @@ export function withInferredSources(project: Project): Project {
         },
       };
     }
-    const source = inferAnalysisSource(sheet, table);
+    const source =
+      inferAnalysisSource(sheet, table) ??
+      inferChainSource(sheet, siblings, table);
     if (source === null) {
       return sheet;
     }
@@ -510,13 +794,73 @@ export function buildRefreshRequest(
   sheet: SheetResults,
   table: SheetData,
   equations?: Parameters<typeof buildAnalysisRequest>[4],
+  siblings?: readonly SheetResults[],
 ): RefreshRequest {
   const def = definitionForResultsMethod(sheet.analysis.method);
   if (def === undefined) {
     throw new Error(`Unknown analysis method “${sheet.analysis.method}”.`);
   }
-  const source =
-    sheet.analysis.source ?? inferAnalysisSource(sheet, table) ?? null;
+  const storedSource = sheet.analysis.source;
+  const binding = storedSource != null ? decodeChainBinding(storedSource) : null;
+  if (binding !== null && storedSource != null) {
+    // Chained results are bound to arrays inside another Results sheet, not
+    // to Data-sheet columns. Re-derive the request from the parent's current
+    // output so the chain re-snapshots when the underlying data changes.
+    const source = storedSource;
+    const parent = siblings?.find(
+      (candidate) => candidate.id === binding.parentId,
+    );
+    if (parent === undefined) {
+      throw new Error(
+        "The results sheet this analysis was chained from no longer exists. Re-run the chain from the updated results.",
+      );
+    }
+    if (def.chainable === undefined || !isChainableMethod(def.id)) {
+      throw new Error(
+        `This result was chained from another Results sheet, but “${def.label}” cannot be refreshed from one. Create the analysis again.`,
+      );
+    }
+    const request = buildChainedAnalysisRequest(
+      def,
+      parent,
+      chainSelectionFromPaths(binding.paths),
+      source.options,
+    );
+    return {
+      ...request,
+      source: { ...source, dataHash: dataSheetHash(table) },
+    };
+  }
+  let source = sheet.analysis.source ?? inferAnalysisSource(sheet, table) ?? null;
+  if (source === null) {
+    // Chained documents written before bindings were persisted: recover the
+    // chain from the sibling outputs, then fall back to the column error.
+    const chain =
+      siblings !== undefined
+        ? inferChainSource(sheet, siblings, table)
+        : null;
+    if (chain !== null) {
+      const chainBinding = decodeChainBinding(chain);
+      const parent =
+        chainBinding === null
+          ? undefined
+          : siblings?.find(
+              (candidate) => candidate.id === chainBinding.parentId,
+            );
+      if (chainBinding !== null && parent !== undefined) {
+        const request = buildChainedAnalysisRequest(
+          def,
+          parent,
+          chainSelectionFromPaths(chainBinding.paths),
+          chain.options,
+        );
+        return {
+          ...request,
+          source: { ...chain, dataHash: dataSheetHash(table) },
+        };
+      }
+    }
+  }
   if (source === null) {
     throw new Error(
       "Could not determine which columns this analysis used. Create the analysis again from the source table.",
