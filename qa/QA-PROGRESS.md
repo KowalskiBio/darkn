@@ -34,7 +34,7 @@ Verdicts: PENDING -> FAIL -> FIXED / GAP-DOCUMENTED / PASS. Updated continuously
 | S028 | simple | B. Editing & table ops | Add rows to a table that already feeds results | PASS | findings-simple-B.md |
 | S029 | simple | B. Editing & table ops | Delete all rows from a table feeding results | PASS | findings-simple-B.md |
 | S030 | simple | B. Editing & table ops | Rename a table that results/graphs reference | PASS | findings-simple-B.md |
-| S031 | simple | B. Editing & table ops | Paste a block larger than the grid (row/column expansion) | PENDING | — |
+| S031 | simple | B. Editing & table ops | Paste a block larger than the grid (row/column expansion) | PASS | findings-simple-B.md (caveat: paste onto live-derived cell overwritten by recompute) |
 | S032 | simple | B. Editing & table ops | Undo a multi-cell paste — one step or many? | PASS | findings-simple-B.md |
 | S033 | simple | B. Editing & table ops | Redo immediately after a recompute lands | PASS | findings-simple-B.md |
 | S034 | simple | B. Editing & table ops | Duplicate a Results sheet, then edit the original's source | PASS | findings-simple-B.md |
