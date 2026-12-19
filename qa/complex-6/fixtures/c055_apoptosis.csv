@@ -1,0 +1,13 @@
+Sample,Condition,Replicate,Live,Early,Late,Dead,Total
+Control_1,Control,1,788,91,71,50,1000
+Control_2,Control,2,777,81,96,46,1000
+Control_3,Control,3,794,87,72,47,1000
+Control_4,Control,4,780,97,75,48,1000
+DrugX_1,DrugX,1,541,169,161,129,1000
+DrugX_2,DrugX,2,500,186,190,124,1000
+DrugX_3,DrugX,3,516,184,188,112,1000
+DrugX_4,DrugX,4,507,174,191,128,1000
+DrugY_1,DrugY,1,333,218,234,215,1000
+DrugY_2,DrugY,2,355,186,252,207,1000
+DrugY_3,DrugY,3,357,200,244,199,1000
+DrugY_4,DrugY,4,346,207,244,203,1000

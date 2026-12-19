@@ -156,16 +156,16 @@ Verdicts: PENDING -> FAIL -> FIXED / GAP-DOCUMENTED / PASS. Updated continuously
 | C050 | complex | Microbiology & growth | Bactericidal validation: paired plating counts before/after treatment; | PENDING | — |
 | C051 | complex | Microbiology & growth | Quorum sensing: luminescence normalized to OD; peak timing per condition; | PENDING | — |
 | C052 | complex | Microbiology & growth | Checkerboard interaction panel: fractional inhibitory concentration indices from | PENDING | — |
-| C053 | complex | Cell biology & flow cytometry | Flow percent-positive: proportions across conditions; arcsin-square-root derived | PENDING | — |
-| C054 | complex | Cell biology & flow cytometry | Cell-cycle distribution: G1/S/G2-M fractions per condition; goodness-of-fit | PENDING | — |
-| C055 | complex | Cell biology & flow cytometry | Apoptosis quadrants: live/early/late/dead counts per condition; collapse to | PENDING | — |
-| C056 | complex | Cell biology & flow cytometry | Transfection optimization: GFP-positive fractions across 5 reagent conditions; | PENDING | — |
-| C057 | complex | Cell biology & flow cytometry | Colony formation: seeding density and colony counts; plating efficiency and | PENDING | — |
-| C058 | complex | Cell biology & flow cytometry | Wound assay pseudoreplication: multiple fields nested within wells; mixed | PENDING | — |
-| C059 | complex | Cell biology & flow cytometry | Organoid growth: size over 14 days, 3 lines, 3 batches; mixed model; per-line | PENDING | — |
-| C060 | complex | Cell biology & flow cytometry | EdU proliferation index: percent EdU-positive nuclei; compare transformation | PENDING | — |
-| C061 | complex | Cell biology & flow cytometry | Transwell migration: counts per field per condition; nested mixed model; | PENDING | — |
-| C062 | complex | Cell biology & flow cytometry | Drug washout recovery: signal recovery to baseline percentage after washout; | PENDING | — |
+| C053 | complex | Cell biology & flow cytometry | Flow percent-positive: proportions across conditions; arcsin-square-root derived | GAP-DOCUMENTED | findings-complex-6.md |
+| C054 | complex | Cell biology & flow cytometry | Cell-cycle distribution: G1/S/G2-M fractions per condition; goodness-of-fit | PASS | findings-complex-6.md |
+| C055 | complex | Cell biology & flow cytometry | Apoptosis quadrants: live/early/late/dead counts per condition; collapse to | PASS | findings-complex-6.md |
+| C056 | complex | Cell biology & flow cytometry | Transfection optimization: GFP-positive fractions across 5 reagent conditions; | GAP-DOCUMENTED | findings-complex-6.md |
+| C057 | complex | Cell biology & flow cytometry | Colony formation: seeding density and colony counts; plating efficiency and | GAP-DOCUMENTED | findings-complex-6.md |
+| C058 | complex | Cell biology & flow cytometry | Wound assay pseudoreplication: multiple fields nested within wells; mixed | PASS | findings-complex-6.md |
+| C059 | complex | Cell biology & flow cytometry | Organoid growth: size over 14 days, 3 lines, 3 batches; mixed model; per-line | GAP-DOCUMENTED | findings-complex-6.md |
+| C060 | complex | Cell biology & flow cytometry | EdU proliferation index: percent EdU-positive nuclei; compare transformation | FAIL | findings-complex-6.md |
+| C061 | complex | Cell biology & flow cytometry | Transwell migration: counts per field per condition; nested mixed model; | PASS | findings-complex-6.md |
+| C062 | complex | Cell biology & flow cytometry | Drug washout recovery: signal recovery to baseline percentage after washout; | PASS | findings-complex-6.md |
 | C063 | complex | Signaling, imaging & physiology | Calcium imaging: peak dF/F0 per cell, cells nested within 3 coverslips per | PENDING | — |
 | C064 | complex | Signaling, imaging & physiology | Calcium dose-response: agonist log-dose vs peak response; 4PL; EC50 per | PENDING | — |
 | C065 | complex | Signaling, imaging & physiology | FRAP: fluorescence recovery after bleaching; exponential recovery fit; mobile | PENDING | — |
