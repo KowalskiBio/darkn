@@ -74,21 +74,21 @@ Verdicts: PENDING -> FAIL -> FIXED / GAP-DOCUMENTED / PASS. Updated continuously
 | S068 | simple | D. Results, chaining & recompute | Load an autosave produced by an older document version | PASS | findings-simple-D.md |
 | S069 | simple | D. Results, chaining & recompute | Three-deep chain A->B->C | FIXED | findings-simple-D.md |
 | S070 | simple | D. Results, chaining & recompute | Kill the R process mid-computation on the VM -> recovery | PASS | findings-simple-D.md |
-| S071 | simple | E. Graphs & layouts | Graph on an empty table | PENDING | — |
-| S072 | simple | E. Graphs & layouts | Graph with exactly 1 point | PENDING | — |
-| S073 | simple | E. Graphs & layouts | Scatter with 10k points -> WebGL switch | PENDING | — |
-| S074 | simple | E. Graphs & layouts | Bar chart with row labels + missing values | PENDING | — |
-| S075 | simple | E. Graphs & layouts | Replicate error bars where some X have n=1 | PENDING | — |
-| S076 | simple | E. Graphs & layouts | Significance brackets from linked ANOVA Tukey | PENDING | — |
-| S077 | simple | E. Graphs & layouts | Brackets when only one comparison exists | PENDING | — |
-| S078 | simple | E. Graphs & layouts | Log axis with negative values present | PENDING | — |
-| S079 | simple | E. Graphs & layouts | Secondary axis with a single series | PENDING | — |
-| S080 | simple | E. Graphs & layouts | Annotations placed, then the data is rescaled | PENDING | — |
-| S081 | simple | E. Graphs & layouts | Apply a bar-chart template to a scatter graph | PENDING | — |
-| S082 | simple | E. Graphs & layouts | Template applied, then the source table is edited | PENDING | — |
-| S083 | simple | E. Graphs & layouts | Violin with n=2 per group | PENDING | — |
-| S084 | simple | E. Graphs & layouts | Survival graph with zero events | PENDING | — |
-| S085 | simple | E. Graphs & layouts | 2x2 layout with one missing graph -> export | PENDING | — |
+| S071 | simple | E. Graphs & layouts | Graph on an empty table | PASS | findings-simple-E.md |
+| S072 | simple | E. Graphs & layouts | Graph with exactly 1 point | PASS | findings-simple-E.md |
+| S073 | simple | E. Graphs & layouts | Scatter with 10k points -> WebGL switch | PASS | findings-simple-E.md |
+| S074 | simple | E. Graphs & layouts | Bar chart with row labels + missing values | PASS | findings-simple-E.md |
+| S075 | simple | E. Graphs & layouts | Replicate error bars where some X have n=1 | PASS | findings-simple-E.md |
+| S076 | simple | E. Graphs & layouts | Significance brackets from linked ANOVA Tukey | FIXED | findings-simple-E.md |
+| S077 | simple | E. Graphs & layouts | Brackets when only one comparison exists | FIXED | findings-simple-E.md |
+| S078 | simple | E. Graphs & layouts | Log axis with negative values present | FIXED | findings-simple-E.md |
+| S079 | simple | E. Graphs & layouts | Secondary axis with a single series | PASS | findings-simple-E.md |
+| S080 | simple | E. Graphs & layouts | Annotations placed, then the data is rescaled | PASS | findings-simple-E.md |
+| S081 | simple | E. Graphs & layouts | Apply a bar-chart template to a scatter graph | PASS | findings-simple-E.md |
+| S082 | simple | E. Graphs & layouts | Template applied, then the source table is edited | PASS | findings-simple-E.md |
+| S083 | simple | E. Graphs & layouts | Violin with n=2 per group | PASS | findings-simple-E.md |
+| S084 | simple | E. Graphs & layouts | Survival graph with zero events | FIXED | findings-simple-E.md |
+| S085 | simple | E. Graphs & layouts | 2x2 layout with one missing graph -> export | PASS | findings-simple-E.md |
 | S086 | simple | F. Persistence & cross-surface | Full round-trip: all sheet types + equations + templates applied | PENDING | — |
 | S087 | simple | F. Persistence & cross-surface | Browser save -> browser load (server-side naming) | PENDING | — |
 | S088 | simple | F. Persistence & cross-surface | Desktop-saved file reloaded through the web app | PENDING | — |

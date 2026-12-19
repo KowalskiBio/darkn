@@ -478,6 +478,84 @@ export function tracePointCount(traces: readonly Plotly.Data[]): number {
   return total;
 }
 
+function traceHasPositiveCoordinate(
+  trace: Plotly.Data,
+  axis: "x" | "y",
+): boolean {
+  const value = (trace as unknown as Record<string, unknown>)[axis];
+  if (Array.isArray(value)) {
+    return value.some(
+      (entry) =>
+        typeof entry === "number" && Number.isFinite(entry) && entry > 0,
+    );
+  }
+  if (ArrayBuffer.isView(value) && !(value instanceof DataView)) {
+    const values = value as unknown as ArrayLike<unknown>;
+    for (let index = 0; index < values.length; index += 1) {
+      const entry = values[index];
+      if (
+        typeof entry === "number" &&
+        Number.isFinite(entry) &&
+        entry > 0
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * A logarithmic axis cannot show zero or negative coordinates. Plotly quietly
+ * drops those points, which is fine for a mixed data set but produces a blank
+ * successful-looking plot when every value is non-positive. Surface that case
+ * as an actionable graph error instead.
+ */
+function validateLogAxes(model: PlotModel): string | null {
+  const traces = model.data;
+  const assignedTo = (trace: Plotly.Data): string | undefined =>
+    (trace as { yaxis?: string }).yaxis;
+  const hasPositive = (
+    axis: "x" | "y",
+    include: (trace: Plotly.Data) => boolean,
+  ): boolean =>
+    traces.some(
+      (trace) => include(trace) && traceHasPositiveCoordinate(trace, axis),
+    );
+
+  // Use the effective layout type: bar/box/violin builders deliberately force
+  // a linear category axis even when the shared X style requests a log scale.
+  if (
+    model.layout.xaxis?.type === "log" &&
+    !hasPositive("x", () => true)
+  ) {
+    return "No positive values are available for the logarithmic X axis.";
+  }
+  if (model.layout.yaxis?.type === "log") {
+    const primaryTraces = traces.filter(
+      (trace) => assignedTo(trace) !== "y2",
+    );
+    // If every series moved to the secondary axis, the unused primary axis
+    // must not block the graph.
+    if (
+      primaryTraces.length > 0 &&
+      !primaryTraces.some((trace) =>
+        traceHasPositiveCoordinate(trace, "y"),
+      )
+    ) {
+      return "No positive values are available for the logarithmic Y axis.";
+    }
+  }
+  if (
+    model.layout.yaxis2?.type === "log" &&
+    traces.some((trace) => assignedTo(trace) === "y2") &&
+    !hasPositive("y", (trace) => assignedTo(trace) === "y2")
+  ) {
+    return "No positive values are available for the logarithmic secondary Y axis.";
+  }
+  return null;
+}
+
 /**
  * Count the points the current spec will plot. Scatter/line counts mirror the
  * builder (finite X/Y pairs, replicate aggregation included); other graph
@@ -2517,7 +2595,14 @@ function buildSurvival(
     graphTitle,
   );
   if (style.yAxis.autoRange) {
-    layout.yaxis = { ...layout.yaxis, range: [0, 1.05] };
+    // Keep the conventional KM probability bounds. Leaving autorange true
+    // makes Plotly discard this range (an all-censored curve would render
+    // from 0 to 2 instead of 0 to 1.05).
+    layout.yaxis = {
+      ...layout.yaxis,
+      autorange: false,
+      range: [0, 1.05],
+    };
   }
   return { ok: true, model: { data: traces, layout, config: PLOT_CONFIG } };
 }
@@ -3085,11 +3170,13 @@ function applySignificance(
       const high = Math.max(bracketLayout.yMax, low * 10);
       model.layout.yaxis = {
         ...model.layout.yaxis,
+        autorange: false,
         range: [Math.log10(low), Math.log10(high)],
       };
     } else {
       model.layout.yaxis = {
         ...model.layout.yaxis,
+        autorange: false,
         range: [bracketLayout.yMin, bracketLayout.yMax],
       };
     }
@@ -3322,6 +3409,10 @@ export function buildPlotModel(
   }
   if (!result.ok) {
     return result;
+  }
+  const logAxisError = validateLogAxes(result.model);
+  if (logAxisError !== null) {
+    return { ok: false, error: logAxisError };
   }
   applySignificance(result.model, spec, project, style);
   applyAnnotations(result.model, spec);
