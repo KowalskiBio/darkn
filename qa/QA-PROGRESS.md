@@ -191,7 +191,7 @@ Verdicts: PENDING -> FAIL -> FIXED / GAP-DOCUMENTED / PASS. Updated continuously
 | C085 | complex | Stability, validation & QC | Outlier policy audit: 20 plates x triplicates; Grubbs sweep across every | PASS | findings-complex-9.md |
 | C086 | complex | Stability, validation & QC | Instrument comparison: 40 samples on two readers; Deming + Passing-Bablok + | PASS | findings-complex-9.md |
 | C087 | complex | Stability, validation & QC | Robustness mini-DoE: pH +/-0.2 and temperature +/-2 degrees in a 2x2 design; | PASS | findings-complex-9.md |
-| C088 | complex | Stability, validation & QC | Reference range establishment: 120 healthy donor values; Shapiro-Wilk; ROUT | PASS | findings-complex-9.md |
+| C088 | complex | Stability, validation & QC | Reference range establishment: 120 healthy donor values; Shapiro-Wilk; ROUT | GAP-DOCUMENTED (High: describe CI is a mean-CI, not a reference interval) | findings-complex-9.md |
 | C089 | complex | Assay development & reporting | Model discrimination: same binding dataset fit as 4PL and as 5PL (custom | PENDING | — |
 | C090 | complex | Assay development & reporting | Weighting comparison: unweighted vs 1/y^2-weighted standard curve (custom | PENDING | — |
 | C091 | complex | Assay development & reporting | Cross-species parallelism: dilution curves from 4 species; ANCOVA slope | PENDING | — |
