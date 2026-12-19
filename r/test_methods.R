@@ -652,6 +652,11 @@ run_test("ancova", {
                unname(ref_coef[, 2L]), "ANCOVA SEs")
   assert_close(vapply(res$coefTable, function(z) as.numeric(z$p), numeric(1)),
                unname(ref_coef[, 4L]), "ANCOVA coefficient p")
+  ref_ci <- stats::confint(fit)
+  assert_close(vapply(res$coefTable, function(z) as.numeric(z$ciLow), numeric(1)),
+               unname(ref_ci[rownames(ref_coef), 1L]), "ANCOVA CI low")
+  assert_close(vapply(res$coefTable, function(z) as.numeric(z$ciHigh), numeric(1)),
+               unname(ref_ci[rownames(ref_coef), 2L]), "ANCOVA CI high")
 
   # For the additive model the adjusted means are predictions at mean(x).
   lev <- levels(grp)
@@ -712,6 +717,10 @@ run_test("mixedModel", {
                "subject SD")
   assert_close(res$varResidual, vc$vcov[vc$grp == "Residual"],
                "residual variance")
+  ref_var_subject <- vc$vcov[vc$grp == "subject" & vc$var1 == "(Intercept)"]
+  ref_var_residual <- vc$vcov[vc$grp == "Residual"]
+  assert_close(res$icc, ref_var_subject / (ref_var_subject + ref_var_residual),
+               "mixed ICC")
   assert_close(res$n, length(y), "mixed n")
   assert_close(res$nSubjects, length(unique(subject)), "mixed subject count")
   assert_close(res$nGroups, length(unique(group)), "mixed group count")

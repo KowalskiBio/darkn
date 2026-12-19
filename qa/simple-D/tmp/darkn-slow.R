@@ -3705,13 +3705,27 @@ register_method("ancova", function(params) {
   )
   sm <- stats::summary.lm(fit)
   coefs <- sm$coefficients
+  # Wald-type coefficient intervals from the fitted linear model. confint()
+  # can fail for rank-deficient fits, so fall back to missing bounds rather
+  # than discarding an otherwise valid ANCOVA.
+  ci_mat <- tryCatch(
+    stats::confint(fit, level = level),
+    error = function(err) NULL
+  )
   coef_rows <- lapply(rownames(coefs), function(nm) {
+    ci_row <- if (!is.null(ci_mat) && nm %in% rownames(ci_mat)) {
+      ci_mat[nm, ]
+    } else {
+      c(NA_real_, NA_real_)
+    }
     list(
       name = sc(nm),
       estimate = sc(unname(coefs[nm, 1L])),
       se = sc(unname(coefs[nm, 2L])),
       t = sc(unname(coefs[nm, 3L])),
-      p = sc(unname(coefs[nm, 4L]))
+      p = sc(unname(coefs[nm, 4L])),
+      ciLow = sc(unname(ci_row[1L])),
+      ciHigh = sc(unname(ci_row[2L]))
     )
   })
   fstat <- sm$fstatistic
@@ -3892,6 +3906,16 @@ register_method("mixedModel", function(params) {
   if (length(subj_row) == 1L) sd_subject <- unname(vc$sdcor[subj_row])
   resid_row <- which(vc$grp == "Residual")
   var_residual <- if (length(resid_row) == 1L) unname(vc$vcov[resid_row]) else NA_real_
+  # Intraclass correlation for the random intercept. Undefined when either
+  # variance component is unavailable or the residual variance is zero.
+  icc <- if (
+    is.finite(var_subject) && is.finite(var_residual) &&
+      var_residual > 0 && (var_subject + var_residual) > 0
+  ) {
+    var_subject / (var_subject + var_residual)
+  } else {
+    NA_real_
+  }
 
   singular <- tryCatch(isTRUE(lme4::isSingular(fit)), error = function(err) NA)
 
@@ -3904,6 +3928,7 @@ register_method("mixedModel", function(params) {
     varSubject = sc(var_subject),
     sdSubject = sc(sd_subject),
     varResidual = sc(var_residual),
+    icc = sc(icc),
     singular = sc(singular),
     n = sc(as.integer(length(y))),
     nSubjects = sc(as.integer(length(s_levels))),

@@ -232,6 +232,7 @@
     "varSubject": 0.000782977257154842,
     "sdSubject": 0.027981730774826,
     "varResidual": 0.0000486355686149586,
+    "icc": 0.9415165722463,
     "singular": false,
     "n": 9,
     "nSubjects": 3,

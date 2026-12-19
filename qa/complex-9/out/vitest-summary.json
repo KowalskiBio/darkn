@@ -1,7 +1,7 @@
 {
   "batch": "complex-9",
   "workflows": "C079-C088",
-  "generatedAt": "2026-12-19T01:58:40.888Z",
+  "generatedAt": "2026-12-19T02:04:49.609Z",
   "c079": {
     "decisions": {
       "Cycle1": {
@@ -298,7 +298,7 @@
     "note": "Describe CI is a CI for the mean, not a reference interval; central 95% is manual"
   },
   "rRequests": 97,
-  "completedAt": "2026-12-19T01:58:44.418Z",
+  "completedAt": "2026-12-19T02:04:52.697Z",
   "baseR": {
     "c079": {
       "rmP": 2.6442e-18,
@@ -441,6 +441,6 @@
     },
     "checks": 593,
     "failures": 0,
-    "completedAt": "2026-12-19T01:57:10Z"
+    "completedAt": "2026-12-19T01:58:52Z"
   }
 }

@@ -1224,8 +1224,9 @@ describe("C020 parallel-line potency", () => {
       expect(row.estimate).toBeDefined();
       expect(row.se).toBeDefined();
       expect(row.p).toBeDefined();
-      expect(row.ciLow).toBeUndefined();
-      expect(row.ciHigh).toBeUndefined();
+      // Since the fix-wave, ANCOVA coefficients carry Wald CIs.
+      expect(Number(row.ciLow)).toBeLessThan(Number(row.estimate));
+      expect(Number(row.ciHigh)).toBeGreaterThan(Number(row.estimate));
     }
     expect(additive.dfResidual).toBeUndefined();
     expect(additive.covariance).toBeUndefined();
@@ -1238,7 +1239,8 @@ describe("C020 parallel-line potency", () => {
     );
     expect(interactionRow).toBeDefined();
     expect(Number(interactionRow.p)).toBeGreaterThan(0.05);
-    expect(interactionRow.ciLow).toBeUndefined();
+    // Since the fix-wave, the interaction coefficient carries a Wald CI too.
+    expect(Number(interactionRow.ciLow)).toBeLessThan(Number(interactionRow.estimate));
   });
 
   it("computes relative potency and the CI that the app output cannot supply", () => {

@@ -1392,10 +1392,19 @@ export function pAdjValue(options: AnalysisOptions): PAdjMethod | "default" {
 
 export type AnalysisRequestMethod = MethodId | "customFit";
 
+/** A column whose null/non-finite cells were compacted out of a request. */
+export interface DroppedValueSummary {
+  columnTitle: string;
+  droppedCount: number;
+  reason: "null/non-finite";
+}
+
 export interface AnalysisRequest {
   method: AnalysisRequestMethod;
   params: Record<string, unknown>;
   warnings: string[];
+  /** Per-column values dropped while compacting numeric request arrays. */
+  dropped: DroppedValueSummary[];
 }
 
 /** A numeric vector stored inside a Results sheet's output. */
@@ -1673,6 +1682,21 @@ export function buildChainedAnalysisRequest(
   }
 
   const warnings: string[] = [];
+  const dropped: DroppedValueSummary[] = [];
+  for (const field of selected) {
+    const droppedCount = field.values.filter(
+      (value) =>
+        value === null ||
+        (typeof value === "number" && !Number.isFinite(value)),
+    ).length;
+    if (droppedCount > 0) {
+      dropped.push({
+        columnTitle: field.label,
+        droppedCount,
+        reason: "null/non-finite",
+      });
+    }
+  }
 
   if (roles.length === 1) {
     const primary = selected[0];
@@ -1693,7 +1717,7 @@ export function buildChainedAnalysisRequest(
             "Shapiro-Wilk supports at most 5000 non-missing values.",
           );
         }
-        return { method: def.id, params: { values }, warnings };
+        return { method: def.id, params: { values }, warnings, dropped };
       }
       case "ttestOne": {
         if (values.length < 2) {
@@ -1719,6 +1743,7 @@ export function buildChainedAnalysisRequest(
             ...exactOption(options),
           },
           warnings,
+          dropped,
         };
       }
       case "wilcoxonOne":
@@ -1731,12 +1756,14 @@ export function buildChainedAnalysisRequest(
             ...exactOption(options),
           },
           warnings,
+          dropped,
         };
       case "signTest":
         return {
           method: def.id,
           params: { values, mu: options.mu },
           warnings,
+          dropped,
         };
       case "grubbs":
         if (values.length < 3) {
@@ -1744,12 +1771,13 @@ export function buildChainedAnalysisRequest(
             "The Grubbs test requires at least 3 non-missing values.",
           );
         }
-        return { method: def.id, params: { values }, warnings };
+        return { method: def.id, params: { values }, warnings, dropped };
       case "describe":
         return {
           method: def.id,
           params: { values, ciWidth: options.ciWidth },
           warnings,
+          dropped,
         };
       case "runsTest":
         if (values.length < 3) {
@@ -1761,6 +1789,7 @@ export function buildChainedAnalysisRequest(
           method: def.id,
           params: { values, median: options.runsMedian !== false },
           warnings,
+          dropped,
         };
       default:
         throw new Error(`${def.label} cannot be run from a Results sheet.`);
@@ -1785,6 +1814,7 @@ export function buildChainedAnalysisRequest(
       method: def.id,
       params: { x, y, z },
       warnings,
+      dropped,
     };
   }
 
@@ -1826,6 +1856,7 @@ export function buildChainedAnalysisRequest(
           ...exactOption(options),
         },
         warnings,
+        dropped,
       };
     case "ttestPaired":
       if (a.length < 2) {
@@ -1843,6 +1874,7 @@ export function buildChainedAnalysisRequest(
           ...exactOption(options),
         },
         warnings,
+        dropped,
       };
     case "wilcoxonRankSum":
       if (a.length < 1 || b.length < 1) {
@@ -1860,6 +1892,7 @@ export function buildChainedAnalysisRequest(
           ...exactOption(options),
         },
         warnings,
+        dropped,
       };
     case "wilcoxonSigned":
       if (a.length < 1) {
@@ -1877,6 +1910,7 @@ export function buildChainedAnalysisRequest(
           ...exactOption(options),
         },
         warnings,
+        dropped,
       };
     case "correlate":
       if (a.length < 3) {
@@ -1886,6 +1920,7 @@ export function buildChainedAnalysisRequest(
         method: def.id,
         params: { a, b, method: options.correlationMethod },
         warnings,
+        dropped,
       };
     case "blandAltman":
       if (a.length < 2) {
@@ -1897,6 +1932,7 @@ export function buildChainedAnalysisRequest(
         method: def.id,
         params: { a, b, ciWidth: options.ciWidth },
         warnings,
+        dropped,
       };
     case "deming": {
       if (a.length < 3) {
@@ -1912,6 +1948,7 @@ export function buildChainedAnalysisRequest(
         method: def.id,
         params: { a, b, errorRatio, ciWidth: options.ciWidth },
         warnings,
+        dropped,
       };
     }
     case "passingBablok":
@@ -1929,6 +1966,7 @@ export function buildChainedAnalysisRequest(
         method: def.id,
         params: { a, b, ciWidth: options.ciWidth },
         warnings,
+        dropped,
       };
     default:
       throw new Error(`${def.label} cannot be run from a Results sheet.`);
@@ -2030,7 +2068,9 @@ function weightedPairedNumbers(
 }
 
 function exclusionWarning(column: Column): string | null {
-  const nonEmpty = column.values.filter((value) => value !== null).length;
+  const nonEmpty = column.values.filter(
+    (value) => value !== null && value !== undefined,
+  ).length;
   const numeric = numericValues(column).length;
   if (numeric < nonEmpty) {
     const excluded = nonEmpty - numeric;
@@ -2039,6 +2079,61 @@ function exclusionWarning(column: Column): string | null {
     } excluded.`;
   }
   return null;
+}
+
+/**
+ * Count cells that numeric compaction removes because they are null or
+ * non-finite. Text cells are reported separately by `exclusionWarning`, so
+ * they are deliberately not counted here.
+ */
+function droppedValueCount(column: Column): number {
+  let count = 0;
+  for (const value of column.values) {
+    if (value === null || value === undefined) {
+      count += 1;
+    } else if (typeof value === "number" && !Number.isFinite(value)) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+/**
+ * The subset of dropped cells that `exclusionWarning` does not already
+ * report: null/undefined. NaN and infinities are non-empty non-numeric cells
+ * and are surfaced by the existing non-numeric warning, so counting them
+ * again here would emit duplicate warnings.
+ */
+function silentDroppedValueCount(column: Column): number {
+  let count = 0;
+  for (const value of column.values) {
+    if (value === null || value === undefined) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+/**
+ * Attach request-time warnings to an R result payload so the exclusion is
+ * visible on the Results sheet (and survives save/reload), not only in the
+ * transient "analysis created" toast.
+ */
+export function attachRequestWarnings(
+  output: unknown,
+  warnings: readonly string[],
+): unknown {
+  if (warnings.length === 0) {
+    return output;
+  }
+  if (typeof output !== "object" || output === null || Array.isArray(output)) {
+    return output;
+  }
+  const record = output as Record<string, unknown>;
+  const existing = Array.isArray(record.warnings)
+    ? record.warnings.filter((entry): entry is string => typeof entry === "string")
+    : [];
+  return { ...record, warnings: [...existing, ...warnings] };
 }
 
 function groupValue(value: Cell): number | string {
@@ -2701,18 +2796,64 @@ export function buildAnalysisRequest(
   selection = restored.selection;
   options = restored.options;
   const warnings: string[] = [];
+  const dropped: DroppedValueSummary[] = [];
+  const droppedColumns = new Set<string>();
   const noteExclusions = (column: Column) => {
     const warning = exclusionWarning(column);
     if (warning !== null) {
       warnings.push(warning);
     }
   };
+  const noteDropped = (column: Column) => {
+    if (droppedColumns.has(column.id)) {
+      return;
+    }
+    droppedColumns.add(column.id);
+    const droppedCount = droppedValueCount(column);
+    if (droppedCount === 0) {
+      return;
+    }
+    dropped.push({
+      columnTitle: column.title,
+      droppedCount,
+      reason: "null/non-finite",
+    });
+    const silentCount = silentDroppedValueCount(column);
+    if (silentCount > 0) {
+      warnings.push(
+        `${column.title}: ${silentCount} of ${column.values.length} values excluded (non-finite after transform).`,
+      );
+    }
+  };
+  const numbers = (column: Column, role: string): number[] => {
+    noteDropped(column);
+    return requireNumbers(column, role);
+  };
+  const paired = (
+    first: Column,
+    second: Column,
+    role: string,
+  ): { a: number[]; b: number[] } => {
+    noteDropped(first);
+    noteDropped(second);
+    return pairedNumbers(first, second, role);
+  };
+  const weightedPaired = (
+    first: Column,
+    second: Column,
+    weight: Column,
+    role: string,
+  ): { x: number[]; y: number[]; weights: number[] } => {
+    noteDropped(first);
+    noteDropped(second);
+    return weightedPairedNumbers(first, second, weight, role);
+  };
 
   switch (def.id) {
     case "describe": {
       const column = requireColumn(table, selection.primary, "values");
       noteExclusions(column);
-      const values = requireNumbers(column, "descriptive statistics");
+      const values = numbers(column, "descriptive statistics");
       return {
         method: def.id,
         params: {
@@ -2722,16 +2863,18 @@ export function buildAnalysisRequest(
           ciWidth: options.ciWidth,
         },
         warnings,
+        dropped,
       };
     }
     case "normality": {
       const column = requireColumn(table, selection.primary, "values");
       noteExclusions(column);
-      const values = requireNumbers(column, "the normality test");
+      const values = numbers(column, "the normality test");
       return {
         method: def.id,
         params: { x: values, values },
         warnings,
+        dropped,
       };
     }
     case "ttestUnpaired": {
@@ -2742,14 +2885,15 @@ export function buildAnalysisRequest(
       return {
         method: def.id,
         params: {
-          a: requireNumbers(aColumn, "group A"),
-          b: requireNumbers(bColumn, "group B"),
+          a: numbers(aColumn, "group A"),
+          b: numbers(bColumn, "group B"),
           welch: options.welch,
           tails: options.tails,
           ciWidth: options.ciWidth,
           ...exactOption(options),
         },
         warnings,
+        dropped,
       };
     }
     case "ttestPaired": {
@@ -2757,7 +2901,7 @@ export function buildAnalysisRequest(
       const bColumn = requireColumn(table, selection.secondary, "condition B");
       noteExclusions(aColumn);
       noteExclusions(bColumn);
-      const { a, b } = pairedNumbers(aColumn, bColumn, "the paired t-test");
+      const { a, b } = paired(aColumn, bColumn, "the paired t-test");
       return {
         method: def.id,
         params: {
@@ -2768,12 +2912,13 @@ export function buildAnalysisRequest(
           ...exactOption(options),
         },
         warnings,
+        dropped,
       };
     }
     case "ttestOne": {
       const column = requireColumn(table, selection.primary, "values");
       noteExclusions(column);
-      const values = requireNumbers(column, "the one-sample t-test");
+      const values = numbers(column, "the one-sample t-test");
       return {
         method: def.id,
         params: {
@@ -2785,6 +2930,7 @@ export function buildAnalysisRequest(
           ...exactOption(options),
         },
         warnings,
+        dropped,
       };
     }
     case "wilcoxonRankSum": {
@@ -2795,13 +2941,14 @@ export function buildAnalysisRequest(
       return {
         method: def.id,
         params: {
-          a: requireNumbers(aColumn, "group A"),
-          b: requireNumbers(bColumn, "group B"),
+          a: numbers(aColumn, "group A"),
+          b: numbers(bColumn, "group B"),
           tails: options.tails,
           ciWidth: options.ciWidth,
           ...exactOption(options),
         },
         warnings,
+        dropped,
       };
     }
     case "wilcoxonSigned": {
@@ -2809,7 +2956,7 @@ export function buildAnalysisRequest(
       const bColumn = requireColumn(table, selection.secondary, "condition B");
       noteExclusions(aColumn);
       noteExclusions(bColumn);
-      const { a, b } = pairedNumbers(
+      const { a, b } = paired(
         aColumn,
         bColumn,
         "the signed-rank test",
@@ -2829,12 +2976,13 @@ export function buildAnalysisRequest(
           ...exactOption(options),
         },
         warnings,
+        dropped,
       };
     }
     case "wilcoxonOne": {
       const column = requireColumn(table, selection.primary, "values");
       noteExclusions(column);
-      const values = requireNumbers(column, "the one-sample signed-rank test");
+      const values = numbers(column, "the one-sample signed-rank test");
       return {
         method: def.id,
         params: {
@@ -2844,6 +2992,7 @@ export function buildAnalysisRequest(
           ...exactOption(options),
         },
         warnings,
+        dropped,
       };
     }
     case "signTest": {
@@ -2858,18 +3007,20 @@ export function buildAnalysisRequest(
         return {
           method: def.id,
           params: {
-            a: requireNumbers(aColumn, "the sign test"),
+            a: numbers(aColumn, "the sign test"),
             mu: options.mu,
           },
           warnings,
+          dropped,
         };
       }
       noteExclusions(bColumn);
-      const { a, b } = pairedNumbers(aColumn, bColumn, "the sign test");
+      const { a, b } = paired(aColumn, bColumn, "the sign test");
       return {
         method: def.id,
         params: { a, b, mu: options.mu },
         warnings,
+        dropped,
       };
     }
     case "anovaOne": {
@@ -2883,7 +3034,7 @@ export function buildAnalysisRequest(
         noteExclusions(column);
         return {
           name: column.title,
-          values: requireNumbers(column, `group “${column.title}”`),
+          values: numbers(column, `group “${column.title}”`),
         };
       });
       return {
@@ -2895,6 +3046,7 @@ export function buildAnalysisRequest(
           ...anovaPosthocOption(options),
         },
         warnings,
+        dropped,
       };
     }
     case "anovaWelch": {
@@ -2906,13 +3058,14 @@ export function buildAnalysisRequest(
         noteExclusions(column);
         return {
           name: column.title,
-          values: requireNumbers(column, `group “${column.title}”`),
+          values: numbers(column, `group “${column.title}”`),
         };
       });
       return {
         method: def.id,
         params: { groups },
         warnings,
+        dropped,
       };
     }
     case "levene": {
@@ -2959,16 +3112,18 @@ export function buildAnalysisRequest(
           center: options.leveneCenter ?? "median",
         },
         warnings,
+        dropped,
       };
     }
     case "runsTest": {
       const column = requireColumn(table, selection.primary, "values");
       noteExclusions(column);
-      const values = requireNumbers(column, "the runs test");
+      const values = numbers(column, "the runs test");
       return {
         method: def.id,
         params: { values, median: options.runsMedian !== false },
         warnings,
+        dropped,
       };
     }
     case "anovaTwo": {
@@ -2993,6 +3148,7 @@ export function buildAnalysisRequest(
         method: def.id,
         params: { values, factorA, factorB, ...pAdjOption(options, def) },
         warnings,
+        dropped,
       };
     }
     case "linreg": {
@@ -3005,7 +3161,7 @@ export function buildAnalysisRequest(
           ? requireColumn(table, selection.weights, "weights")
           : undefined;
       if (weightColumn !== undefined) {
-        const { x, y, weights } = weightedPairedNumbers(
+        const { x, y, weights } = weightedPaired(
           xColumn,
           yColumn,
           weightColumn,
@@ -3021,9 +3177,10 @@ export function buildAnalysisRequest(
             ...linregDegreeOption(options),
           },
           warnings,
+          dropped,
         };
       }
-      const { a: x, b: y } = pairedNumbers(
+      const { a: x, b: y } = paired(
         xColumn,
         yColumn,
         "linear regression",
@@ -3037,6 +3194,7 @@ export function buildAnalysisRequest(
           ...linregDegreeOption(options),
         },
         warnings,
+        dropped,
       };
     }
     case "smoothing": {
@@ -3044,7 +3202,7 @@ export function buildAnalysisRequest(
       const yColumn = requireColumn(table, selection.secondary, "Y");
       noteExclusions(xColumn);
       noteExclusions(yColumn);
-      const { a: x, b: y } = pairedNumbers(xColumn, yColumn, "smoothing");
+      const { a: x, b: y } = paired(xColumn, yColumn, "smoothing");
       const method = options.smoothingMethod ?? "lowess";
       const frac = options.smoothingFrac ?? 0.5;
       const points = options.smoothingPoints ?? 100;
@@ -3058,6 +3216,7 @@ export function buildAnalysisRequest(
         method: def.id,
         params: { x, y, method, frac, points },
         warnings,
+        dropped,
       };
     }
     case "nlreg": {
@@ -3065,7 +3224,7 @@ export function buildAnalysisRequest(
       const yColumn = requireColumn(table, selection.secondary, "Y");
       noteExclusions(xColumn);
       noteExclusions(yColumn);
-      const { a: x, b: y } = pairedNumbers(
+      const { a: x, b: y } = paired(
         xColumn,
         yColumn,
         "nonlinear regression",
@@ -3083,6 +3242,7 @@ export function buildAnalysisRequest(
             options.ciWidth,
           ),
           warnings,
+          dropped,
         };
       }
       return {
@@ -3094,6 +3254,7 @@ export function buildAnalysisRequest(
           ciWidth: options.ciWidth,
         },
         warnings,
+        dropped,
       };
     }
     case "correlate": {
@@ -3101,11 +3262,12 @@ export function buildAnalysisRequest(
       const yColumn = requireColumn(table, selection.secondary, "Y");
       noteExclusions(xColumn);
       noteExclusions(yColumn);
-      const { a: x, b: y } = pairedNumbers(xColumn, yColumn, "correlation");
+      const { a: x, b: y } = paired(xColumn, yColumn, "correlation");
       return {
         method: def.id,
         params: { x, y, method: options.correlationMethod },
         warnings,
+        dropped,
       };
     }
     case "contingency": {
@@ -3125,6 +3287,7 @@ export function buildAnalysisRequest(
         method: def.id,
         params: { matrix },
         warnings,
+        dropped,
       };
     }
     case "survival": {
@@ -3158,7 +3321,7 @@ export function buildAnalysisRequest(
       if (groupColumn !== undefined) {
         params.groups = groups;
       }
-      return { method: def.id, params, warnings };
+      return { method: def.id, params, warnings, dropped };
     }
     case "anovaRepeated":
     case "friedman": {
@@ -3200,6 +3363,7 @@ export function buildAnalysisRequest(
         method: def.id,
         params: { groups, subjectIds },
         warnings,
+        dropped,
       };
     }
     case "kruskalWallis": {
@@ -3218,6 +3382,7 @@ export function buildAnalysisRequest(
         method: def.id,
         params: { groups, ...pAdjOption(options, def) },
         warnings,
+        dropped,
       };
     }
     case "ancova": {
@@ -3257,6 +3422,7 @@ export function buildAnalysisRequest(
           ...(options.interaction === true ? { interaction: true } : {}),
         },
         warnings,
+        dropped,
       };
     }
     case "mixedModel": {
@@ -3294,6 +3460,7 @@ export function buildAnalysisRequest(
         method: def.id,
         params: { y, group, subject },
         warnings,
+        dropped,
       };
     }
     case "logistic": {
@@ -3318,7 +3485,7 @@ export function buildAnalysisRequest(
           `${excluded} row${excluded === 1 ? "" : "s"} with missing values excluded.`,
         );
       }
-      return { method: def.id, params: { y, x }, warnings };
+      return { method: def.id, params: { y, x }, warnings, dropped };
     }
     case "ttestMatrix": {
       const valueColumns = selectedColumns(table, selection.many);
@@ -3372,6 +3539,7 @@ export function buildAnalysisRequest(
           ...pAdjOption(options, def),
         },
         warnings,
+        dropped,
       };
     }
     case "corrmatrix": {
@@ -3390,6 +3558,7 @@ export function buildAnalysisRequest(
         method: def.id,
         params: { columns, method: options.correlationMethod },
         warnings,
+        dropped,
       };
     }
     case "partialCorr": {
@@ -3421,7 +3590,7 @@ export function buildAnalysisRequest(
           `${excluded} row${excluded === 1 ? "" : "s"} with missing values excluded.`,
         );
       }
-      return { method: def.id, params: { x, y, z }, warnings };
+      return { method: def.id, params: { x, y, z }, warnings, dropped };
     }
     case "grubbs": {
       const column = requireColumn(table, selection.primary, "values");
@@ -3432,6 +3601,7 @@ export function buildAnalysisRequest(
           values: alignedNumbers(column, column.values.length),
         },
         warnings,
+        dropped,
       };
     }
     case "routOutlier": {
@@ -3448,7 +3618,7 @@ export function buildAnalysisRequest(
         params.y = alignedNumbers(yColumn, length);
         params.x = alignedNumbers(xColumn, length);
       }
-      return { method: def.id, params, warnings };
+      return { method: def.id, params, warnings, dropped };
     }
     case "fisherRxC": {
       const rowColumn = requireColumn(table, selection.primary, "row factor");
@@ -3463,7 +3633,7 @@ export function buildAnalysisRequest(
           `${excluded} row${excluded === 1 ? "" : "s"} with missing labels excluded.`,
         );
       }
-      return { method: def.id, params: { matrix }, warnings };
+      return { method: def.id, params: { matrix }, warnings, dropped };
     }
     case "mcnemar": {
       const firstColumn = requireColumn(
@@ -3494,6 +3664,7 @@ export function buildAnalysisRequest(
         method: def.id,
         params: { matrix, ...exactOption(options) },
         warnings,
+        dropped,
       };
     }
     case "blandAltman": {
@@ -3501,7 +3672,7 @@ export function buildAnalysisRequest(
       const bColumn = requireColumn(table, selection.secondary, "method B");
       noteExclusions(aColumn);
       noteExclusions(bColumn);
-      const { a, b } = pairedNumbers(
+      const { a, b } = paired(
         aColumn,
         bColumn,
         "Bland–Altman agreement analysis",
@@ -3515,6 +3686,7 @@ export function buildAnalysisRequest(
         method: def.id,
         params: { a, b, ciWidth: options.ciWidth },
         warnings,
+        dropped,
       };
     }
     case "deming": {
@@ -3522,7 +3694,7 @@ export function buildAnalysisRequest(
       const bColumn = requireColumn(table, selection.secondary, "method B");
       noteExclusions(aColumn);
       noteExclusions(bColumn);
-      const { a, b } = pairedNumbers(
+      const { a, b } = paired(
         aColumn,
         bColumn,
         "Deming regression",
@@ -3540,6 +3712,7 @@ export function buildAnalysisRequest(
         method: def.id,
         params: { a, b, errorRatio, ciWidth: options.ciWidth },
         warnings,
+        dropped,
       };
     }
     case "passingBablok": {
@@ -3547,7 +3720,7 @@ export function buildAnalysisRequest(
       const bColumn = requireColumn(table, selection.secondary, "method B");
       noteExclusions(aColumn);
       noteExclusions(bColumn);
-      const { a, b } = pairedNumbers(
+      const { a, b } = paired(
         aColumn,
         bColumn,
         "Passing–Bablok regression",
@@ -3566,6 +3739,7 @@ export function buildAnalysisRequest(
         method: def.id,
         params: { a, b, ciWidth: options.ciWidth },
         warnings,
+        dropped,
       };
     }
     case "gofChisq": {
@@ -3581,7 +3755,7 @@ export function buildAnalysisRequest(
       );
       noteExclusions(observedColumn);
       noteExclusions(expectedColumn);
-      const { a: observed, b: expected } = pairedNumbers(
+      const { a: observed, b: expected } = paired(
         observedColumn,
         expectedColumn,
         "chi-square goodness-of-fit",
@@ -3624,6 +3798,7 @@ export function buildAnalysisRequest(
           expectedType: options.expectedType ?? "auto",
         },
         warnings,
+        dropped,
       };
     }
     case "roc": {
@@ -3677,6 +3852,7 @@ export function buildAnalysisRequest(
         method: def.id,
         params: { values, status, ciWidth: options.ciWidth },
         warnings,
+        dropped,
       };
     }
     case "pca": {
@@ -3714,6 +3890,7 @@ export function buildAnalysisRequest(
           scale: options.pcaScale ?? "none",
         },
         warnings,
+        dropped,
       };
     }
     case "cox": {
@@ -3761,7 +3938,7 @@ export function buildAnalysisRequest(
           `${excluded} row${excluded === 1 ? "" : "s"} with missing values excluded.`,
         );
       }
-      return { method: def.id, params, warnings };
+      return { method: def.id, params, warnings, dropped };
     }
   }
 }

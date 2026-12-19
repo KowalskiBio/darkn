@@ -25,6 +25,7 @@ import { ResultsView } from "./components/ResultsView";
 import { SamplesGallery } from "./components/SamplesGallery";
 import { Sidebar } from "./components/Sidebar";
 import { TemplateManager } from "./components/TemplateManager";
+import { attachRequestWarnings } from "./lib/analysis";
 import { createDemoProject } from "./lib/sampleData";
 import {
   createDataTable,
@@ -663,7 +664,10 @@ export default function App() {
       projectRef.current.equations,
       resultsOfProject(projectRef.current),
     );
-    const output = await rInvoke<unknown>(request.method, request.params);
+    const output = attachRequestWarnings(
+      await rInvoke<unknown>(request.method, request.params),
+      request.warnings,
+    );
     return { output, params: request.params, source: request.source };
   };
   runRefreshTaskRef.current = runRefreshTask;

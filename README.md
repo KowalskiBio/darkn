@@ -13,11 +13,11 @@ self-hosted web app — with all statistics computed by R.
 ## Features
 
 Editable data tables (XY, column/grouped, multi-variable; clipboard paste,
-CSV/TSV import, derived columns, row labels), 37 built-in statistical
+CSV/TSV import, derived columns, row labels), 40 built-in statistical
 analyses, analysis chaining from Results sheets, live recompute with
 stale-result tracking, publication-style graphs, and HTML/SVG/PDF export.
 
-**Analyses** (computed in R — `stats`, `survival`, `MASS`, `lme4`; 37 total):
+**Analyses** (computed in R — `stats`, `survival`, `MASS`, `lme4`; 40 total):
 
 - **Description:** descriptive statistics (N, mean, median, SD, SEM,
   geometric mean, CI, percentiles) and Shapiro–Wilk normality
@@ -31,16 +31,17 @@ stale-result tracking, publication-style graphs, and HTML/SVG/PDF export.
 - **Assumption checks:** Levene/Brown–Forsythe spread test and the
   Wald–Wolfowitz runs test
 - **Regression:** linear, LOWESS/spline smoothing, nonlinear (4PL,
-  exponential decay, one-site binding, quadratic, Gaussian, two-phase
-  decay), ANCOVA (with optional interaction), random-intercept mixed models
-  (lme4), logistic
+  exponential decay, one-site binding, two-site binding, allosteric sigmoid,
+  quadratic, Gaussian, two-phase decay), ANCOVA (with optional interaction),
+  random-intercept mixed models (lme4), logistic
 - **Correlation:** Pearson/Spearman, correlation matrix, partial correlation
 - **Contingency:** chi-square with expected counts and residuals (Fisher
-  exact for 2×2), Fisher exact (R×C), McNemar
+  exact for 2×2), chi-square goodness-of-fit, Fisher exact (R×C), McNemar
 - **Survival:** Kaplan–Meier curves, log-rank test, at-risk table, Cox
   proportional-hazards regression
 - **Outliers:** Grubbs test and ROUT-style outlier detection
-- **Agreement:** Bland–Altman bias and limits of agreement
+- **Agreement:** Bland–Altman bias and limits of agreement, Deming
+  regression, Passing–Bablok regression
 - **Diagnostic:** ROC curve with AUC and Youden cutoff
 - **Multivariate:** principal component analysis (PCA)
 
@@ -62,6 +63,17 @@ and autosave recovery.
 - **Report export:** build a self-contained HTML project report (data
   previews, analysis parameters and result tables, graph notes) from the
   Report dialog, then print it to PDF from any browser.
+
+## Quality assurance
+
+darkn is exercised by a **200-workflow QA campaign**: 100 simple protocol and
+logic stress tests plus 100 complex end-to-end scientific workflows across ten
+domains. The suites drive the real import → table state → analysis request →
+R runner → graph/report path, with deterministic fixture generators,
+independent R references, a master progress ledger, and per-batch findings.
+Re-run instructions are in [qa/README.md](qa/README.md); the prioritized,
+workflow-linked gap register is in
+[docs/KNOWN-LIMITATIONS.md](docs/KNOWN-LIMITATIONS.md).
 
 ## Architecture
 

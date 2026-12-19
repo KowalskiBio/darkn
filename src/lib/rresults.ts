@@ -428,6 +428,95 @@ export function parseAnova(value: unknown): AnovaResult {
   };
 }
 
+/* ------------------------------- ANCOVA -------------------------------- */
+
+export interface AncovaCoefficient {
+  name: string | null;
+  estimate: number | null;
+  se: number | null;
+  t: number | null;
+  p: number | null;
+  ciLow: number | null;
+  ciHigh: number | null;
+}
+
+export interface AncovaResult {
+  coefTable: AncovaCoefficient[] | null;
+  f: number | null;
+  p: number | null;
+  r2: number | null;
+  r2Adj: number | null;
+  n: number | null;
+  model: string | null;
+}
+
+function parseAncovaCoefficient(value: unknown): AncovaCoefficient | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  return {
+    name: firstString(value.name),
+    estimate: firstNumber(value.estimate),
+    se: firstNumber(value.se),
+    t: firstNumber(value.t),
+    p: firstNumber(value.p),
+    ciLow: firstNumber(value.ciLow),
+    ciHigh: firstNumber(value.ciHigh),
+  };
+}
+
+/**
+ * Parse an ANCOVA payload. Coefficient confidence limits are optional so
+ * results produced before they were added still parse cleanly.
+ */
+export function parseAncova(value: unknown): AncovaResult {
+  const record = isRecord(value) ? value : {};
+  const rows = recordArray(record.coefTable);
+  return {
+    coefTable:
+      rows === null
+        ? null
+        : rows
+            .map(parseAncovaCoefficient)
+            .filter((row): row is AncovaCoefficient => row !== null),
+    f: firstNumber(record.f),
+    p: firstNumber(record.p),
+    r2: firstNumber(record.r2),
+    r2Adj: firstNumber(record.r2Adj),
+    n: firstNumber(record.n),
+    model: firstString(record.model),
+  };
+}
+
+/* ----------------------------- mixed model ------------------------------ */
+
+export interface MixedModelResult {
+  icc: number | null;
+  varSubject: number | null;
+  sdSubject: number | null;
+  varResidual: number | null;
+  n: number | null;
+  nSubjects: number | null;
+  nGroups: number | null;
+  singular: boolean | null;
+}
+
+/** Parse a mixed-model payload; a missing ICC stays null, never NaN. */
+export function parseMixedModel(value: unknown): MixedModelResult {
+  const record = isRecord(value) ? value : {};
+  return {
+    icc: firstNumber(record.icc),
+    varSubject: firstNumber(record.varSubject),
+    sdSubject: firstNumber(record.sdSubject),
+    varResidual: firstNumber(record.varResidual),
+    n: firstNumber(record.n),
+    nSubjects: firstNumber(record.nSubjects),
+    nGroups: firstNumber(record.nGroups),
+    singular:
+      typeof record.singular === "boolean" ? record.singular : null,
+  };
+}
+
 /* ------------------------------ regression ------------------------------ */
 
 export interface RegressionDiagnostics {

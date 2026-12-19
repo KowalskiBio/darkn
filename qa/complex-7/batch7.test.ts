@@ -1543,8 +1543,9 @@ describe("C063 calcium imaging: nested cells, coverslips and animals", () => {
       (Number(animal.varSubject) + Number(animal.varResidual));
     expectRel(slipIcc, 0.02038295 / (0.02038295 + 0.1222753), 1e-3);
     expectRel(animalIcc, 0.01048027 / (0.01048027 + 0.1331752), 1e-3);
-    expect(slip).not.toHaveProperty("icc");
-    expect(animal).not.toHaveProperty("icc");
+    // Since the fix-wave, mixedModel reports ICC directly.
+    expectRel(Number(slip.icc), slipIcc, 1e-3);
+    expectRel(Number(animal.icc), animalIcc, 1e-3);
     expect(animal).toHaveProperty("notes");
     expect(String(animal.notes)).toContain("nested");
   });
@@ -1690,14 +1691,17 @@ describe("C066 I/V relations: slopes and ANCOVA", () => {
     expectRel(Number(test.meanDiff), 0.6847983, 1e-3);
   });
 
-  it("includes the interaction term and p but no slope CI in ANCOVA", () => {
+  it("includes the interaction term, p, and coefficient CIs in ANCOVA", () => {
     const ancova = results.get("c066_ancova_interaction") as RResult;
     expect(ancova.model).toBe("y ~ x * group");
     const interaction = coefRow(ancova, "x:grpDrug");
     expectRel(Number(interaction.estimate), -0.6847983, 1e-3);
     expectRel(Number(interaction.p), 2.347256e-55, 1e-3);
-    expect(interaction).not.toHaveProperty("ciLow");
-    expect(interaction).not.toHaveProperty("ciHigh");
+    // Since the fix-wave, ANCOVA coefficients carry Wald CIs that bracket the estimate.
+    expect(interaction).toHaveProperty("ciLow");
+    expect(interaction).toHaveProperty("ciHigh");
+    expect(Number(interaction.ciLow)).toBeLessThan(Number(interaction.estimate));
+    expect(Number(interaction.ciHigh)).toBeGreaterThan(Number(interaction.estimate));
     const parallel = results.get("c066_ancova_parallel") as RResult;
     expect(parallel.model).toBe("y ~ x + group");
     expect(() => coefRow(parallel, "x:grpDrug")).toThrow();

@@ -4,6 +4,7 @@ import {
   EMPTY_SELECTION,
   METHODS,
   analysisSourceFor,
+  attachRequestWarnings,
   buildAnalysisRequest,
   buildChainedAnalysisRequest,
   customEquationParameterNames,
@@ -710,7 +711,10 @@ export function AnalysisDialog({
     }
     setRunning(true);
     try {
-      const output = await rInvoke<unknown>(request.method, request.params);
+      const output = attachRequestWarnings(
+        await rInvoke<unknown>(request.method, request.params),
+        request.warnings,
+      );
       const sheet: SheetResults = {
         type: "Results",
         id: createId(),

@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  DEFAULT_OPTIONS,
+  buildAnalysisRequest,
+  methodById,
+} from "../lib/analysis";
+import {
   createColumn,
   createDataTable,
   type Project,
@@ -283,5 +288,73 @@ describe("live-linked derived columns", () => {
       editedSheet.columns.find((column) => column.id === derivedId)?.values,
     ).toEqual([1, 1, 2, null]);
     expect(editedSheet.columns[3]?.values).toEqual([0, 0, Math.log(2), null]);
+  });
+});
+
+describe("derived-column exclusions in analysis requests", () => {
+  it("warns when log10(0) removes an observation from a one-sample t-test", () => {
+    const table = createDataTable("column", 1);
+    const sourceId = table.columns[0]?.id ?? "";
+    const sourceValues = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+    const withValues: SheetData = {
+      ...table,
+      columns: table.columns.map((column, index) =>
+        index === 0 ? { ...column, values: sourceValues } : column,
+      ),
+    };
+    const project: Project = {
+      version: 1,
+      id: "p",
+      name: "P",
+      created_at: "",
+      sheets: [withValues],
+    };
+    const next = projectReducer(project, {
+      type: "column/addDerived",
+      sheetId: withValues.id,
+      columnId: sourceId,
+      transform: "log10",
+    });
+    const sheet = next.sheets[0] as SheetData;
+    const derived = sheet.columns.find(
+      (column) => column.derivedFrom?.columnId === sourceId,
+    );
+    expect(derived).toBeDefined();
+    // The derived column keeps the null: only request compaction drops it.
+    expect(derived?.values).toHaveLength(10);
+    expect(derived?.values[0]).toBeNull();
+    expect(sheet.columns.find((column) => column.id === sourceId)?.values).toEqual(
+      sourceValues,
+    );
+
+    const def = methodById("ttestOne");
+    if (def === undefined) throw new Error("missing ttestOne");
+    const request = buildAnalysisRequest(
+      def,
+      sheet,
+      {
+        primary: derived?.id ?? null,
+        secondary: null,
+        tertiary: null,
+        many: [],
+        time: null,
+        status: null,
+        group: null,
+        subject: null,
+        weights: null,
+      },
+      DEFAULT_OPTIONS,
+    );
+    expect(request.params.values).toHaveLength(9);
+    expect(request.dropped).toEqual([
+      {
+        columnTitle: derived?.title,
+        droppedCount: 1,
+        reason: "null/non-finite",
+      },
+    ]);
+    expect(request.warnings).toEqual([
+      `${derived?.title}: 1 of 10 values excluded (non-finite after transform).`,
+    ]);
   });
 });

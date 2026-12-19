@@ -1659,8 +1659,8 @@ describe("C058 wound assay pseudoreplication", () => {
     const html = renderResult(sheet, project);
     expect(html).toContain("Subject variance");
     expect(html).toContain("Residual variance");
-    expect(html).not.toContain("Intraclass");
-    expect(html).not.toContain("ICC");
+    // Since the fix-wave, mixedModel surfaces ICC directly in ResultsView.
+    expect(html).toContain("ICC");
   });
 });
 
@@ -1751,7 +1751,10 @@ describe("C060 EdU transformation consistency", () => {
       BASE_OPTIONS,
     );
     expect((built.params.a as number[]).length).toBe(9);
-    expect(built.warnings).toEqual([]);
+    // Since the fix-wave, derived nulls that get compacted out emit an explicit
+    // warning instead of silently dropping the observation.
+    expect(built.warnings.length).toBeGreaterThan(0);
+    expect(built.warnings.join(" ")).toMatch(/1 of 10 values excluded/);
   });
 
   it("has a nonparametric sensitivity check", () => {
