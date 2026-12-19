@@ -8381,7 +8381,7 @@
     "tableKind": "column",
     "columns": [
       {
-        "id": "6a12ff18-a466-4b43-b2c8-f26ce57c00f4",
+        "id": "0768f8b9-aaf8-4f3a-a086-ead6c9b3662c",
         "title": "WT_logEC50",
         "kind": "y",
         "values": [
@@ -8392,7 +8392,7 @@
         ]
       },
       {
-        "id": "2976bd38-a65e-43e8-985f-2e844fa9bd78",
+        "id": "28e61605-9932-45b1-8be9-a13f341f21b0",
         "title": "KO_logEC50",
         "kind": "y",
         "values": [
@@ -8411,7 +8411,7 @@
     "tableKind": "column",
     "columns": [
       {
-        "id": "d66fd15a-f6b6-467f-a416-249bbf70069a",
+        "id": "3797c3d2-9a28-4453-845e-ff8ce9568297",
         "title": "WT_mobile",
         "kind": "y",
         "values": [
@@ -8424,7 +8424,7 @@
         ]
       },
       {
-        "id": "97093f59-44da-43a3-82ad-08981c7be178",
+        "id": "c98d21a6-3f21-4571-b8a2-d6a3571af8ed",
         "title": "Mutant_mobile",
         "kind": "y",
         "values": [
@@ -8437,7 +8437,7 @@
         ]
       },
       {
-        "id": "6fbe8238-bcae-4051-aeba-fbabe6e8cbd8",
+        "id": "2beb9964-0df4-4e38-9cf5-d85e790ba85f",
         "title": "WT_tHalf",
         "kind": "y",
         "values": [
@@ -8450,7 +8450,7 @@
         ]
       },
       {
-        "id": "d44a3765-4f39-40b0-a00d-ff8e8bb78db6",
+        "id": "af59711a-dcbd-44cc-b2a2-06393e96d65b",
         "title": "Mutant_tHalf",
         "kind": "y",
         "values": [
@@ -8471,7 +8471,7 @@
     "tableKind": "column",
     "columns": [
       {
-        "id": "e53e6a36-620c-4cd5-abe9-86633ae3b492",
+        "id": "acbdd706-9bd7-4e18-ab7d-0ab35a348ff3",
         "title": "Control",
         "kind": "y",
         "values": [
@@ -8483,7 +8483,7 @@
         ]
       },
       {
-        "id": "28874654-1032-4c79-a3a0-357ad69f50f5",
+        "id": "d3c9f0bb-3cd3-476c-b02d-2a411343eeff",
         "title": "Drug",
         "kind": "y",
         "values": [
@@ -8503,7 +8503,7 @@
     "tableKind": "column",
     "columns": [
       {
-        "id": "478ec53f-a00e-43ab-983d-110e1f931052",
+        "id": "8e0682cd-2a56-4a83-84c4-b1a4f96957d1",
         "title": "Control_V50",
         "kind": "y",
         "values": [
@@ -8520,7 +8520,7 @@
         ]
       },
       {
-        "id": "d86361e0-005d-49ff-9669-b08c370b9764",
+        "id": "7ada6439-7d43-4e8d-9391-90af6a5957c5",
         "title": "Drug_V50",
         "kind": "y",
         "values": [
@@ -8537,7 +8537,7 @@
         ]
       },
       {
-        "id": "8b7d302e-6c20-4c97-896f-ccbe95f39491",
+        "id": "09d8179f-41fd-40dd-ac69-6c01ff176ced",
         "title": "Control_k",
         "kind": "y",
         "values": [
@@ -8554,7 +8554,7 @@
         ]
       },
       {
-        "id": "e0198396-ae93-4d78-8ced-a32df67a8a43",
+        "id": "3f4031aa-ebcc-4e94-a3d2-0473cdf160d1",
         "title": "Drug_k",
         "kind": "y",
         "values": [

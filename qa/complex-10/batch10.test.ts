@@ -54,7 +54,16 @@ import {
   type TableKind,
 } from "../../src/lib/model";
 import { buildProjectReport } from "../../src/lib/report";
+import {
+  changedDataSheetIds,
+  markDependentsStale,
+} from "../../src/state/lineage";
 import { projectReducer } from "../../src/state/projectReducer";
+import {
+  buildRefreshRequest,
+  dataSheetHash,
+  inferAnalysisSource,
+} from "../../src/state/refresh";
 import {
   applyTemplate,
   deleteTemplate,
@@ -461,9 +470,9 @@ const evidence: Record<string, unknown> = {
     C095: "PASS with manual k/t90 shelf-life table",
     C096: "PASS with manual run ratios; run is the random intercept",
     C097: "PASS with manual drift-percent rule",
-    C098: "GAP: report omits Layout sheets",
+    C098: "PASS: report renders Data/Results/Graph and Layout sheets",
     C099: "PASS: five templates round-trip and preserve bindings",
-    C100: "GAP: stored result labels and significance brackets do not follow renames",
+    C100: "PASS: rename marks results stale; refresh restores labels and brackets",
   },
 };
 
@@ -1764,7 +1773,7 @@ describe("C098 full study assembly", () => {
       layout.model.data.length;
   });
 
-  it("renders every result into a print-ready report and exposes the Layout gap", () => {
+  it("renders every result and the Layout into a print-ready report", () => {
     const project = c098Project();
     const report = buildProjectReport(
       project,
@@ -1782,15 +1791,22 @@ describe("C098 full study assembly", () => {
       expect(report).toContain(graph.title);
     }
     const sectionCount = (report.match(/class="report-sheet"/g) ?? []).length;
-    expect(sectionCount).toBe(28); // 12 Data + 12 Results + 4 Graph
-    expect(report).not.toContain("C098 2x2 study layout");
-    expect(report).not.toContain("Layout ·");
+    expect(sectionCount).toBe(29); // 12 Data + 12 Results + 4 Graph + 1 Layout
+    expect(report).toContain("C098 2x2 study layout");
+    expect(report).toContain("Layout · 2 × 2 grid · 4 cells");
+    for (let index = 0; index < c098GraphSheets.length; index += 1) {
+      expect(report).toContain(
+        `Cell ${index + 1} (row ${Math.floor(index / 2) + 1}, column ${
+          (index % 2) + 1
+        })</th><td>${c098GraphSheets[index].title}`,
+      );
+    }
     mkdirSync(OUT_DIR, { recursive: true });
     writeFileSync(join(OUT_DIR, "c098-report.html"), report, "utf8");
     (evidence.c098 as Record<string, unknown>).report = {
       projectSheets: project.sheets.length,
       renderedSections: sectionCount,
-      layoutRendered: false,
+      layoutRendered: true,
       bytes: report.length,
     };
   });
@@ -1997,20 +2013,35 @@ describe("C100 blinded analysis round", () => {
     };
   });
 
-  it("reveals labels by reducer rename; values follow but stale result labels do not", () => {
+  it("reveals labels by reducer rename; dependent result goes stale and refreshes", () => {
     expect(c100Renamed.columns.map((entry) => entry.title)).toEqual([
       "Subject",
       ...c100RevealedNames,
     ]);
     const oldResult = rResult("c100_blinded_anova");
+    const bindRequest = analysisRequest(
+      "c100_bind_for_rename",
+      "anovaOne",
+      c100,
+      { many: c100BlindedIds },
+      { pAdj: "tukey" },
+    );
     const oldResultSheet = resultSheet(
       "c100-blinded-result",
       "C100 blinded ANOVA",
-      "anovaOne",
+      bindRequest.method,
       c100.id,
-      {},
+      bindRequest.params,
       oldResult,
     );
+    // Bind the result to its source columns the same way the app does at
+    // creation, then rename the columns underneath it.
+    const source = inferAnalysisSource(oldResultSheet, c100);
+    expect(source).not.toBeNull();
+    const boundResultSheet: SheetResults = {
+      ...oldResultSheet,
+      analysis: { ...oldResultSheet.analysis, source },
+    };
     const oldGraph: SheetGraph = {
       type: "Graph",
       id: "c100-renamed-graph",
@@ -2026,60 +2057,106 @@ describe("C100 blinded analysis round", () => {
         },
       },
     };
-    const renamedProject: Project = {
-      ...c100RenamedProject,
-      sheets: [c100Renamed, oldResultSheet, oldGraph],
+    const beforeRename: Project = {
+      ...projectWith(c100),
+      sheets: [c100, boundResultSheet, oldGraph],
     };
-    const renamedModel = plot(oldGraph.spec, c100Renamed, renamedProject);
+    let renamedProject = beforeRename;
+    for (let index = 0; index < c100BlindedIds.length; index += 1) {
+      renamedProject = projectReducer(renamedProject, {
+        type: "data/setColumnTitle",
+        sheetId: c100.id,
+        columnId: c100BlindedIds[index],
+        title: c100RevealedNames[index],
+      });
+    }
+    const renamedTable = sheetOf(renamedProject, c100.id);
+    const staleResult = renamedProject.sheets.find(
+      (sheet): sheet is SheetResults =>
+        sheet.type === "Results" && sheet.id === oldResultSheet.id,
+    );
+    expect(staleResult).toBeDefined();
+    if (staleResult === undefined) throw new Error("missing stale result");
+
+    // The rename is a lineage change: the stored source hash no longer
+    // matches, and the app's normal dependent-stale machinery picks it up.
+    expect(staleResult.analysis.source?.dataHash).toBe(dataSheetHash(c100));
+    expect(dataSheetHash(renamedTable)).not.toBe(
+      staleResult.analysis.source?.dataHash,
+    );
+    const changed = changedDataSheetIds(beforeRename, renamedProject);
+    expect(changed).toEqual([c100.id]);
+    const marked = markDependentsStale(renamedProject, changed, {});
+    expect(marked.staleIds).toEqual([oldResultSheet.id]);
+    expect(marked.runtime[oldResultSheet.id]).toMatchObject({
+      stale: true,
+      revision: 1,
+      error: null,
+    });
+
+    // Until the recompute lands, the graph uses the revealed tick labels but
+    // the stored result still has blinded labels, so no bracket can match.
+    const renamedModel = plot(oldGraph.spec, renamedTable, renamedProject);
     expect(renamedModel.data).toHaveLength(3);
     const tickText = (renamedModel.layout.xaxis as RResult).ticktext;
     expect(tickText).toEqual(c100RevealedNames);
     expect((oldResult.groupStats as RResult[]).map((row) => row.name)).toEqual(
       c100BlindedNames,
     );
-    // No rewiring is needed for values/IDs, but old Tukey names cannot match
-    // the new graph groups, so significance brackets are lost.
     expect(renamedModel.layout.shapes ?? []).toHaveLength(0);
-    expect(renamedProject.sheets[1].id).toBe(oldResultSheet.id);
-    expect(oldGraph.tableId).toBe(c100.id);
-    expect(oldGraph.spec.yColumnIds).toEqual(c100BlindedIds);
 
+    // Recompute through the real refresh path: the request is rebuilt from
+    // the id-based source selection and the current titles.
+    const refresh = buildRefreshRequest(staleResult, renamedTable);
+    expect(
+      ((refresh.params as RResult).groups as RResult[]).map((row) => row.name),
+    ).toEqual(c100RevealedNames);
     const refreshed = rResult("c100_revealed_anova");
     expect((refreshed.groupStats as RResult[]).map((row) => row.name)).toEqual(
       c100RevealedNames,
     );
     expectRel(Number(refreshed.p), Number(oldResult.p), 1e-10);
-    const refreshedSheet = resultSheet(
-      "c100-revealed-result",
-      "C100 revealed ANOVA",
-      "anovaOne",
-      c100.id,
-      {},
-      refreshed,
+
+    const refreshedProject = projectReducer(renamedProject, {
+      type: "results/applyOutput",
+      sheetId: oldResultSheet.id,
+      output: refreshed,
+      params: refresh.params,
+      source: refresh.source,
+    });
+    const refreshedSheet = refreshedProject.sheets.find(
+      (sheet): sheet is SheetResults =>
+        sheet.type === "Results" && sheet.id === oldResultSheet.id,
     );
-    const refreshedGraph: SheetGraph = {
-      ...oldGraph,
-      spec: { ...oldGraph.spec, linkedResultId: refreshedSheet.id },
-    };
-    const refreshedProject: Project = {
-      ...renamedProject,
-      sheets: [c100Renamed, refreshedSheet, refreshedGraph],
-    };
+    expect(refreshedSheet).toBeDefined();
+    if (refreshedSheet === undefined) {
+      throw new Error("missing refreshed result");
+    }
+    expect(
+      ((refreshedSheet.output as RResult).groupStats as RResult[]).map(
+        (row) => row.name,
+      ),
+    ).toEqual(c100RevealedNames);
+    expect(refreshedSheet.analysis.source?.dataHash).toBe(
+      dataSheetHash(renamedTable),
+    );
+
     const refreshedModel = plot(
-      refreshedGraph.spec,
-      c100Renamed,
+      oldGraph.spec,
+      renamedTable,
       refreshedProject,
     );
     expect((refreshedModel.layout.shapes ?? []).length).toBeGreaterThan(0);
     (evidence.c100 as Record<string, unknown>).rename = {
-      titles: c100Renamed.columns.map((entry) => entry.title),
-      storedResultLabels: (oldResult.groupStats as RResult[]).map(
-        (row) => row.name,
-      ),
-      staleBracketsAfterRename: (renamedModel.layout.shapes ?? []).length,
+      titles: renamedTable.columns.map((entry) => entry.title),
+      storedResultLabels: (
+        (refreshedSheet.output as RResult).groupStats as RResult[]
+      ).map((row) => row.name),
+      staleAfterRename: marked.staleIds,
+      bracketsBeforeRefresh: (renamedModel.layout.shapes ?? []).length,
       refreshedBrackets: (refreshedModel.layout.shapes ?? []).length,
       conclusion:
-        "Values and ID bindings follow; stored labels and significance annotations require reanalysis/refresh",
+        "Rename marks the dependent result stale; recompute refreshes stored labels and restores brackets",
     };
   });
 });

@@ -1,7 +1,7 @@
 {
   "batch": "complex-10",
   "workflows": "C089-C100",
-  "generatedAt": "2026-12-19T02:32:16.584Z",
+  "generatedAt": "2026-12-19T02:39:26.195Z",
   "verdicts": {
     "C089": "PASS with manual model-comparison diagnostics",
     "C090": "GAP: customFit has no weights; weighted linreg is the native path",
@@ -12,9 +12,9 @@
     "C095": "PASS with manual k/t90 shelf-life table",
     "C096": "PASS with manual run ratios; run is the random intercept",
     "C097": "PASS with manual drift-percent rule",
-    "C098": "GAP: report omits Layout sheets",
+    "C098": "PASS: report renders Data/Results/Graph and Layout sheets",
     "C099": "PASS: five templates round-trip and preserve bindings",
-    "C100": "GAP: stored result labels and significance brackets do not follow renames"
+    "C100": "PASS: rename marks results stale; refresh restores labels and brackets"
   },
   "c089": {
     "r2FourPl": 0.999217234774405,
@@ -469,9 +469,9 @@
     "layoutTraces": 7,
     "report": {
       "projectSheets": 29,
-      "renderedSections": 28,
-      "layoutRendered": false,
-      "bytes": 28835
+      "renderedSections": 29,
+      "layoutRendered": true,
+      "bytes": 29442
     }
   },
   "c099": {
@@ -517,9 +517,9 @@
     "blindedP": 5.28374685270435e-13,
     "blindedBrackets": 3,
     "columnIds": [
-      "2d854bdc-4d14-48ad-9d78-c1da302db349",
-      "94e7257d-75d6-4577-8f08-df275ba650ed",
-      "8148ab94-1dd8-402d-b09c-0cebc8e86435"
+      "3c5f2597-bb6e-4b39-8939-8872d87abd6a",
+      "b1b8fc34-99a3-49f6-a287-95857723981d",
+      "911314a1-1d27-482d-b39a-4407c495d944"
     ],
     "rename": {
       "titles": [
@@ -529,17 +529,20 @@
         "High dose"
       ],
       "storedResultLabels": [
-        "Blinded_A",
-        "Blinded_B",
-        "Blinded_C"
+        "Control",
+        "Low dose",
+        "High dose"
       ],
-      "staleBracketsAfterRename": 0,
+      "staleAfterRename": [
+        "c100-blinded-result"
+      ],
+      "bracketsBeforeRefresh": 0,
       "refreshedBrackets": 3,
-      "conclusion": "Values and ID bindings follow; stored labels and significance annotations require reanalysis/refresh"
+      "conclusion": "Rename marks the dependent result stale; recompute refreshes stored labels and restores brackets"
     }
   },
   "rRequests": 43,
-  "completedAt": "2026-12-19T02:32:19.899Z",
+  "completedAt": "2026-12-19T02:39:29.455Z",
   "baseR": {
     "c089": {
       "r2FourPl": 0.9992,

@@ -25,6 +25,7 @@ import {
   TRANSFORM_LABELS,
   type ColumnTransform,
 } from "../lib/transforms";
+import { markRenameStaleResults } from "./refresh";
 
 export type ProjectAction =
   | { type: "project/replace"; project: Project }
@@ -504,10 +505,23 @@ export function projectReducer(
       return { ...project, name: action.name };
     case "sheet/add":
       return { ...project, sheets: [...project.sheets, action.table] };
-    case "sheet/rename":
-      return mapSheet(project, action.sheetId, (sheet) =>
+    case "sheet/rename": {
+      const renamed = mapSheet(project, action.sheetId, (sheet) =>
         sheet.title === action.title ? sheet : { ...sheet, title: action.title },
       );
+      if (renamed === project) {
+        return project;
+      }
+      // A Data-table title is part of the refresh lineage fingerprint. Keep
+      // dependent results stale across a save/reload even when their source
+      // snapshot predates persisted data hashes.
+      const target = project.sheets.find(
+        (sheet) => sheet.id === action.sheetId,
+      );
+      return target?.type === "Data"
+        ? markRenameStaleResults(renamed, action.sheetId)
+        : renamed;
+    }
     case "sheet/delete":
       return {
         ...project,
@@ -541,15 +555,29 @@ export function projectReducer(
           }),
         }),
       );
-    case "data/setColumnTitle":
-      return mapDataSheet(project, action.sheetId, (sheet) => ({
-        ...sheet,
-        columns: sheet.columns.map((column) =>
-          column.id === action.columnId
-            ? { ...column, title: action.title }
-            : column,
-        ),
-      }));
+    case "data/setColumnTitle": {
+      let titleChanged = false;
+      const renamed = mapDataSheet(project, action.sheetId, (sheet) => {
+        const columns = sheet.columns.map((column) => {
+          if (
+            column.id !== action.columnId ||
+            column.title === action.title
+          ) {
+            return column;
+          }
+          titleChanged = true;
+          return { ...column, title: action.title };
+        });
+        return titleChanged ? { ...sheet, columns } : sheet;
+      });
+      if (!titleChanged) {
+        return project;
+      }
+      // Column titles are embedded in stored result labels (group stats,
+      // Tukey comparisons). Treat the rename as a lineage change so the
+      // dependent results are recomputed instead of presenting stale labels.
+      return markRenameStaleResults(renamed, action.sheetId);
+    }
     case "data/addColumn":
       return mapDataSheet(project, action.sheetId, (sheet) =>
         addColumn(sheet, action.kind),

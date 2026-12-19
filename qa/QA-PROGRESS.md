@@ -201,6 +201,6 @@ Verdicts: PENDING -> FAIL -> FIXED / GAP-DOCUMENTED / PASS. Updated continuously
 | C095 | complex | Assay development & reporting | Stability budget: exponential decay fits at 4 storage conditions; derive t90 = | PASS | findings-complex-10.md |
 | C096 | complex | Assay development & reporting | Cross-run normalization: 3 experimental runs normalized to one reference run; | PASS | findings-complex-10.md |
 | C097 | complex | Assay development & reporting | Calibration drift audit: standards re-measured every 10 unknowns across a | PASS | findings-complex-10.md |
-| C098 | complex | Assay development & reporting | Full study assembly: 12 sheets spanning qPCR, Western, ELISA and kinetics; | GAP-DOCUMENTED | findings-complex-10.md |
+| C098 | complex | Assay development & reporting | Full study assembly: 12 sheets spanning qPCR, Western, ELISA and kinetics; | FIXED (Layout sheets render in report; section count consistent) | findings-complex-10.md |
 | C099 | complex | Assay development & reporting | Teaching template pack: build 5 graph templates (bar, dose-response, survival, | PASS | findings-complex-10.md |
-| C100 | complex | Assay development & reporting | Blinded analysis round: anonymize treatment labels at import; run the full | FAIL | findings-complex-10.md |
+| C100 | complex | Assay development & reporting | Blinded analysis round: anonymize treatment labels at import; run the full | FIXED (rename → stale → rebind → refresh; brackets restored) | findings-complex-10.md |

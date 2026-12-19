@@ -349,6 +349,95 @@ function deepEqual(a: unknown, b: unknown): boolean {
   return false;
 }
 
+/**
+ * Sentinel stored in `AnalysisSourceSnapshot.dataHash` when a result is known
+ * to be stale but has no trustworthy prior hash. Real `dataSheetHash` values
+ * are 16 hex characters, so this can never collide with one.
+ *
+ * It is used when a column rename changes the title-derived labels embedded
+ * in stored params/output: the result must be recomputed before it can be
+ * presented as fresh, including after a save/reload.
+ */
+export const STALE_SOURCE_HASH = "stale-source";
+
+/**
+ * Drop the `name` member of `{ name, values }` records. Request builders embed
+ * column titles there (ANOVA groups, t-test matrices, PCA columns, ...), so
+ * after a rename the stored params still carry the old titles while a replay
+ * against the current table carries the new ones. Comparing the remaining
+ * structure lets lineage recovery re-bind by column id/values instead of
+ * silently losing the result's source.
+ */
+function withoutColumnTitles(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(withoutColumnTitles);
+  }
+  if (!isRecord(value)) {
+    return value;
+  }
+  const result: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    if (
+      key === "name" &&
+      typeof entry === "string" &&
+      Array.isArray(value.values)
+    ) {
+      continue;
+    }
+    result[key] = withoutColumnTitles(entry);
+  }
+  return result;
+}
+
+/** True when two request params differ only in column-title `name` fields. */
+function paramsMatchIgnoringColumnTitles(
+  a: unknown,
+  b: unknown,
+): boolean {
+  return deepEqual(withoutColumnTitles(a), withoutColumnTitles(b));
+}
+
+/**
+ * Persist the stale state of Results sheets that depend on a Data table whose
+ * column/table title is being renamed.
+ *
+ * Runtime staleness already comes from the Data-sheet JSON diff in
+ * `changedDataSheetIds`, but a result whose source snapshot has no `dataHash`
+ * would be treated as fresh by `withInferredSources` after a save/reload. The
+ * sentinel hash preserves the rename-induced staleness across persistence.
+ * Results that already carry a hash need no change: the rename alters the
+ * table hash, so the existing mismatch remains (and an undo restores the
+ * exact prior freshness).
+ */
+export function markRenameStaleResults(
+  project: Project,
+  tableId: string,
+): Project {
+  let changed = false;
+  const sheets = project.sheets.map((sheet) => {
+    if (
+      sheet.type !== "Results" ||
+      sheet.analysis.tableId !== tableId ||
+      sheet.analysis.source == null ||
+      sheet.analysis.source.dataHash !== undefined
+    ) {
+      return sheet;
+    }
+    changed = true;
+    return {
+      ...sheet,
+      analysis: {
+        ...sheet.analysis,
+        source: {
+          ...sheet.analysis.source,
+          dataHash: STALE_SOURCE_HASH,
+        },
+      },
+    };
+  });
+  return changed ? { ...project, sheets } : project;
+}
+
 function numberOption(
   params: Record<string, unknown>,
   key: string,
@@ -708,27 +797,40 @@ export function inferAnalysisSource(
     return null;
   }
   const options = optionsFromParams(sheet.analysis.params);
+  const currentHash = dataSheetHash(table);
   for (const selection of candidateSelections(sheet, table)) {
     try {
       const request = buildAnalysisRequest(def, table, selection, options);
-      if (deepEqual(request.params, sheet.analysis.params)) {
-        return {
-          selection: {
-            primary: selection.primary,
-            secondary: selection.secondary,
-            tertiary: selection.tertiary ?? null,
-            many: [...selection.many],
-            time: selection.time,
-            status: selection.status,
-            group: selection.group,
-            subject: selection.subject ?? null,
-          },
-          // New nonlinear ids are persisted additively; the v1 snapshot
-          // type only lists the original ids.
-          options: { ...options } as AnalysisOptionsSnapshot,
-          dataHash: dataSheetHash(table),
-        };
+      const exact = deepEqual(request.params, sheet.analysis.params);
+      if (
+        !exact &&
+        !paramsMatchIgnoringColumnTitles(
+          request.params,
+          sheet.analysis.params,
+        )
+      ) {
+        continue;
       }
+      return {
+        selection: {
+          primary: selection.primary,
+          secondary: selection.secondary,
+          tertiary: selection.tertiary ?? null,
+          many: [...selection.many],
+          time: selection.time,
+          status: selection.status,
+          group: selection.group,
+          subject: selection.subject ?? null,
+        },
+        // New nonlinear ids are persisted additively; the v1 snapshot
+        // type only lists the original ids.
+        options: { ...options } as AnalysisOptionsSnapshot,
+        // An exact replay proves the stored output still describes the
+        // current table. A title-only match means a column was renamed after
+        // the result was produced: re-bind the ids, but keep the result
+        // stale so its stored labels are refreshed before being trusted.
+        dataHash: exact ? currentHash : STALE_SOURCE_HASH,
+      };
     } catch {
       // Candidate did not satisfy the method's requirements; try the next.
     }

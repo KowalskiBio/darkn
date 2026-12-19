@@ -17,6 +17,7 @@ import {
   type Project,
   type SheetData,
   type SheetGraph,
+  type SheetLayout,
   type SheetResults,
 } from "./model";
 
@@ -338,6 +339,46 @@ function renderGraphSheet(sheet: SheetGraph): string {
 </section>`;
 }
 
+/**
+ * Text rendering of a Layout sheet. The report is static HTML, so it lists
+ * the graph assigned to each grid cell instead of rendering the composed
+ * figure; the interactive layout remains available in darkn.
+ */
+function renderLayoutSheet(project: Project, sheet: SheetLayout): string {
+  const graphTitles = new Map<string, string>();
+  for (const candidate of project.sheets) {
+    if (candidate.type === "Graph") {
+      graphTitles.set(candidate.id, candidate.title);
+    }
+  }
+  const cells = sheet.cells
+    .map((cell, index) => {
+      const row = Math.floor(index / sheet.cols) + 1;
+      const col = (index % sheet.cols) + 1;
+      let assignment: string;
+      if (cell.graphId === null) {
+        assignment = "Empty";
+      } else {
+        assignment =
+          graphTitles.get(cell.graphId) ??
+          `Missing graph (${cell.graphId})`;
+      }
+      return `<tr><th scope="row">Cell ${index + 1} (row ${row}, column ${col})</th><td>${escapeHtml(
+        assignment,
+      )}</td></tr>`;
+    })
+    .join("");
+  return `<section class="report-sheet">
+<h2>${escapeHtml(sheet.title)}</h2>
+<p class="report-meta">Layout · ${sheet.rows} × ${sheet.cols} grid · ${
+    sheet.cells.length
+  } cell${sheet.cells.length === 1 ? "" : "s"}</p>
+<h3>Cells</h3>
+<table class="report-table report-layout-cells"><tbody>${cells}</tbody></table>
+<p class="report-note">See the interactive layout in darkn.</p>
+</section>`;
+}
+
 /* --------------------------------- css ---------------------------------- */
 
 const REPORT_CSS = `
@@ -392,6 +433,8 @@ export function buildProjectReport(
           return renderResultsSheet(sheet);
         case "Graph":
           return renderGraphSheet(sheet);
+        case "Layout":
+          return renderLayoutSheet(project, sheet);
       }
     })
     .join("\n");

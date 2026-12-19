@@ -1761,8 +1761,8 @@ describe("S095 HTML report export from a 30-sheet project", () => {
     expect(html).toContain('<meta charset="utf-8">');
     expect(html).toContain("</html>");
     expect(html.match(/<main class="report">/g)).toHaveLength(1);
-    expect(html.match(/<section class="report-sheet">/g)?.length).toBe(28);
-    expect(html.match(/<h2>/g)?.length).toBe(28);
+    expect(html.match(/<section class="report-sheet">/g)?.length).toBe(30);
+    expect(html.match(/<h2>/g)?.length).toBe(30);
     // No script tags anywhere; the only inline asset is the <style> block.
     expect(html.includes("<script")).toBe(false);
     expect(html.includes("</style>")).toBe(true);
@@ -1792,14 +1792,22 @@ describe("S095 HTML report export from a 30-sheet project", () => {
     expect(heading).toBe("Report &amp; &lt;escaping&gt; 🧪");
   });
 
-  it("documents the gap: Layout sheets produce no section while the header counts them", () => {
+  it("renders the Layout sheets as sections with their grid assignments", () => {
     const project = parseProject(JSON.parse(JSON.stringify(serializeProject(thirtySheets()))));
     expect(project.sheets).toHaveLength(30);
-    // The header claims 30 sheets…
     expect(html).toContain("30 sheets");
-    // …but the two Layout sheets render no section at all (28 <h2>).
-    expect(html.match(/<h2>/g)?.length).toBe(28);
-    expect(html).not.toContain("<h2>Layout 1</h2>");
+    // The two Layout sheets are now part of the document, so every sheet has
+    // exactly one section.
+    expect(html.match(/<h2>/g)?.length).toBe(30);
+    expect(html).toContain("<h2>Layout 1</h2>");
+    expect(html).toContain("<h2>Layout 2</h2>");
+    expect(html).toContain("Layout · 1 × 2 grid · 2 cells");
+    expect(html).toContain(
+      '<th scope="row">Cell 1 (row 1, column 1)</th><td>Graph 1</td>',
+    );
+    expect(html).toContain(
+      '<th scope="row">Cell 2 (row 1, column 2)</th><td>Empty</td>',
+    );
   });
 });
 
