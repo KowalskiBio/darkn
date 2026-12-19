@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "id": "41606901-2c79-498e-b2ab-0f7ad19eef36",
+  "name": "Welcome to darkn",
+  "created_at": "2026-12-19T10:15:16.320078+00:00",
+  "sheets": [
+    {
+      "type": "Data",
+      "id": "58a9d064-1670-4781-b47c-7068412f0a63",
+      "title": "Table 1",
+      "kind": "column",
+      "columns": [],
+      "rows": []
+    }
+  ]
+}

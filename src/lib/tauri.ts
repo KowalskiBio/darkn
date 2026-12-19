@@ -52,6 +52,59 @@ export interface ServerProjectInfo {
   sizeBytes: number;
 }
 
+/** Signed-in browser-mode identity. Desktop mode has no account. */
+export interface AuthUser {
+  user: string;
+  name: string;
+}
+
+/** Error text used by the server when a session is missing or expired. */
+export const NOT_SIGNED_IN = "not signed in";
+/** Message used when a browser-only auth helper runs in the desktop shell. */
+export const WEB_ONLY_SIGN_IN = "sign-in is a web-app feature";
+
+type AuthRequiredListener = () => void;
+
+const authRequiredListeners = new Set<AuthRequiredListener>();
+
+/**
+ * Subscribe to "the server rejected a request as unauthenticated" events.
+ * The app uses this to show the login screen when any background project
+ * call discovers that the session expired.
+ */
+export function onAuthRequired(listener: AuthRequiredListener): () => void {
+  authRequiredListeners.add(listener);
+  return () => {
+    authRequiredListeners.delete(listener);
+  };
+}
+
+function notifyAuthRequired(): void {
+  for (const listener of authRequiredListeners) {
+    try {
+      listener();
+    } catch (error: unknown) {
+      console.error("Auth-required listener failed:", error);
+    }
+  }
+}
+
+function parseAuthUser(value: unknown): AuthUser | null {
+  if (
+    isRecord(value) &&
+    typeof value.user === "string" &&
+    typeof value.name === "string"
+  ) {
+    return { user: value.user, name: value.name };
+  }
+  return null;
+}
+
+/** True when an error is the server's "not signed in" signal. */
+export function isNotSignedInError(error: unknown): boolean {
+  return errorMessage(error).includes(NOT_SIGNED_IN);
+}
+
 /** Liveness check; resolves to "pong". */
 export async function ping(): Promise<string> {
   if (IN_TAURI) {
@@ -102,6 +155,26 @@ function httpError(response: Response, text: string): Error {
   return new Error(text || `HTTP ${response.status} ${response.statusText}`);
 }
 
+/**
+ * Turn a 401 into the distinct "not signed in" error and notify subscribers.
+ * Login itself uses a separate helper so a bad password does not trigger the
+ * global auth-required flow.
+ */
+function authRequiredError(
+  response: Response,
+  payload: unknown,
+): Error | null {
+  if (response.status !== 401) {
+    return null;
+  }
+  const message =
+    isRecord(payload) && typeof payload.error === "string"
+      ? payload.error
+      : NOT_SIGNED_IN;
+  notifyAuthRequired();
+  return new Error(message);
+}
+
 /** POST /api/<command> with a JSON body; parse the {ok, result|error} envelope. */
 async function postCommand<T>(
   command: string,
@@ -112,6 +185,10 @@ async function postCommand<T>(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
+  const authError = authRequiredError(response, payload);
+  if (authError !== null) {
+    throw authError;
+  }
   if (isRecord(payload) && typeof payload.ok === "boolean") {
     return unwrapEnvelope(payload) as T;
   }
@@ -131,6 +208,10 @@ async function postCommandRaw<T>(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
+  const authError = authRequiredError(response, payload);
+  if (authError !== null) {
+    throw authError;
+  }
   if (isRecord(payload) && payload.ok === false) {
     throw new Error(
       typeof payload.error === "string" ? payload.error : "Request failed",
@@ -145,6 +226,10 @@ async function postCommandRaw<T>(
 /** GET /api/<command>; parse the {ok, result|error} envelope. */
 async function getCommand<T>(command: string): Promise<T> {
   const { response, text, payload } = await requestJson(`/api/${command}`);
+  const authError = authRequiredError(response, payload);
+  if (authError !== null) {
+    throw authError;
+  }
   if (isRecord(payload) && typeof payload.ok === "boolean") {
     return unwrapEnvelope(payload) as T;
   }
@@ -152,6 +237,74 @@ async function getCommand<T>(command: string): Promise<T> {
     throw httpError(response, text);
   }
   return payload as T;
+}
+
+/**
+ * Sign in through the browser server. Desktop builds do not have accounts,
+ * so calling this there is a programming error.
+ */
+export async function login(
+  user: string,
+  password: string,
+): Promise<AuthUser> {
+  if (IN_TAURI) {
+    throw new Error(WEB_ONLY_SIGN_IN);
+  }
+  const { response, text, payload } = await requestJson("/api/auth/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ user, password }),
+  });
+  if (isRecord(payload) && payload.ok === true) {
+    const account = parseAuthUser(payload.result);
+    if (account !== null) {
+      return account;
+    }
+  }
+  if (isRecord(payload) && typeof payload.error === "string") {
+    throw new Error(payload.error);
+  }
+  if (!response.ok) {
+    throw httpError(response, text);
+  }
+  throw new Error("sign-in failed");
+}
+
+/** Sign out of the browser server. Desktop builds do not have accounts. */
+export async function logout(): Promise<void> {
+  if (IN_TAURI) {
+    throw new Error(WEB_ONLY_SIGN_IN);
+  }
+  const { response, text, payload } = await requestJson("/api/auth/logout", {
+    method: "POST",
+  });
+  if (isRecord(payload) && payload.ok === false) {
+    throw new Error(
+      typeof payload.error === "string" ? payload.error : "sign-out failed",
+    );
+  }
+  if (!response.ok) {
+    throw httpError(response, text);
+  }
+}
+
+/**
+ * Resolve the current browser session. Returns null when signed out and
+ * throws for transport failures. Desktop mode has no session and returns
+ * null without making a request.
+ */
+export async function getSessionUser(): Promise<AuthUser | null> {
+  if (IN_TAURI) {
+    return null;
+  }
+  try {
+    return parseAuthUser(await getCommand<unknown>("auth/me"));
+  } catch (error: unknown) {
+    if (isNotSignedInError(error)) {
+      return null;
+    }
+    throw error;
+  }
 }
 
 /** Call a method on the long-lived R process. */

@@ -1,7 +1,7 @@
 {
   "batch": "complex-10",
   "workflows": "C089-C100",
-  "generatedAt": "2026-12-19T02:39:26.195Z",
+  "generatedAt": "2026-12-19T10:15:12.385Z",
   "verdicts": {
     "C089": "PASS with manual model-comparison diagnostics",
     "C090": "GAP: customFit has no weights; weighted linreg is the native path",
@@ -517,9 +517,9 @@
     "blindedP": 5.28374685270435e-13,
     "blindedBrackets": 3,
     "columnIds": [
-      "3c5f2597-bb6e-4b39-8939-8872d87abd6a",
-      "b1b8fc34-99a3-49f6-a287-95857723981d",
-      "911314a1-1d27-482d-b39a-4407c495d944"
+      "c12fd8cc-df51-416e-8a35-cfb10dbcaa20",
+      "f5d6edf1-603a-4ea4-8139-04493c01bce0",
+      "4811fd66-c5e3-4e0a-989a-bc5d1f218be7"
     ],
     "rename": {
       "titles": [
@@ -542,7 +542,7 @@
     }
   },
   "rRequests": 43,
-  "completedAt": "2026-12-19T02:39:29.455Z",
+  "completedAt": "2026-12-19T10:15:16.531Z",
   "baseR": {
     "c089": {
       "r2FourPl": 0.9992,

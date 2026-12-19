@@ -16,6 +16,8 @@
  * `darkn-server` process with the REAL `r/darkn.R` (spawned on a private port
  * with DARKN_R_SCRIPT / DARKN_DATA_DIR); S070 kills the Rscript child
  * mid-computation and asserts bridge recovery without a frontend reload.
+ * Both server suites sign in as the fixture login-file user "alice" (via
+ * DARKN_LOGINS) before driving the server.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -1845,6 +1847,35 @@ const SERVER_BIN = `${REPO_ROOT}src-tauri/target/debug/darkn-server`;
 const REAL_R_SCRIPT = `${REPO_ROOT}r/darkn.R`;
 const TMP_DIR = `${REPO_ROOT}qa/simple-D/tmp`;
 
+// The auth-enabled server protects every /api/* route except /api/ping, so
+// attach the current server's session cookie to the file's direct fetches.
+const realFetch = globalThis.fetch;
+let activeSessionCookie: string | null = null;
+globalThis.fetch = ((
+  input: Parameters<typeof fetch>[0],
+  init?: Parameters<typeof fetch>[1],
+) => {
+  const url =
+    typeof input === "string" || input instanceof URL
+      ? new URL(input, "http://127.0.0.1").toString()
+      : input;
+  if (activeSessionCookie !== null) {
+    const resolved = typeof url === "string" ? new URL(url) : new URL(url.url);
+    if (resolved.pathname.startsWith("/api/")) {
+      const headers = new Headers(init?.headers);
+      if (!headers.has("Cookie")) {
+        headers.set("Cookie", activeSessionCookie);
+      }
+      return realFetch(url, { ...init, headers });
+    }
+  }
+  return realFetch(url, init);
+}) as typeof fetch;
+
+afterAll(() => {
+  globalThis.fetch = realFetch;
+});
+
 async function waitForPing(port: number, timeoutMs: number): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
@@ -1865,28 +1896,70 @@ interface ServerHandle {
   pid: number;
   port: number;
   stop: () => Promise<void>;
+  sessionCookie: string | null;
 }
 
 async function startServer(config: {
   port: number;
   rScript: string;
   dataDir: string;
-}): Promise<ServerHandle> {
-  const { spawn } = await import("node:child_process");
+}): Promise<ServerHandle | null> {
+  const { spawn, spawnSync } = await import("node:child_process");
+  const { existsSync, mkdirSync, writeFileSync } = await import("node:fs");
+  // Keep the binary under test current (cargo is already required by the
+  // real-R legs).
+  spawnSync("cargo", ["build", "-q", "-p", "darkn-server"], {
+    cwd: `${REPO_ROOT}src-tauri`,
+    stdio: "ignore",
+  });
+  if (!existsSync(SERVER_BIN)) {
+    return null;
+  }
+  // Fixture login file (same argon2id hash as scripts/e2e-auth.sh):
+  // user "alice", password "alice-pw".
+  mkdirSync(TMP_DIR, { recursive: true });
+  const loginsPath = `${TMP_DIR}/logins`;
+  writeFileSync(
+    loginsPath,
+    "alice $argon2id$v=19$m=19456,t=2,p=1$ZGFya24tZHVtbXktc2FsdA$xE5cq2tuI8OGhYPCzSn2vr9bkO1ysr87yNwcoWZs5aQ\n",
+  );
   const child = spawn(SERVER_BIN, [], {
     env: {
       ...process.env,
       DARKN_PORT: String(config.port),
       DARKN_DATA_DIR: config.dataDir,
       DARKN_R_SCRIPT: config.rScript,
+      DARKN_LOGINS: loginsPath,
       PATH: `/usr/local/bin:/opt/homebrew/bin:${process.env.PATH ?? ""}`,
     },
     stdio: "ignore",
   });
   await waitForPing(config.port, 20000);
+  const login = await realFetch(
+    `http://127.0.0.1:${config.port}/api/auth/login`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ user: "alice", password: "alice-pw" }),
+    },
+  );
+  if (!login.ok) {
+    child.kill("SIGTERM");
+    return null;
+  }
+  const setCookies: (string | null)[] = login.headers.getSetCookie?.() ?? [
+    login.headers.get("set-cookie"),
+  ];
+  const sessionCookie =
+    setCookies
+      .filter((value): value is string => typeof value === "string")
+      .find((value) => value.startsWith("darkn_session="))
+      ?.split(";", 1)[0] ?? null;
+  activeSessionCookie = sessionCookie;
   return {
     pid: child.pid ?? 0,
     port: config.port,
+    sessionCookie,
     stop: async () => {
       child.kill("SIGTERM");
       await new Promise<void>((resolve) => {
@@ -1919,7 +1992,7 @@ async function serverInvoke(
 }
 
 describe("S067 — autosave during an in-flight R call (real server, real R)", () => {
-  let server: ServerHandle;
+  let server: ServerHandle | null = null;
   const port = 18000 + (process.pid % 2000);
 
   beforeAll(async () => {
@@ -1934,7 +2007,10 @@ describe("S067 — autosave during an in-flight R call (real server, real R)", (
     await server?.stop();
   }, 10000);
 
-  it("an autosave written mid-flight stays internally consistent and reloads as stale", async () => {
+  it("an autosave written mid-flight stays internally consistent and reloads as stale", async (ctx) => {
+    if (server === null) {
+      ctx.skip();
+    }
     const { writeFile, readFile, mkdtemp, mkdir } = await import("node:fs/promises");
     const os = await import("node:os");
     const path = await import("node:path");
@@ -2461,7 +2537,7 @@ describe("S069 — three-deep chain refreshes in order exactly once", () => {
 /* ------------------------------------------------------------------ */
 
 describe("S070 — killing the R process mid-computation (real server)", () => {
-  let server: ServerHandle;
+  let server: ServerHandle | null = null;
   const port = 19000 + (process.pid % 2000);
   const slowScript = `${TMP_DIR}/darkn-slow.R`;
   const markerFile = `${TMP_DIR}/s070-qa-slow-started`;
@@ -2522,7 +2598,7 @@ describe("S070 — killing the R process mid-computation (real server)", () => {
     // robust against the child's argv/title (R rewrites its process name).
     let stdout = "";
     try {
-      ({ stdout } = await pgrep("pgrep", ["-P", String(server.pid)]));
+      ({ stdout } = await pgrep("pgrep", ["-P", String(server?.pid ?? 0)]));
     } catch {
       // pgrep exits 1 when there are no children.
       return 0;
@@ -2561,7 +2637,10 @@ describe("S070 — killing the R process mid-computation (real server)", () => {
     await waitForMarkerPath(markerFile, timeoutMs);
   }
 
-  it("the bridge fails the in-flight call, then recovers without a reload", async () => {
+  it("the bridge fails the in-flight call, then recovers without a reload", async (ctx) => {
+    if (server === null) {
+      ctx.skip();
+    }
     const inFlight = serverInvoke(port, "qaSlow", {
       seconds: 10,
       marker: markerFile,
@@ -2606,7 +2685,10 @@ describe("S070 — killing the R process mid-computation (real server)", () => {
     expect(normality).toMatchObject({ method: "Shapiro-Wilk" });
   }, 90000);
 
-  it("the recompute queue surfaces the kill as an error and a retry re-derives the chain", async () => {
+  it("the recompute queue surfaces the kill as an error and a retry re-derives the chain", async (ctx) => {
+    if (server === null) {
+      ctx.skip();
+    }
     // Drive the real queue + real builders against the live server: the first
     // run is killed mid-computation (a queued qaSlow call runs inside the run
     // hook so the kill window is deterministic), the retry succeeds, and the

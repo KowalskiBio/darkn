@@ -1,17 +1,17 @@
 {
   "batch": "complex-8",
   "workflows": "C071-C078",
-  "generatedAt": "2026-12-19T02:39:26.190Z",
+  "generatedAt": "2026-12-19T10:15:12.364Z",
   "c073ParseTimings": {
     "lipid12x40": {
-      "parseMs": 0.27224999999998545,
-      "buildMs": 0.2664580000000001,
+      "parseMs": 0.522625000000005,
+      "buildMs": 0.34483399999999165,
       "rows": 12,
       "columns": 42
     },
     "lipidStress240x120": {
-      "parseMs": 4.751291000000009,
-      "buildMs": 12.277124999999984,
+      "parseMs": 7.956792000000007,
+      "buildMs": 14.471915999999993,
       "rows": 240,
       "columns": 122
     }
@@ -73,7 +73,7 @@
     "manualScoreRows": 12,
     "materializedColumns": 3,
     "manualSampleMappings": 12,
-    "elapsedMs": 0.4775840000002063,
+    "elapsedMs": 0.5775830000002316,
     "pcaChainable": false,
     "directGraphError": "The X column for this graph no longer exists."
   },
@@ -191,7 +191,7 @@
     "heatmapSupported": false
   },
   "rRequests": 37,
-  "completedAt": "2026-12-19T02:39:30.579Z",
+  "completedAt": "2026-12-19T10:15:17.695Z",
   "rIndependent": {
     "requests": 37,
     "checks": 249,

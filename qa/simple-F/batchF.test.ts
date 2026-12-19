@@ -19,8 +19,10 @@
  * (`saveProject(null, …)`, `loadProject(name)`, `listProjects()`) by
  * base-expanding their relative fetch URLs, so the server-side naming path,
  * the `{ok, result}` envelope handling and the `__serverFileName` fallback are
- * exercised as shipped. Only R is never invoked (no r_* call is needed for
- * persistence), so no R process is spawned.
+ * exercised as shipped. The suite signs in as the fixture login-file user
+ * "alice" before driving the client, and her projects land under
+ * `<dataDir>/projects/alice/`. Only R is never invoked (no r_* call is needed
+ * for persistence), so no R process is spawned.
  *
  * Verdicts live in qa/findings-simple-F.md.
  */
@@ -550,6 +552,7 @@ interface ServerHandle {
   port: number;
   dataDir: string;
   child: ReturnType<typeof spawn>;
+  sessionCookie: string | null;
 }
 
 let cargoStatus: "ran" | "unavailable" | "failed" = "unavailable";
@@ -593,9 +596,23 @@ async function runCargoFixtureTest(): Promise<
 }
 
 async function startServer(): Promise<ServerHandle | null> {
+  // Ensure the binary under test is current; the auth-enabled server is what
+  // these suites exercise. cargo is already required by the fixture leg.
+  spawnSync("cargo", ["build", "-q", "-p", "darkn-server"], {
+    cwd: join(REPO_ROOT, "src-tauri"),
+    stdio: "ignore",
+  });
   if (!existsSync(SERVER_BIN)) {
     return null;
   }
+  // Fixture login file (same argon2id hash as scripts/e2e-auth.sh):
+  // user "alice", password "alice-pw".
+  mkdirSync(TMP, { recursive: true });
+  const loginsPath = join(TMP, "logins");
+  writeFileSync(
+    loginsPath,
+    "alice $argon2id$v=19$m=19456,t=2,p=1$ZGFya24tZHVtbXktc2FsdA$xE5cq2tuI8OGhYPCzSn2vr9bkO1ysr87yNwcoWZs5aQ\n",
+  );
   const base = 18800 + (process.pid % 300);
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const port = base + attempt;
@@ -607,6 +624,7 @@ async function startServer(): Promise<ServerHandle | null> {
         DARKN_PORT: String(port),
         DARKN_DATA_DIR: dataDir,
         DARKN_DIST_DIR: join(REPO_ROOT, "dist"),
+        DARKN_LOGINS: loginsPath,
       },
       stdio: ["ignore", "pipe", "pipe"],
     });
@@ -621,7 +639,27 @@ async function startServer(): Promise<ServerHandle | null> {
       try {
         const response = await fetch(`http://127.0.0.1:${port}/api/ping`);
         if (response.ok && (await response.text()) === "pong") {
-          return { port, dataDir, child };
+          const login = await realFetch(
+            `http://127.0.0.1:${port}/api/auth/login`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ user: "alice", password: "alice-pw" }),
+            },
+          );
+          if (!login.ok) {
+            child.kill("SIGTERM");
+            return null;
+          }
+          const setCookies: (string | null)[] = login.headers.getSetCookie?.() ?? [
+            login.headers.get("set-cookie"),
+          ];
+          const sessionCookie =
+            setCookies
+              .filter((value): value is string => typeof value === "string")
+              .find((value) => value.startsWith("darkn_session="))
+              ?.split(";", 1)[0] ?? null;
+          return { port, dataDir, child, sessionCookie };
         }
       } catch {
         // not listening yet
@@ -742,13 +780,26 @@ server = await startServer();
 if (server !== null) {
   // The real browser client (src/lib/tauri.ts) fetches relative URLs like
   // "/api/save_project"; base-expand them against the test server so the
-  // shipped functions run unmodified.
+  // shipped functions run unmodified. Every /api/* route except /api/ping now
+  // requires the session cookie, so attach it unless the caller set one.
   const base = `http://127.0.0.1:${server.port}`;
+  const sessionCookie = server.sessionCookie;
   globalThis.fetch = ((input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
     const url =
       typeof input === "string" || input instanceof URL
         ? new URL(input, base).toString()
         : input;
+    if (sessionCookie !== null) {
+      const resolved =
+        typeof url === "string" ? new URL(url) : new URL(url.url);
+      if (resolved.pathname.startsWith("/api/")) {
+        const headers = new Headers(init?.headers);
+        if (!headers.has("Cookie")) {
+          headers.set("Cookie", sessionCookie);
+        }
+        return realFetch(url, { ...init, headers });
+      }
+    }
     return realFetch(url, init);
   }) as typeof fetch;
 }
@@ -1013,7 +1064,10 @@ describe.skipIf(server === null)("S087 browser save → load (real darkn-server)
   it("saveProject(null, …) returns the server-side file name and stores the Rust view", async () => {
     const name = await saveProject(null, project);
     expect(name).toMatch(/^[0-9a-f]{16}\.json$/);
-    const saved = readFileSync(join(server.dataDir, "projects", name), "utf8");
+    const saved = readFileSync(
+      join(server.dataDir, "projects", "alice", name),
+      "utf8",
+    );
     // The file on disk is the Rust serde view of the posted wire.
     expect(canonicalJson(JSON.parse(saved))).toBe(
       canonicalJson(JSON.parse(JSON.stringify(serializeProject(project)))),
@@ -1102,7 +1156,10 @@ describe.skipIf(server === null || cargoStatus !== "ran")(
 
     it("a desktop file dropped into the server projects dir loads by name", async () => {
       const desktopFile = join(FIXTURES, "s086-canonical.rust.json");
-      cpSync(desktopFile, join(server.dataDir, "projects", "desktop-export.json"));
+      cpSync(
+        desktopFile,
+        join(server.dataDir, "projects", "alice", "desktop-export.json"),
+      );
       const entries = await listProjects();
       expect(entries.some((entry) => entry.name === "desktop-export.json")).toBe(true);
       const loaded = await loadProject("desktop-export.json");
@@ -1384,8 +1441,8 @@ describe("S091 truncated/corrupt autosave fails gracefully", () => {
       sheets: [{ type: "Data", id: "d1", title: "T", kind: "column", columns: [] }],
     });
     expect(minimal.sheets).toHaveLength(1);
-    // A loadable document is the precondition for the recovery banner: the
-    // checkAutosave flow only calls setRecovery when loadProject resolves.
+    // A loadable document is the precondition for silent auto-resume: the
+    // checkAutosave flow only queues a pending resume when loadProject resolves.
     expect(() => parseProject(JSON.parse(JSON.stringify(serializeProject(minimal))))).not.toThrow();
   });
 
@@ -1659,7 +1716,9 @@ describe("S094 unicode/quotes/emoji in titles", () => {
     const parsed = parseProject(raw);
     const name = await saveProject(null, parsed);
     expect(name).toMatch(/^[0-9a-f]{16}\.json$/);
-    const bytes = readFileSync(join(server.dataDir, "projects", name));
+    const bytes = readFileSync(
+      join(server.dataDir, "projects", "alice", name),
+    );
     const title = 'Ångström ± "quotes" & <tags> 🧪🧬 👩‍🔬 עברית';
     expect(bytes.includes(Buffer.from('Ångström ± \\"quotes\\"', "utf8"))).toBe(true);
     expect(bytes.includes(Buffer.from("🧪🧬 👩‍🔬 עברית", "utf8"))).toBe(true);

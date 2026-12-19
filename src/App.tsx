@@ -15,6 +15,7 @@ import { HelpDialog } from "./components/HelpDialog";
 import { ReportDialog } from "./components/ReportDialog";
 import { ImportDialog } from "./components/ImportDialog";
 import { LayoutEditor } from "./components/LayoutEditor";
+import { LoginView } from "./components/LoginView";
 import { LayoutView } from "./components/LayoutView";
 import { Modal } from "./components/Modal";
 import {
@@ -45,7 +46,6 @@ import {
   autosaveFilePath,
   autosaveModifiedMs,
   clearBrowserAutosave,
-  deleteFile,
   loadBrowserAutosave,
   saveBrowserAutosave,
 } from "./lib/persistence";
@@ -53,12 +53,16 @@ import { applyTemplate, type GraphTemplate } from "./lib/templates";
 import {
   createProject as createBackendProject,
   errorMessage,
+  getSessionUser,
   isTauriRuntime,
   listProjects,
   loadProject,
+  logout,
+  onAuthRequired,
   ping,
   rInvoke,
   saveProject,
+  type AuthUser,
   type ServerProjectInfo,
 } from "./lib/tauri";
 import { createDebouncedScheduler } from "./state/autosave";
@@ -86,8 +90,6 @@ import "./styles.css";
 const PROJECT_FILE_NAME = "darkn-project.json";
 const RECOMPUTE_DEBOUNCE_MS = 500;
 const AUTOSAVE_DEBOUNCE_MS = 800;
-/** RecoveryState.path marker for the browser localStorage autosave. */
-const BROWSER_AUTOSAVE_PATH = "browser-local";
 
 type DialogState =
   | { type: "analysis"; tableId: string }
@@ -110,12 +112,6 @@ interface RefreshResult {
   output: unknown;
   params: unknown;
   source: AnalysisSourceSnapshot;
-}
-
-interface RecoveryState {
-  project: Project;
-  path: string;
-  savedAt: Date;
 }
 
 async function defaultProjectPath(): Promise<string> {
@@ -196,10 +192,21 @@ export default function App() {
     canUndo: false,
     canRedo: false,
   });
-  const [recovery, setRecovery] = useState<RecoveryState | null>(null);
+  const [pendingResume, setPendingResume] = useState<{
+    project: Project;
+    savedAt: Date;
+  } | null>(null);
   const [projectChoices, setProjectChoices] = useState<
     ServerProjectInfo[] | null
   >(null);
+  // Browser mode gates the app behind a session; desktop mode has no
+  // accounts and starts ready.
+  const [authChecked, setAuthChecked] = useState(isTauriRuntime());
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
+  const [loginVisible, setLoginVisible] = useState(false);
+  // Bumped after sign-in so the startup effects (ping + autosave/project
+  // initialization) run again for the newly authenticated user.
+  const [startupNonce, setStartupNonce] = useState(0);
 
   const historyRef = useRef<ReturnType<
     typeof createHistoryManager
@@ -806,6 +813,36 @@ export default function App() {
     return () => {
       cancelled = true;
     };
+  }, [startupNonce]);
+
+  // Resolve the browser session once at startup. Desktop mode has no login.
+  useEffect(() => {
+    if (isTauriRuntime()) {
+      return;
+    }
+    let cancelled = false;
+    getSessionUser()
+      .then((user) => {
+        if (cancelled) {
+          return;
+        }
+        setAuthUser(user);
+        setLoginVisible(user === null);
+        setAuthChecked(true);
+      })
+      .catch(() => {
+        if (cancelled) {
+          return;
+        }
+        // A failed startup check is treated as signed out; the login form
+        // will surface any transport problem on submit.
+        setAuthUser(null);
+        setLoginVisible(true);
+        setAuthChecked(true);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const autosaveReadyRef = useRef(false);
@@ -841,25 +878,49 @@ export default function App() {
   }
   const autosaveScheduler = autosaveSchedulerRef.current;
 
+  // Any protected API call can discover that the session expired. Stop
+  // autosaving and show the login card; sign-in restarts startup init.
   useEffect(() => {
-    if (autosaveReadyRef.current) {
+    if (isTauriRuntime()) {
+      return;
+    }
+    return onAuthRequired(() => {
+      autosaveReadyRef.current = false;
+      // Drop any not-yet-applied startup autosave so it cannot leak into a
+      // different account after the next sign-in.
+      setPendingResume(null);
+      setAuthUser(null);
+      setLoginVisible(true);
+      setAuthChecked(true);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (autosaveReadyRef.current && !loginVisible) {
       autosaveScheduler.schedule(project);
     }
-  }, [autosaveScheduler, project]);
+  }, [autosaveScheduler, project, loginVisible]);
 
   useEffect(() => {
     let cancelled = false;
     const checkAutosave = async () => {
       if (!isTauriRuntime()) {
+        if (!authChecked || loginVisible) {
+          return;
+        }
         const saved = loadBrowserAutosave();
-        if (saved && !cancelled) {
-          const recovered = withInferredSources(saved.project);
-          setRecovery({
-            project: recovered,
-            path: BROWSER_AUTOSAVE_PATH,
-            savedAt: saved.savedAt,
-          });
-          return; // Paused until the banner is resolved, like desktop mode.
+        if (saved) {
+          if (!cancelled) {
+            const recovered = withInferredSources(saved.project);
+            // Autosave deliberately stays paused (autosaveReadyRef false)
+            // until the resume effect below applies this snapshot, so the
+            // scheduling effect cannot overwrite it first.
+            setPendingResume({
+              project: recovered,
+              savedAt: saved.savedAt,
+            });
+          }
+          return;
         }
         autosaveReadyRef.current = true;
         return;
@@ -877,7 +938,13 @@ export default function App() {
         if (cancelled) {
           return;
         }
-        setRecovery({ project: recovered, path, savedAt: new Date(modified) });
+        // Autosave deliberately stays paused (autosaveReadyRef false) until
+        // the resume effect below applies this snapshot, so the scheduling
+        // effect cannot overwrite it first.
+        setPendingResume({
+          project: recovered,
+          savedAt: new Date(modified),
+        });
       } catch {
         // No readable autosave: start autosaving this session.
         if (!cancelled) {
@@ -889,7 +956,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [startupNonce, authChecked, loginVisible]);
 
   const replaceProject = useCallback(
     (nextProject: Project) => {
@@ -903,7 +970,8 @@ export default function App() {
       }
       updateRuntime(() => loadedRuntime);
       syncHistoryFlags();
-      setRecovery(null);
+      // Any explicit project replacement cancels a pending startup resume.
+      setPendingResume(null);
       autosaveReadyRef.current = true;
       projectRef.current = prepared;
       dispatch({ type: "project/replace", project: prepared });
@@ -924,12 +992,56 @@ export default function App() {
     ],
   );
 
+  // Silent auto-resume: apply a startup autosave exactly once, with no
+  // Restore/Discard prompt. checkAutosave leaves autosaveReadyRef false while
+  // a resume is pending, so the scheduling effect cannot overwrite the stored
+  // snapshot before it is restored. The login guard keeps a resume from ever
+  // being applied on top of the login screen.
+  useEffect(() => {
+    if (pendingResume === null || loginVisible) return;
+    const resumed = pendingResume;
+    setPendingResume(null);
+    replaceProject(resumed.project);
+    const time = resumed.savedAt.toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+    setNotice(`Resumed your last session (saved ${time}).`);
+  }, [pendingResume, replaceProject, loginVisible]);
+
   const activeSheet: Sheet | undefined = project.sheets.find(
     (sheet) => sheet.id === activeSheetId,
   );
   const openSheets = openTabIds
     .map((id) => project.sheets.find((sheet) => sheet.id === id))
     .filter((sheet): sheet is Sheet => sheet !== undefined);
+
+  function handleSignedIn(user: AuthUser) {
+    // Start each signed-in browser session from a clean local slate so one
+    // account's autosave or open document cannot leak into another's.
+    clearBrowserAutosave();
+    autosaveReadyRef.current = false;
+    setPendingResume(null);
+    replaceProject(createLocalProject("Untitled Project"));
+    setAuthUser(user);
+    setLoginVisible(false);
+    setAuthChecked(true);
+    setStartupNonce((nonce) => nonce + 1);
+  }
+
+  async function onSignOut() {
+    try {
+      await logout();
+    } catch (error: unknown) {
+      setNotice(`Sign out failed: ${errorMessage(error)}`);
+    }
+    clearBrowserAutosave();
+    autosaveReadyRef.current = false;
+    setPendingResume(null);
+    setAuthUser(null);
+    setLoginVisible(true);
+    replaceProject(createLocalProject("Untitled Project"));
+  }
 
   function openSheet(sheet: Sheet) {
     setOpenTabIds((current) =>
@@ -1181,36 +1293,6 @@ export default function App() {
     setNotice("Loaded the sample demo project.");
   }
 
-  function restoreRecovery() {
-    if (recovery === null) {
-      return;
-    }
-    autosaveReadyRef.current = true;
-    replaceProject(recovery.project);
-    setNotice("Restored unsaved work from autosave.");
-  }
-
-  async function discardRecovery() {
-    if (recovery === null) {
-      return;
-    }
-    try {
-      if (!isTauriRuntime()) {
-        clearBrowserAutosave();
-      } else {
-        await deleteFile(recovery.path);
-      }
-      autosaveReadyRef.current = true;
-      setRecovery(null);
-      // Autosave was paused while the banner was pending; resume it with the
-      // current document so work done before the decision is not lost.
-      autosaveScheduler.schedule(projectRef.current);
-      setNotice("Discarded autosaved work.");
-    } catch (error: unknown) {
-      setNotice(`Could not discard autosave: ${errorMessage(error)}`);
-    }
-  }
-
   const dialogTable =
     dialog !== null && "tableId" in dialog
       ? project.sheets.find(
@@ -1228,6 +1310,19 @@ export default function App() {
 
   const activeRunState =
     activeSheet?.type === "Results" ? runState[activeSheet.id] : undefined;
+
+  if (!authChecked) {
+    return (
+      <div className="login-screen">
+        <div className="login-card login-status" role="status">
+          Checking session…
+        </div>
+      </div>
+    );
+  }
+  if (loginVisible) {
+    return <LoginView onSignedIn={handleSignedIn} />;
+  }
 
   return (
     <div className="app-shell">
@@ -1341,6 +1436,20 @@ export default function App() {
           ?
         </button>
         <span className="toolbar-spacer" />
+        {!isTauriRuntime() && authUser !== null && (
+          <span className="toolbar-auth">
+            <span className="toolbar-user" title={authUser.user}>
+              {authUser.name}
+            </span>
+            <button
+              type="button"
+              className="link-button"
+              onClick={() => void onSignOut()}
+            >
+              Sign out
+            </button>
+          </span>
+        )}
         <span className="toolbar-hint">
           Lab graphing &amp; statistics · R backend
         </span>
@@ -1516,25 +1625,6 @@ export default function App() {
           {project.sheets.length === 1 ? "" : "s"}
         </span>
       </footer>
-
-      {recovery !== null && (
-        <div className="recovery-banner" role="status">
-          <span>
-            Recovered unsaved work from{" "}
-            {recovery.savedAt.toLocaleString()}
-          </span>
-          <button type="button" onClick={restoreRecovery}>
-            Restore
-          </button>
-          <button
-            type="button"
-            className="link-button"
-            onClick={() => void discardRecovery()}
-          >
-            Discard
-          </button>
-        </div>
-      )}
 
       {projectChoices !== null && (
         <Modal
