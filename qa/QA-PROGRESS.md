@@ -166,14 +166,14 @@ Verdicts: PENDING -> FAIL -> FIXED / GAP-DOCUMENTED / PASS. Updated continuously
 | C060 | complex | Cell biology & flow cytometry | EdU proliferation index: percent EdU-positive nuclei; compare transformation | FAIL | findings-complex-6.md |
 | C061 | complex | Cell biology & flow cytometry | Transwell migration: counts per field per condition; nested mixed model; | PASS | findings-complex-6.md |
 | C062 | complex | Cell biology & flow cytometry | Drug washout recovery: signal recovery to baseline percentage after washout; | PASS | findings-complex-6.md |
-| C063 | complex | Signaling, imaging & physiology | Calcium imaging: peak dF/F0 per cell, cells nested within 3 coverslips per | PENDING | — |
-| C064 | complex | Signaling, imaging & physiology | Calcium dose-response: agonist log-dose vs peak response; 4PL; EC50 per | PENDING | — |
-| C065 | complex | Signaling, imaging & physiology | FRAP: fluorescence recovery after bleaching; exponential recovery fit; mobile | PENDING | — |
-| C066 | complex | Signaling, imaging & physiology | Current-voltage relations: current vs command voltage from -80 to +80 mV; | PENDING | — |
-| C067 | complex | Signaling, imaging & physiology | Channel activation curves: conductance vs voltage; Boltzmann custom equation | PENDING | — |
-| C068 | complex | Signaling, imaging & physiology | Immunofluorescence quantification: per-cell mean intensities nested within | PENDING | — |
-| C069 | complex | Signaling, imaging & physiology | Motility tracking: median speeds per genotype; Mann-Whitney (non-normal | PENDING | — |
-| C070 | complex | Signaling, imaging & physiology | Synaptic event analysis: inter-event intervals (heavily skewed); log transform; | PENDING | — |
+| C063 | complex | Signaling, imaging & physiology | Calcium imaging: peak dF/F0 per cell, cells nested within 3 coverslips per | GAP-DOCUMENTED | findings-complex-7.md |
+| C064 | complex | Signaling, imaging & physiology | Calcium dose-response: agonist log-dose vs peak response; 4PL; EC50 per | PASS | findings-complex-7.md |
+| C065 | complex | Signaling, imaging & physiology | FRAP: fluorescence recovery after bleaching; exponential recovery fit; mobile | PASS | findings-complex-7.md |
+| C066 | complex | Signaling, imaging & physiology | Current-voltage relations: current vs command voltage from -80 to +80 mV; | GAP-DOCUMENTED | findings-complex-7.md |
+| C067 | complex | Signaling, imaging & physiology | Channel activation curves: conductance vs voltage; Boltzmann custom equation | PASS | findings-complex-7.md |
+| C068 | complex | Signaling, imaging & physiology | Immunofluorescence quantification: per-cell mean intensities nested within | PASS | findings-complex-7.md |
+| C069 | complex | Signaling, imaging & physiology | Motility tracking: median speeds per genotype; Mann-Whitney (non-normal | PASS | findings-complex-7.md |
+| C070 | complex | Signaling, imaging & physiology | Synaptic event analysis: inter-event intervals (heavily skewed); log transform; | PASS | findings-complex-7.md |
 | C071 | complex | Omics & multi-factor designs | RNA-seq subset validation: normalized counts for 20 genes x 2 conditions; | PENDING | — |
 | C072 | complex | Omics & multi-factor designs | Targeted metabolomics: peak areas; normalize to an internal standard via | PENDING | — |
 | C073 | complex | Omics & multi-factor designs | Lipidomics PCA: 12 samples x 40 lipid species; PCA with unit scaling; variance | PENDING | — |
