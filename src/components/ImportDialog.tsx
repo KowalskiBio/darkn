@@ -15,7 +15,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   buildDataSheet,
   inferColumnKinds,
-  isNumericText,
+  isNumericImportText,
   parseDelimitedText,
   type Delimiter,
   type DelimiterChoice,
@@ -124,7 +124,11 @@ export function ImportDialog({ onClose, onCreated }: ImportDialogProps) {
     if (source === "xml") {
       return activeXmlTable?.kinds ?? [];
     }
-    return inferColumnKinds(parsed.rows, tableKind === "xy" && hasX);
+    return inferColumnKinds(
+      parsed.rows,
+      tableKind === "xy" && hasX,
+      parsed.decimalComma === true,
+    );
   }, [parsed, source, activeXmlTable, tableKind, hasX]);
 
   const columnCount = parsed
@@ -483,7 +487,14 @@ export function ImportDialog({ onClose, onCreated }: ImportDialogProps) {
                           return (
                             <td
                               key={index}
-                              className={isNumericText(cell) ? "" : "text-cell"}
+                              className={
+                                isNumericImportText(
+                                  cell,
+                                  parsed.decimalComma === true,
+                                )
+                                  ? ""
+                                  : "text-cell"
+                              }
                             >
                               {cell.trim() === "" ? "—" : cell}
                             </td>

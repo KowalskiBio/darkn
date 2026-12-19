@@ -134,6 +134,231 @@ run kruskalWallis '{"groups":[{"name":"A","values":[2.1,2.4,2,2.8,2.3,2.5]},{"na
 run ttestMatrix '{"columns":[{"name":"A","values":[5.1,4.9,5.4,5,5.2,6.1]},{"name":"B","values":[4.2,4.5,4,4.8,4.3,4.6]},{"name":"C","values":[6.2,6.5,6,6.8,6.3,6.6]}],"welch":true,"ciWidth":95,"pAdj":"by"}'
 run ttestMatrix '{"columns":[{"name":"A","values":[5.1,4.9,5.4,5,5.2,6.1]},{"name":"B","values":[4.2,4.5,4,4.8,4.3,4.6]},{"name":"C","values":[6.2,6.5,6,6.8,6.3,6.6]}],"welch":true,"ciWidth":95,"pAdj":"hochberg"}'
 
+# Batch C statistical edge cases (workflows S036-S060) ------------------------
+# Degenerate inputs must fail gracefully through the protocol (never leak
+# NaN/NA-null inference), and the fixed behaviours must match base R.
+reject ttestUnpaired '{"a":[5.2],"b":[4.1,4.9,4.4,4.8]}' 'at least 2 non-missing' 'ttestUnpaired rejects a 1-value group'
+reject ttestUnpaired '{"a":[5,5,5,5],"b":[6,6,6,6,6]}' 'essentially constant' 'ttestUnpaired rejects zero-variance groups'
+reject ttestPaired '{"a":[1,2,3,4,5],"b":[1,2,3,4]}' 'same length' 'ttestPaired rejects unequal lengths'
+reject linreg '{"x":[1,2],"y":[2,4]}' 'at least 3 complete observations' 'linreg rejects n=2 (no residual df)'
+reject linreg '{"x":[1,2,3,4,5,6,7,8],"y":[2.1,4,6.2,7.9,10.1,11.8,14.2,15.9],"weights":[1,1,2,2,3,3,4,0]}' 'finite positive numbers' 'linreg rejects a zero weight'
+reject cox '{"time":[5,8,12,20,30,45],"status":[0,0,0,0,0,0],"groups":["A","A","A","B","B","B"]}' 'no events' 'cox rejects all-censored data'
+reject contingency '{"matrix":[[0,0],[10,20]]}' 'margin is zero' 'contingency rejects a zero margin row'
+reject fisherRxC '{"matrix":[[0,10],[0,20]]}' 'margin is zero' 'fisherRxC rejects a zero margin column'
+
+run wilcoxonRankSum '{"a":[2,2,2,2],"b":[2,2,2,2,2],"tails":2}'
+run anovaOne '{"groups":[{"name":"A","values":[5.1,4.9,5.4,5]},{"name":"B","values":[6.1,6.4,5.9,6.2]}],"ciWidth":95}'
+run anovaTwo '{"values":[1,2,2.5,3,4,5,6,7,8,9,10,11,12,13],"factorA":["lo","lo","lo","lo","lo","hi","hi","hi","hi","hi","hi","hi","hi","hi"],"factorB":["ctrl","ctrl","ctrl","trt","trt","ctrl","ctrl","ctrl","ctrl","trt","trt","trt","trt","trt"]}'
+run anovaRepeated '{"groups":[{"name":"T1","values":[5.1,4.8,5.5,4.9,5.2,5]},{"name":"T2","values":[6,5.9,6.4,6.1,6.3,null]},{"name":"T3","values":[7.2,7,7.5,7.1,7.4,7.3]}],"subjectIds":["S1","S2","S3","S4","S5","S6"]}'
+run friedman '{"groups":[{"name":"T1","values":[5.1,4.8,5.5,4.9,5.2,5]},{"name":"T2","values":[6,5.9,6.4,6.1,6.3,null]},{"name":"T3","values":[7.2,7,7.5,7.1,7.4,7.3]}],"subjectIds":["S1","S2","S3","S4","S5","S6"]}'
+run linreg '{"x":[1,2,3,4,5],"y":[1,4,9,16,25],"degree":4}'
+run nlreg '{"x":[0.01,0.03,0.1,0.3,1,3,10],"y":[96,94,88,72,45,18,7],"model":"fourPL","ciWidth":95}'
+run nlreg '{"x":[0,0.1,0.3,1,3,10,30,100],"y":[5,5.4,7,15,45,78,91,95],"model":"fourPL","ciWidth":95}'
+run cox '{"time":[5,5,5,8,12,12,20,20,30,45],"status":[1,1,1,0,1,1,1,0,1,0],"groups":["A","A","B","A","B","A","B","B","A","B"]}'
+run survival '{"time":[10,5,8,12,15],"status":[1,1,0,1,1],"groups":["Solo","A","A","A","A"]}'
+run roc '{"values":[5,5,5,5,5,5,5,5,5,5],"status":[0,0,0,0,0,1,1,1,1,1]}'
+
+# Numeric protocol verification: the fixed edge cases must match base R /
+# survival references, not merely return ok=true.
+bc_tmp=$(mktemp -d)
+cat > "$bc_tmp/requests.jsonl" <<'JSON'
+{"id":1,"method":"anovaTwo","params":{"values":[1,2,3,4,5,6,7,8,9],"factorA":["lo","lo","lo","hi","hi","hi","hi","hi","hi"],"factorB":["ctrl","ctrl","ctrl","ctrl","ctrl","ctrl","trt","trt","trt"]}}
+{"id":2,"method":"anovaRepeated","params":{"groups":[{"name":"T1","values":[5.1,4.8,5.5,4.9,5.2,5]},{"name":"T2","values":[6,5.9,6.4,6.1,6.3,null]},{"name":"T3","values":[7.2,7,7.5,7.1,7.4,7.3]}],"subjectIds":["S1","S2","S3","S4","S5","S6"]}}
+{"id":3,"method":"friedman","params":{"groups":[{"name":"T1","values":[5.1,4.8,5.5,4.9,5.2,5]},{"name":"T2","values":[6,5.9,6.4,6.1,6.3,null]},{"name":"T3","values":[7.2,7,7.5,7.1,7.4,7.3]}],"subjectIds":["S1","S2","S3","S4","S5","S6"]}}
+{"id":4,"method":"nlreg","params":{"x":[0.01,0.03,0.1,0.3,1,3,10],"y":[96,94,88,72,45,18,7],"model":"fourPL","ciWidth":95}}
+{"id":5,"method":"nlreg","params":{"x":[0,0.1,0.3,1,3,10,30,100],"y":[5,5.4,7,15,45,78,91,95],"model":"fourPL","ciWidth":95}}
+{"id":6,"method":"cox","params":{"time":[5,5,5,8,12,12,20,20,30,45],"status":[1,1,1,0,1,1,1,0,1,0],"groups":["A","A","B","A","B","A","B","B","A","B"]}}
+{"id":7,"method":"contingency","params":{"matrix":[[1,3],[5,2]]}}
+{"id":8,"method":"roc","params":{"values":[5,5,5,5,5,5,5,5,5,5],"status":[0,0,0,0,0,1,1,1,1,1]}}
+{"id":9,"method":"linreg","params":{"x":[1,2,3,4,5],"y":[1,4,9,16,25],"degree":4}}
+{"id":10,"method":"ttestUnpaired","params":{"a":[5.1,4.9,5.4],"b":[4.2,4.5,4,4.8,4.3,4.1,4.4,4.7,4.6,4.9,4,4.3,4.5,4.2,4.6,4.8,4.1,4.4,4.7,4.3]}}
+{"id":11,"method":"wilcoxonRankSum","params":{"a":[2,2,2,2],"b":[2,2,2,2,2],"tails":2}}
+{"id":12,"method":"anovaOne","params":{"groups":[{"name":"A","values":[5.1,4.9,5.4,5]},{"name":"B","values":[6.1,6.4,5.9,6.2]}],"ciWidth":95}}
+JSON
+Rscript r/darkn.R < "$bc_tmp/requests.jsonl" > "$bc_tmp/responses.jsonl" 2>>/tmp/darkn-e2e-stderr.log
+if Rscript - "$bc_tmp" <<'RS'
+args <- commandArgs(trailingOnly = TRUE)
+dir <- args[[1L]]
+suppressMessages(suppressWarnings(library(jsonlite)))
+resp <- lapply(readLines(file.path(dir, "responses.jsonl")), function(line)
+  fromJSON(line, simplifyVector = FALSE))
+stopifnot(length(resp) == 12L)
+num <- function(x) if (is.null(x)) NA_real_ else as.numeric(x)
+vec <- function(x) {
+  if (is.list(x)) {
+    return(vapply(x, function(el) if (is.null(el)) NA_real_ else as.numeric(el),
+                  numeric(1)))
+  }
+  as.numeric(x)
+}
+close <- function(actual, expected, label, tol = 1e-6) {
+  a <- as.numeric(actual); e <- as.numeric(expected)
+  if (length(a) != length(e) || any(is.na(a) != is.na(e))) {
+    stop(sprintf("%s: shape/missingness mismatch", label))
+  }
+  keep <- !is.na(e)
+  if (any(abs(a[keep] - e[keep]) > tol * pmax(1, abs(e[keep])))) {
+    stop(sprintf("%s: %s != %s", label, paste(a, collapse = ","),
+                 paste(e, collapse = ",")))
+  }
+}
+res <- function(i) {
+  if (!isTRUE(resp[[i]]$ok)) stop(sprintf("request %d failed: %s", i, resp[[i]]$error))
+  resp[[i]]$result
+}
+
+# S044: a 2x2 design with the hi/trt cell missing must fall back to the
+# estimable additive fit and say so (type-I SS from aov(y ~ A + B)).
+r <- res(1)
+y <- 1:9
+a <- c(rep("lo", 3), rep("hi", 6))
+b <- c(rep("ctrl", 6), rep("trt", 3))
+tab <- anova(aov(y ~ factor(a) + factor(b)))
+stopifnot(identical(vapply(r$rows, function(z) as.character(z$source), character(1)),
+                    c("A", "B", "Residuals")),
+          !is.null(r$note), grepl("cells are empty", r$note, fixed = TRUE))
+for (i in 1:3) {
+  close(num(r$rows[[i]]$ss), unname(tab[i, "Sum Sq"]), paste("S044 SS", i))
+  close(num(r$rows[[i]]$df), unname(tab[i, "Df"]), paste("S044 df", i))
+}
+
+# S045/S046: S6 has a missing timepoint, so the complete-subject analysis
+# must match an aov()/friedman.test() on the remaining five subjects.
+wide <- cbind(c(5.1, 4.8, 5.5, 4.9, 5.2), c(6.0, 5.9, 6.4, 6.1, 6.3),
+              c(7.2, 7.0, 7.5, 7.1, 7.4))
+r <- res(2)
+long <- data.frame(
+  value = as.numeric(t(wide)),
+  measure = factor(rep(c("T1", "T2", "T3"), times = 5),
+                   levels = c("T1", "T2", "T3")),
+  subject = factor(rep(paste0("S", 1:5), each = 3))
+)
+ref <- summary(aov(value ~ measure + Error(subject / measure), data = long))
+within_tab <- NULL
+for (stratum in ref) for (tb in stratum) {
+  if ("measure" %in% trimws(rownames(tb))) within_tab <- tb
+}
+f_row <- match("measure", trimws(rownames(within_tab)))
+r_row <- match("Residuals", trimws(rownames(within_tab)))
+close(num(r$f), unname(within_tab[f_row, "F value"]), "S045 F")
+close(num(r$df1), unname(within_tab[f_row, "Df"]), "S045 df1")
+close(num(r$df2), unname(within_tab[r_row, "Df"]), "S045 df2")
+close(num(r$p), unname(within_tab[f_row, "Pr(>F)"]), "S045 p")
+stopifnot(!is.null(r$note), grepl("S6", r$note, fixed = TRUE))
+r <- res(3)
+fr <- friedman.test(wide)
+close(num(r$chi2), unname(fr$statistic), "S046 chi2")
+close(num(r$df), unname(fr$parameter), "S046 df")
+close(num(r$p), unname(fr$p.value), "S046 p")
+close(num(r$nSubjects), 5, "S046 nSubjects")
+stopifnot(!is.null(r$note), grepl("S6", r$note, fixed = TRUE))
+
+# S052/S053: the four-PL fallback uses a log10-dose scale, so xmid/scal must
+# match a log-scaled SSfpl fit and the response must disclose that scale.
+ctrl <- nls.control(maxiter = 200, tol = 1e-6, minFactor = 1 / 2^20)
+r <- res(4)
+x <- c(0.01, 0.03, 0.1, 0.3, 1, 3, 10)
+y <- c(96, 94, 88, 72, 45, 18, 7)
+fit <- nls(y ~ SSfpl(log10(x), A, B, xmid, scal), control = ctrl)
+est <- vapply(r$params, function(z) num(z$estimate), numeric(1))
+close(est, unname(coef(fit)), "S052 params", tol = 1e-4)
+close(num(r$r2), 1 - sum(residuals(fit)^2) / sum((y - mean(y))^2),
+      "S052 r2", tol = 1e-4)
+stopifnot(!is.null(r$note),
+          grepl("log10(dose) scale", r$note, fixed = TRUE))
+r <- res(5)
+x0 <- c(0, 0.1, 0.3, 1, 3, 10, 30, 100)
+y0 <- c(5, 5.4, 7, 15, 45, 78, 91, 95)
+lx <- log10(x0)
+lx[1L] <- log10(0.1) - 1
+fit0 <- nls(y0 ~ SSfpl(lx, A, B, xmid, scal), control = ctrl)
+est0 <- vapply(r$params, function(z) num(z$estimate), numeric(1))
+close(est0, unname(coef(fit0)), "S053 params", tol = 1e-4)
+stopifnot(!is.null(r$note),
+          grepl("log10(dose) scale", r$note, fixed = TRUE))
+
+# S056: simultaneous events must use the same Efron tie handling as coxph.
+suppressMessages(suppressWarnings(library(survival)))
+r <- res(6)
+t6 <- c(5, 5, 5, 8, 12, 12, 20, 20, 30, 45)
+s6 <- c(1, 1, 1, 0, 1, 1, 1, 0, 1, 0)
+g6 <- c("A", "A", "B", "A", "B", "A", "B", "B", "A", "B")
+d6 <- data.frame(time = t6, status = s6, group = factor(g6))
+cf <- summary(coxph(Surv(time, status) ~ group, data = d6))$coefficients
+lr <- survdiff(Surv(time, status) ~ group, data = d6)
+close(num(r$coefTable[[1]]$coef), unname(cf[1L, 1L]), "S056 coef", tol = 1e-5)
+close(num(r$coefTable[[1]]$expCoef), unname(cf[1L, 2L]), "S056 HR", tol = 1e-5)
+close(num(r$coefTable[[1]]$p), unname(cf[1L, 5L]), "S056 p", tol = 1e-5)
+close(num(r$nEvent), 7, "S056 nEvent")
+close(num(r$logrankP), pchisq(unname(lr$chisq), 1, lower.tail = FALSE),
+      "S056 logrankP", tol = 1e-5)
+
+# S059: tiny table must return exact R Fisher numbers plus a warning note
+# that the chi-square approximation has small expected counts.
+r <- res(7)
+m <- matrix(c(1, 3, 5, 2), 2, byrow = TRUE)
+ct <- suppressWarnings(chisq.test(m))
+ft <- fisher.test(m)
+close(num(r$chi2), unname(ct$statistic), "S059 chi2")
+close(num(r$p), unname(ct$p.value), "S059 chi2 p")
+close(num(r$fisher$p), unname(ft$p.value), "S059 Fisher p")
+close(num(r$fisher$oddsRatio), unname(ft$estimate), "S059 OR")
+stopifnot(!is.null(r$note), grepl("below 5", r$note, fixed = TRUE))
+
+# S060: an uninformative marker has AUC 0.5 by Mann-Whitney and one operating
+# point; S050: a saturated degree-4 fit must carry no fabricated inference.
+r <- res(8)
+q1 <- 0.5 / (2 - 0.5)
+q2 <- 2 * 0.5^2 / (1 + 0.5)
+se <- sqrt((0.5 * 0.5 + 4 * (q1 - 0.25) + 4 * (q2 - 0.25)) / 25)
+close(num(r$auc), 0.5, "S060 AUC")
+close(num(r$aucSe), se, "S060 AUC SE")
+close(c(num(r$sensitivity), num(r$specificity)), c(1, 0), "S060 sens/spec")
+close(num(r$threshold), 5, "S060 threshold")
+stopifnot(length(r$curve) == 1L)
+r <- res(9)
+fit9 <- lm(c(1, 4, 9, 16, 25) ~ poly(1:5, 4, raw = TRUE))
+est9 <- vapply(r$coefTable, function(z) num(z$estimate), numeric(1))
+close(est9, unname(coef(fit9)), "S050 coefficients", tol = 1e-6)
+stopifnot(all(vapply(r$coefTable, function(z) is.null(z$se), logical(1))),
+          all(vapply(r$coefTable, function(z) is.null(z$p), logical(1))),
+          num(r$df) == 0, abs(num(r$r2) - 1) < 1e-12,
+          is.null(r$f), is.null(r$p), length(r$curve$x) == 100L)
+
+# S037/S040/S041: the passing edge cases must agree with base R exactly.
+r <- res(10)
+a10 <- c(5.1, 4.9, 5.4)
+b10 <- c(4.2, 4.5, 4, 4.8, 4.3, 4.1, 4.4, 4.7, 4.6, 4.9, 4, 4.3, 4.5,
+         4.2, 4.6, 4.8, 4.1, 4.4, 4.7, 4.3)
+tt <- t.test(a10, b10)
+close(num(r$t), unname(tt$statistic), "S037 t")
+close(num(r$df), unname(tt$parameter), "S037 df")
+close(num(r$p), unname(tt$p.value), "S037 p")
+close(num(r$meanDiff), mean(a10) - mean(b10), "S037 meanDiff")
+r <- res(11)
+wt <- suppressWarnings(wilcox.test(rep(2, 4), rep(2, 5)))
+close(num(r$u), unname(wt$statistic), "S040 U")
+close(num(r$w), unname(wt$statistic) + 10, "S040 rank sum")
+close(num(r$p), unname(wt$p.value), "S040 p")
+r <- res(12)
+vals <- c(5.1, 4.9, 5.4, 5.0, 6.1, 6.4, 5.9, 6.2)
+grp <- factor(rep(c("A", "B"), each = 4), levels = c("A", "B"))
+at <- summary(aov(vals ~ grp))[[1L]]
+close(num(r$f), unname(at[1L, "F value"]), "S041 F")
+close(num(r$df1), unname(at[1L, "Df"]), "S041 df1")
+close(num(r$df2), unname(at[2L, "Df"]), "S041 df2")
+close(num(r$p), unname(at[1L, "Pr(>F)"]), "S041 p")
+cat("      all 12 batch-C protocol responses match base R/survival references\n")
+RS
+then
+  echo "PASS  batch C edge-case numeric verification"
+  pass=$((pass+1))
+else
+  echo "FAIL  batch C edge-case numeric verification"
+  fail=$((fail+1))
+fi
+rm -rf "$bc_tmp"
+
 # Regression diagnostics + Results-style chaining ----------------------------
 # Run linreg through the protocol, verify every diagnostics array against
 # base R, then feed its residuals into normality and compare the Shapiro p

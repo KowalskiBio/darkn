@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Document xmlns="urn:example:table">
+  <Table>
+    <Title>Dose response</Title>
+    <Column>
+      <Title>X</Title>
+      <d>0</d>
+      <d>1</d>
+      <d>2</d>
+      <d>3</d>
+    </Column>
+    <Column>
+      <Title>Response</Title>
+      <Subcolumn>
+        <Title>Rep A</Title>
+        <d>1</d>
+        <d>3</d>
+        <d>5</d>
+        <d>7</d>
+      </Subcolumn>
+      <Subcolumn>
+        <Title>Rep B</Title>
+        <d>2</d>
+        <d>4</d>
+        <d>6</d>
+        <d>8</d>
+      </Subcolumn>
+      <Subcolumn>
+        <Title>Rep C</Title>
+        <d>1.5</d>
+        <d>2.5</d>
+        <d>3.5</d>
+        <d>4.5</d>
+      </Subcolumn>
+    </Column>
+  </Table>
+</Document>

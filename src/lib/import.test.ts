@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildDataSheet,
   inferColumnKinds,
+  isMissingText,
   isNumericText,
   parseDelimitedText,
   sniffDelimiter,
@@ -32,6 +33,15 @@ describe("delimiter sniffing", () => {
 
   it("handles CRLF input", () => {
     expect(sniffDelimiter("a,b\r\n1,2\r\n3,4")).toBe(",");
+  });
+
+  it("handles BOM-prefixed text", () => {
+    expect(sniffDelimiter("\uFEFFa;b\r\n1;2")).toBe(";");
+  });
+
+  it("does not count decimal commas as comma field separators", () => {
+    expect(sniffDelimiter("dose;response\n0,1;4,9\n1;8,7")).toBe(";");
+    expect(sniffDelimiter("dose\tresponse\n0,1\t4,9")).toBe("\t");
   });
 });
 
@@ -65,6 +75,71 @@ describe("quoted-field parsing", () => {
     const parsed = parseDelimitedText("1;2,3\n4;5,6", ",");
     expect(parsed.delimiter).toBe(",");
     expect(parsed.rows).toEqual([["1;2", "3"], ["4;5", "6"]]);
+  });
+
+  it("strips a leading BOM from the first header", () => {
+    const parsed = parseDelimitedText("\uFEFFdose,response\r\n0,4.9\r\n");
+    expect(parsed.headers).toEqual(["dose", "response"]);
+    expect(parsed.rows).toEqual([["0", "4.9"]]);
+  });
+
+  it("does not let an explicit comma override reinterpret decimal commas", () => {
+    // A comma-delimited file with decimal commas is ambiguous; an explicit
+    // comma override must keep the user's chosen field split rather than
+    // silently reinterpreting it.
+    const parsed = parseDelimitedText("1,5;2,5\n3,5;4,5", ",");
+    expect(parsed.delimiter).toBe(",");
+    expect(parsed.decimalComma).toBe(false);
+    expect(parsed.rows).toEqual([
+      ["1", "5;2", "5"],
+      ["3", "5;4", "5"],
+    ]);
+    const sheet = buildDataSheet(parsed, {
+      title: "Explicit",
+      tableKind: "column",
+    });
+    expect(sheet.columns[1]?.values).toEqual(["5;2", "5;4"]);
+  });
+});
+
+describe("decimal-comma imports", () => {
+  it("treats commas as decimal separators when the field delimiter is not comma", () => {
+    const parsed = parseDelimitedText("dose;response\n0,1;4,9\n1;8,7");
+    expect(parsed.delimiter).toBe(";");
+    expect(parsed.decimalComma).toBe(true);
+    expect(parsed.headers).toEqual(["dose", "response"]);
+    expect(parsed.rows).toEqual([
+      ["0,1", "4,9"],
+      ["1", "8,7"],
+    ]);
+
+    const sheet = buildDataSheet(parsed, {
+      title: "European",
+      tableKind: "column",
+    });
+    expect(sheet.columns.map((column) => column.kind)).toEqual(["y", "y"]);
+    expect(sheet.columns[0]?.values).toEqual([0.1, 1]);
+    expect(sheet.columns[1]?.values).toEqual([4.9, 8.7]);
+  });
+
+  it("keeps a single-column decimal-comma file in one column", () => {
+    const parsed = parseDelimitedText("value\n12,3\n4,5\n0,75");
+    expect(parsed.headers).toEqual(["value"]);
+    expect(parsed.rows).toEqual([["12,3"], ["4,5"], ["0,75"]]);
+
+    const sheet = buildDataSheet(parsed, {
+      title: "Single",
+      tableKind: "column",
+    });
+    expect(sheet.columns).toHaveLength(1);
+    expect(sheet.columns[0]?.kind).toBe("y");
+    expect(sheet.columns[0]?.values).toEqual([12.3, 4.5, 0.75]);
+  });
+
+  it("never treats a decimal comma as numeric for a comma-delimited file", () => {
+    expect(isNumericText("12,3")).toBe(false);
+    expect(inferColumnKinds([["12,3"]], false)).toEqual(["label"]);
+    expect(inferColumnKinds([["12,3"]], false, true)).toEqual(["y"]);
   });
 });
 
@@ -195,6 +270,51 @@ describe("buildDataSheet", () => {
       "label",
     ]);
     expect(sheet.columns[2]?.values).toEqual(["DrugA", "DrugA"]);
+  });
+
+  it("imports missing-value markers as nulls and keeps numeric kinds", () => {
+    expect(isMissingText("NA")).toBe(true);
+    expect(isMissingText(" nan ")).toBe(true);
+    expect(isMissingText("N/A")).toBe(true);
+    expect(isMissingText("-")).toBe(true);
+    expect(isMissingText("0")).toBe(false);
+
+    const sheet = buildDataSheet(
+      parseDelimitedText("group,value\nA,1\nB,\nC,NA\nD,NaN\nE,-\nF,3"),
+      { title: "Missing", tableKind: "column" },
+    );
+    expect(sheet.columns.map((column) => column.kind)).toEqual(["label", "y"]);
+    expect(sheet.columns[1]?.values).toEqual([1, null, null, null, null, 3]);
+  });
+
+  it("makes duplicate column titles unique, keeping the first unchanged", () => {
+    const sheet = buildDataSheet(
+      parseDelimitedText("dose,dose,dose,response\n1,2,3,4"),
+      { title: "Duplicates", tableKind: "column" },
+    );
+    expect(sheet.columns.map((column) => column.title)).toEqual([
+      "dose",
+      "dose (2)",
+      "dose (3)",
+      "response",
+    ]);
+    expect(sheet.columns.map((column) => column.values)).toEqual([
+      [1],
+      [2],
+      [3],
+      [4],
+    ]);
+  });
+
+  it("dedupes generated Column N titles against explicit headers", () => {
+    const sheet = buildDataSheet(
+      parseDelimitedText(",Column 1\n1,2"),
+      { title: "Fallback collision", tableKind: "column" },
+    );
+    expect(sheet.columns.map((column) => column.title)).toEqual([
+      "Column 1",
+      "Column 1 (2)",
+    ]);
   });
 });
 

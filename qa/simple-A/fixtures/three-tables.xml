@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Document xmlns="urn:example:table">
+  <Table>
+    <Title>Baseline</Title>
+    <Column>
+      <Title>Control</Title>
+      <d>1</d>
+      <d>2</d>
+    </Column>
+    <Column>
+      <Title>Notes</Title>
+      <d>first</d>
+      <d>second</d>
+    </Column>
+  </Table>
+  <Table>
+    <Title>Dose response</Title>
+    <Column>
+      <Title>X</Title>
+      <d>0</d>
+      <d>0.5</d>
+      <d>1</d>
+    </Column>
+    <Column>
+      <Title>Response</Title>
+      <d>4.9</d>
+      <d>6.2</d>
+      <d>8.7</d>
+    </Column>
+  </Table>
+  <Table>
+    <Title>Summary</Title>
+    <Column>
+      <Title>Count</Title>
+      <d>12</d>
+      <d>15</d>
+    </Column>
+  </Table>
+</Document>

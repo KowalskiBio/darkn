@@ -4,26 +4,26 @@ Verdicts: PENDING -> FAIL -> FIXED / GAP-DOCUMENTED / PASS. Updated continuously
 
 | ID | Suite | Area | Workflow | Verdict | Evidence |
 |---|---|---|---|---|---|
-| S001 | simple | A. Import & table creation | CSV with semicolon delimiters (European locale) | PENDING | — |
-| S002 | simple | A. Import & table creation | CSV with decimal commas (12,3) — silent-corruption trap | PENDING | — |
-| S003 | simple | A. Import & table creation | CSV with quoted fields containing commas + embedded newlines | PENDING | — |
-| S004 | simple | A. Import & table creation | CSV with BOM + CRLF line endings | PENDING | — |
-| S005 | simple | A. Import & table creation | CSV with 10,000 rows — grid + analysis performance | PENDING | — |
-| S006 | simple | A. Import & table creation | CSV with a single column only | PENDING | — |
-| S007 | simple | A. Import & table creation | CSV that is header-only (zero data rows) | PENDING | — |
-| S008 | simple | A. Import & table creation | Mixed numeric/text column (12, NA, 14) | PENDING | — |
-| S009 | simple | A. Import & table creation | Missing-value zoo: empty, NA, NaN, - in one column | PENDING | — |
-| S010 | simple | A. Import & table creation | XLSX multi-sheet workbook -> import sheet 2 only | PENDING | — |
-| S011 | simple | A. Import & table creation | XLSX with a date column (UTC-shift verification) | PENDING | — |
-| S012 | simple | A. Import & table creation | XLSX with merged cells | PENDING | — |
-| S013 | simple | A. Import & table creation | XLSX with formulas (must import values, not formulas) | PENDING | — |
-| S014 | simple | A. Import & table creation | XML with replicate subcolumns -> flattened | PENDING | — |
-| S015 | simple | A. Import & table creation | XML with replicate subcolumns -> aggregated mean+/-SD | PENDING | — |
-| S016 | simple | A. Import & table creation | XML with 3 tables -> import only the middle one | PENDING | — |
-| S017 | simple | A. Import & table creation | Clipboard paste: tab-separated spreadsheet block | PENDING | — |
-| S018 | simple | A. Import & table creation | Clipboard paste with trailing newline + interior blank rows | PENDING | — |
-| S019 | simple | A. Import & table creation | Re-import the same file -> duplicate sheet titles | PENDING | — |
-| S020 | simple | A. Import & table creation | Import with duplicate column titles -> downstream role pickers | PENDING | — |
+| S001 | simple | A. Import & table creation | CSV with semicolon delimiters (European locale) | PASS | findings-simple-A.md |
+| S002 | simple | A. Import & table creation | CSV with decimal commas (12,3) — silent-corruption trap | FIXED | findings-simple-A.md |
+| S003 | simple | A. Import & table creation | CSV with quoted fields containing commas + embedded newlines | PASS | findings-simple-A.md |
+| S004 | simple | A. Import & table creation | CSV with BOM + CRLF line endings | PASS | findings-simple-A.md |
+| S005 | simple | A. Import & table creation | CSV with 10,000 rows — grid + analysis performance | PASS | findings-simple-A.md |
+| S006 | simple | A. Import & table creation | CSV with a single column only | FIXED | findings-simple-A.md |
+| S007 | simple | A. Import & table creation | CSV that is header-only (zero data rows) | FIXED | findings-simple-A.md |
+| S008 | simple | A. Import & table creation | Mixed numeric/text column (12, NA, 14) | FIXED | findings-simple-A.md |
+| S009 | simple | A. Import & table creation | Missing-value zoo: empty, NA, NaN, - in one column | FIXED | findings-simple-A.md |
+| S010 | simple | A. Import & table creation | XLSX multi-sheet workbook -> import sheet 2 only | FIXED | findings-simple-A.md |
+| S011 | simple | A. Import & table creation | XLSX with a date column (UTC-shift verification) | FIXED | findings-simple-A.md |
+| S012 | simple | A. Import & table creation | XLSX with merged cells | PASS | findings-simple-A.md |
+| S013 | simple | A. Import & table creation | XLSX with formulas (must import values, not formulas) | PASS | findings-simple-A.md |
+| S014 | simple | A. Import & table creation | XML with replicate subcolumns -> flattened | PASS | findings-simple-A.md |
+| S015 | simple | A. Import & table creation | XML with replicate subcolumns -> aggregated mean+/-SD | PASS | findings-simple-A.md |
+| S016 | simple | A. Import & table creation | XML with 3 tables -> import only the middle one | PASS | findings-simple-A.md |
+| S017 | simple | A. Import & table creation | Clipboard paste: tab-separated spreadsheet block | GAP-DOCUMENTED | findings-simple-A.md |
+| S018 | simple | A. Import & table creation | Clipboard paste with trailing newline + interior blank rows | GAP-DOCUMENTED | findings-simple-A.md |
+| S019 | simple | A. Import & table creation | Re-import the same file -> duplicate sheet titles | GAP-DOCUMENTED | findings-simple-A.md |
+| S020 | simple | A. Import & table creation | Import with duplicate column titles -> downstream role pickers | PASS | findings-simple-A.md |
 | S021 | simple | B. Editing & table ops | Type text into a numeric Y column | FIXED | batchB.test.ts — override deletes derivedFrom, keeps value |
 | S022 | simple | B. Editing & table ops | Edit source cell -> derived recomputes -> linked results go stale -> refresh | PASS | findings-simple-B.md |
 | S023 | simple | B. Editing & table ops | Derived log10 over values containing 0 and negatives | PASS | findings-simple-B.md |
@@ -39,31 +39,31 @@ Verdicts: PENDING -> FAIL -> FIXED / GAP-DOCUMENTED / PASS. Updated continuously
 | S033 | simple | B. Editing & table ops | Redo immediately after a recompute lands | PASS | findings-simple-B.md |
 | S034 | simple | B. Editing & table ops | Duplicate a Results sheet, then edit the original's source | PASS | findings-simple-B.md |
 | S035 | simple | B. Editing & table ops | Reorder sheets after building dependencies | PASS | findings-simple-B.md |
-| S036 | simple | C. Statistical edge cases | Unpaired t-test with a 1-value group | PENDING | — |
-| S037 | simple | C. Statistical edge cases | Unpaired t-test with 3 vs 20 subjects | PENDING | — |
-| S038 | simple | C. Statistical edge cases | t-test where every value is identical (zero variance) | PENDING | — |
-| S039 | simple | C. Statistical edge cases | Paired test with unequal lengths | PENDING | — |
-| S040 | simple | C. Statistical edge cases | Wilcoxon with all ties | PENDING | — |
-| S041 | simple | C. Statistical edge cases | One-way ANOVA with only 2 groups | PENDING | — |
-| S042 | simple | C. Statistical edge cases | ANOVA with an empty group | PENDING | — |
-| S043 | simple | C. Statistical edge cases | Two-way ANOVA unbalanced design | PENDING | — |
-| S044 | simple | C. Statistical edge cases | Two-way with replication but missing cells | PENDING | — |
-| S045 | simple | C. Statistical edge cases | Repeated-measures with a subject missing one timepoint | PENDING | — |
-| S046 | simple | C. Statistical edge cases | Friedman with missing values | PENDING | — |
-| S047 | simple | C. Statistical edge cases | Linear regression with n=2 (saturated, zero residual df) | PENDING | — |
-| S048 | simple | C. Statistical edge cases | Regression with constant X | PENDING | — |
-| S049 | simple | C. Statistical edge cases | Regression with a single leverage-1 outlier | PENDING | — |
-| S050 | simple | C. Statistical edge cases | Degree-4 polynomial on exactly 5 points | PENDING | — |
-| S051 | simple | C. Statistical edge cases | Weighted regression containing a zero weight | PENDING | — |
-| S052 | simple | C. Statistical edge cases | 4PL on decreasing data (top/bottom swap) | PENDING | — |
-| S053 | simple | C. Statistical edge cases | 4PL containing x=0 (log-domain trap) | PENDING | — |
-| S054 | simple | C. Statistical edge cases | customFit with unidentifiable parameters | PENDING | — |
-| S055 | simple | C. Statistical edge cases | Cox with everything censored | PENDING | — |
-| S056 | simple | C. Statistical edge cases | Cox with simultaneous events | PENDING | — |
-| S057 | simple | C. Statistical edge cases | Kaplan-Meier with a 1-subject group | PENDING | — |
-| S058 | simple | C. Statistical edge cases | Contingency with a zero margin row/column | PENDING | — |
-| S059 | simple | C. Statistical edge cases | Fisher exact on tiny counts (n<20) | PENDING | — |
-| S060 | simple | C. Statistical edge cases | ROC where all values are identical | PENDING | — |
+| S036 | simple | C. Statistical edge cases | Unpaired t-test with a 1-value group | PASS | findings-simple-C.md |
+| S037 | simple | C. Statistical edge cases | Unpaired t-test with 3 vs 20 subjects | PASS | findings-simple-C.md |
+| S038 | simple | C. Statistical edge cases | t-test where every value is identical (zero variance) | PASS | findings-simple-C.md |
+| S039 | simple | C. Statistical edge cases | Paired test with unequal lengths | PASS | findings-simple-C.md |
+| S040 | simple | C. Statistical edge cases | Wilcoxon with all ties | PASS | findings-simple-C.md |
+| S041 | simple | C. Statistical edge cases | One-way ANOVA with only 2 groups | PASS | findings-simple-C.md |
+| S042 | simple | C. Statistical edge cases | ANOVA with an empty group | PASS | findings-simple-C.md |
+| S043 | simple | C. Statistical edge cases | Two-way ANOVA unbalanced design | FIXED | findings-simple-C.md |
+| S044 | simple | C. Statistical edge cases | Two-way with replication but missing cells | FIXED | findings-simple-C.md |
+| S045 | simple | C. Statistical edge cases | Repeated-measures with a subject missing one timepoint | FIXED | findings-simple-C.md |
+| S046 | simple | C. Statistical edge cases | Friedman with missing values | GAP-DOCUMENTED | findings-simple-C.md |
+| S047 | simple | C. Statistical edge cases | Linear regression with n=2 (saturated, zero residual df) | GAP-DOCUMENTED | findings-simple-C.md |
+| S048 | simple | C. Statistical edge cases | Regression with constant X | PASS | findings-simple-C.md |
+| S049 | simple | C. Statistical edge cases | Regression with a single leverage-1 outlier | PASS | findings-simple-C.md |
+| S050 | simple | C. Statistical edge cases | Degree-4 polynomial on exactly 5 points | FIXED | findings-simple-C.md |
+| S051 | simple | C. Statistical edge cases | Weighted regression containing a zero weight | GAP-DOCUMENTED | findings-simple-C.md |
+| S052 | simple | C. Statistical edge cases | 4PL on decreasing data (top/bottom swap) | FIXED | findings-simple-C.md |
+| S053 | simple | C. Statistical edge cases | 4PL containing x=0 (log-domain trap) | FIXED | findings-simple-C.md |
+| S054 | simple | C. Statistical edge cases | customFit with unidentifiable parameters | PASS | findings-simple-C.md |
+| S055 | simple | C. Statistical edge cases | Cox with everything censored | FIXED | findings-simple-C.md |
+| S056 | simple | C. Statistical edge cases | Cox with simultaneous events | PASS | findings-simple-C.md |
+| S057 | simple | C. Statistical edge cases | Kaplan-Meier with a 1-subject group | FIXED | findings-simple-C.md |
+| S058 | simple | C. Statistical edge cases | Contingency with a zero margin row/column | FIXED | findings-simple-C.md |
+| S059 | simple | C. Statistical edge cases | Fisher exact on tiny counts (n<20) | FIXED | findings-simple-C.md |
+| S060 | simple | C. Statistical edge cases | ROC where all values are identical | PASS | findings-simple-C.md |
 | S061 | simple | D. Results, chaining & recompute | Chain normality on residuals -> then edit the source data -> re-snapshot? | FIXED | findings-simple-D.md |
 | S062 | simple | D. Results, chaining & recompute | Chain fitted-vs-residuals, then change the fit's polynomial degree | FIXED | findings-simple-D.md |
 | S063 | simple | D. Results, chaining & recompute | Delete the source Results sheet of a chained result | FIXED | findings-simple-D.md |

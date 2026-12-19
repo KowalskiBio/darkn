@@ -6,10 +6,12 @@
  *
  * Workbook notes:
  * - SheetJS reads the file in the browser; no worker is needed.
- * - Dates are read as raw Date values (cellDates) and formatted explicitly as
- *   ISO date/date-time strings, while numeric cells stay numeric.
- * - Merged cells keep the top-left value; the remaining cells in the merged
- *   range stay empty (SheetJS stores the value only in the anchor cell).
+ * - Date-formatted cells stay numeric serials during the read and are
+ *   converted to ISO date/date-time text straight from the serial, so the
+ *   result is identical in every time zone (no UTC shift). Both the 1900
+ *   and 1904 workbook date systems are honored. Numeric cells stay numeric,
+ *   formula cells keep their cached values, and merged ranges keep the
+ *   top-left value (the remaining cells of the range stay empty).
  *
  * XML table notes:
  * - Generic structure only: <Table> elements containing <Column> elements,
@@ -58,34 +60,120 @@ function pad2(value: number): string {
 }
 
 /**
- * Format a Date read from a spreadsheet without going through UTC, which
- * could shift the calendar day in local time zones. Date-only cells become
- * YYYY-MM-DD; cells with a time component become local ISO date-time text.
+ * Format spreadsheet date parts without going through JS Date or UTC.
+ * Date-only values become YYYY-MM-DD; values with a time component become
+ * local ISO date-time text. This is the single source of workbook date
+ * formatting so the calendar day can never shift between time zones.
  */
-function formatWorkbookDate(value: Date): string {
-  const date = `${value.getFullYear()}-${pad2(value.getMonth() + 1)}-${pad2(
-    value.getDate(),
-  )}`;
-  const milliseconds = value.getMilliseconds();
+function formatDateParts(
+  year: number,
+  month: number,
+  day: number,
+  hours: number,
+  minutes: number,
+  seconds: number,
+  fraction = 0,
+): string {
+  const date = `${year}-${pad2(month)}-${pad2(day)}`;
+  let milliseconds = Math.round(fraction * 1000);
+  let carriedSeconds = seconds;
+  if (milliseconds >= 1000) {
+    milliseconds -= 1000;
+    carriedSeconds += 1;
+  }
   const hasTime =
-    value.getHours() !== 0 ||
-    value.getMinutes() !== 0 ||
-    value.getSeconds() !== 0 ||
+    hours !== 0 ||
+    minutes !== 0 ||
+    carriedSeconds !== 0 ||
     milliseconds !== 0;
   if (!hasTime) {
     return date;
   }
-  const time = `${date}T${pad2(value.getHours())}:${pad2(
-    value.getMinutes(),
-  )}:${pad2(value.getSeconds())}`;
+  const time = `${date}T${pad2(hours)}:${pad2(minutes)}:${pad2(carriedSeconds)}`;
   return milliseconds === 0
     ? time
     : `${time}.${String(milliseconds).padStart(3, "0")}`;
 }
 
-function workbookCellText(value: unknown): string {
+/**
+ * Format a Date read from a spreadsheet without going through UTC, which
+ * could shift the calendar day in local time zones. Date-only cells become
+ * YYYY-MM-DD; cells with a time component become local ISO date-time text.
+ */
+function formatWorkbookDate(value: Date): string {
+  return formatDateParts(
+    value.getFullYear(),
+    value.getMonth() + 1,
+    value.getDate(),
+    value.getHours(),
+    value.getMinutes(),
+    value.getSeconds(),
+    value.getMilliseconds() / 1000,
+  );
+}
+
+/** Shape returned by XLSX.SSF.parse_date_code (SSF is typed `any`). */
+interface SerialDateParts {
+  y: number;
+  m: number;
+  d: number;
+  H: number;
+  M: number;
+  S: number;
+  u?: number;
+}
+
+/**
+ * Convert an Excel date serial to ISO text exactly, bypassing JS Date
+ * entirely: `parse_date_code` works on the serial, so no host time zone —
+ * and none of SheetJS's Date rounding artifacts — can shift the value.
+ */
+function formatSerialDate(serial: number, date1904: boolean): string {
+  const parts = XLSX.SSF.parse_date_code(serial, { date1904 }) as
+    | SerialDateParts
+    | undefined
+    | null;
+  if (parts === undefined || parts === null) {
+    return "";
+  }
+  return formatDateParts(
+    parts.y,
+    parts.m,
+    parts.d,
+    parts.H,
+    parts.M,
+    parts.S,
+    parts.u ?? 0,
+  );
+}
+
+/** True when the cell's number format is a date/time format. */
+function formatIsDate(format: string | number | undefined): boolean {
+  if (format === undefined) {
+    return false;
+  }
+  if (typeof format === "number") {
+    const table = XLSX.SSF.get_table?.() as Record<number, string> | undefined;
+    const resolved = table?.[format];
+    if (typeof resolved === "string") {
+      return XLSX.SSF.is_date(resolved) as boolean;
+    }
+    // Built-in date/time format ids (14–22 dates, 45–47 durations).
+    return (format >= 14 && format <= 22) || (format >= 45 && format <= 47);
+  }
+  return XLSX.SSF.is_date(format) as boolean;
+}
+
+function worksheetCellText(
+  value: unknown,
+  isDate: boolean,
+  date1904: boolean,
+): string {
   if (value === null || value === undefined) {
     return "";
+  }
+  if (isDate && typeof value === "number" && Number.isFinite(value)) {
+    return formatSerialDate(value, date1904);
   }
   if (value instanceof Date) {
     return formatWorkbookDate(value);
@@ -99,21 +187,91 @@ function workbookCellText(value: unknown): string {
   return String(value);
 }
 
-function parseWorksheet(sheet: XLSX.WorkSheet | undefined, title: string): ParsedTable {
+/**
+ * Read a worksheet as a rectangular grid of raw cell values plus a parallel
+ * grid marking which cells are date-formatted. Mirrors the previous
+ * sheet_to_json call (header:1, raw:true, defval:null, blankrows:false):
+ * missing cells become null and fully empty rows are skipped.
+ */
+interface WorksheetGrid {
+  values: unknown[][];
+  dateCells: boolean[][];
+}
+
+function readWorksheetGrid(
+  sheet: XLSX.WorkSheet | undefined,
+): WorksheetGrid {
   if (sheet === undefined || sheet["!ref"] === undefined) {
+    return { values: [], dateCells: [] };
+  }
+  const range = XLSX.utils.decode_range(sheet["!ref"]);
+  const dense = Array.isArray(sheet) as unknown as boolean;
+  const sparse = sheet as Record<string, XLSX.CellObject>;
+  const denseRows = sheet as unknown as unknown[][];
+  const values: unknown[][] = [];
+  const dateCells: boolean[][] = [];
+  for (let row = range.s.r; row <= range.e.r; row += 1) {
+    const valuesRow: unknown[] = [];
+    const dateRow: boolean[] = [];
+    let isEmpty = true;
+    for (let column = range.s.c; column <= range.e.c; column += 1) {
+      const cell = (
+        dense
+          ? denseRows[row]?.[column]
+          : sparse[XLSX.utils.encode_cell({ r: row, c: column })]
+      ) as XLSX.CellObject | undefined;
+      let value: unknown = null;
+      let isDate = false;
+      if (cell !== undefined && cell.t !== "z") {
+        if (cell.t === "e") {
+          // Error cells import as empty, matching the old defval behavior.
+          value = null;
+        } else {
+          value = cell.v;
+          if (cell.t === "d") {
+            isDate = true;
+          } else if (
+            cell.t === "n" &&
+            typeof value === "number" &&
+            formatIsDate(cell.z)
+          ) {
+            isDate = true;
+          }
+        }
+      }
+      if (value !== null && value !== undefined) {
+        isEmpty = false;
+      }
+      valuesRow.push(value);
+      dateRow.push(isDate);
+    }
+    if (!isEmpty) {
+      values.push(valuesRow);
+      dateCells.push(dateRow);
+    }
+  }
+  return { values, dateCells };
+}
+
+function parseWorksheet(
+  sheet: XLSX.WorkSheet | undefined,
+  title: string,
+  date1904: boolean,
+): ParsedTable {
+  const grid = readWorksheetGrid(sheet);
+  if (grid.values.length === 0) {
     return { delimiter: ",", hasHeader: false, headers: null, rows: [], title };
   }
 
-  // raw:true keeps numbers numeric and Date objects as Dates; defval:null
-  // leaves merged-range non-anchor cells empty; blankrows:false matches the
-  // CSV path's treatment of blank lines.
-  const matrix = XLSX.utils.sheet_to_json<unknown[]>(sheet, {
-    header: 1,
-    raw: true,
-    defval: null,
-    blankrows: false,
-  });
-  const rows = matrix.map((row) => row.map(workbookCellText));
+  const rows = grid.values.map((row, rowIndex) =>
+    row.map((value, columnIndex) =>
+      worksheetCellText(
+        value,
+        grid.dateCells[rowIndex]?.[columnIndex] === true,
+        date1904,
+      ),
+    ),
+  );
   const hasHeader = detectHeader(rows);
   if (hasHeader) {
     const [headerRow = [], ...dataRows] = rows;
@@ -132,15 +290,23 @@ function parseWorksheet(sheet: XLSX.WorkSheet | undefined, title: string): Parse
  * Parse every worksheet in an .xlsx/.xls file. Sheet order matches the
  * workbook; each sheet carries its name in `title` for the dialog chooser.
  */
-export function parseWorkbook(text: ArrayBuffer | string): ParsedTable[] {
+export function parseWorkbook(text: ArrayBuffer | Uint8Array | string): ParsedTable[] {
   const workbook = XLSX.read(text, {
     type: typeof text === "string" ? "binary" : "array",
-    cellDates: true,
+    // Dates stay numeric serials; formatSerialDate converts them exactly
+    // below. Letting SheetJS build JS Dates (cellDates) applies the host
+    // time zone with second-level rounding artifacts, which can shift the
+    // imported value (the UTC-shift trap).
+    cellDates: false,
+    // Needed to tell date-formatted cells apart from plain numbers.
+    cellNF: true,
   });
+  const date1904 = workbook.Workbook?.WBProps?.date1904 === true;
   return workbook.SheetNames.map((sheetName, index) =>
     parseWorksheet(
       workbook.Sheets[sheetName],
       sheetName.trim() !== "" ? sheetName : `Sheet ${index + 1}`,
+      date1904,
     ),
   );
 }

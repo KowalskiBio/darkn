@@ -1272,27 +1272,33 @@ run_test("nlreg twoPhaseDecay", {
 # Non-base package guards -----------------------------------------------------
 run_test("optional package guards", {
   original_require_namespace <- requireNamespace
-  assign("requireNamespace", function(package, ...) {
-    if (identical(package, "lme4") || identical(package, "survival")) {
-      FALSE
-    } else {
-      original_require_namespace(package, ...)
-    }
-  }, envir = .GlobalEnv)
-  on.exit(assign("requireNamespace", original_require_namespace,
-                 envir = .GlobalEnv), add = TRUE)
-  err_mixed <- tryCatch({
-    dispatch("mixedModel", list())
-    NULL
-  }, error = function(e) e)
-  assert_true(!is.null(err_mixed) && grepl("lme4", conditionMessage(err_mixed)),
-              "mixedModel missing-lme4 error")
-  err_cox <- tryCatch({
-    dispatch("cox", list())
-    NULL
-  }, error = function(e) e)
-  assert_true(!is.null(err_cox) && grepl("survival", conditionMessage(err_cox)),
-              "cox missing-survival error")
+  # on.exit() does not run when the test expression is force()d inside
+  # run_test(), so isolate the mock in a real function call. Without this the
+  # mocked requireNamespace leaked into every later test in the file.
+  with_missing_packages <- function() {
+    assign("requireNamespace", function(package, ...) {
+      if (identical(package, "lme4") || identical(package, "survival")) {
+        FALSE
+      } else {
+        original_require_namespace(package, ...)
+      }
+    }, envir = .GlobalEnv)
+    on.exit(assign("requireNamespace", original_require_namespace,
+                   envir = .GlobalEnv), add = TRUE)
+    err_mixed <- tryCatch({
+      dispatch("mixedModel", list())
+      NULL
+    }, error = function(e) e)
+    assert_true(!is.null(err_mixed) && grepl("lme4", conditionMessage(err_mixed)),
+                "mixedModel missing-lme4 error")
+    err_cox <- tryCatch({
+      dispatch("cox", list())
+      NULL
+    }, error = function(e) e)
+    assert_true(!is.null(err_cox) && grepl("survival", conditionMessage(err_cox)),
+                "cox missing-survival error")
+  }
+  with_missing_packages()
 })
 
 # blandAltman -----------------------------------------------------------------
@@ -2341,6 +2347,249 @@ run_test("chain parameter aliases", {
   sign_a <- dispatch("signTest", list(a = c(1, 2, 3, 4, 5), mu = 3))
   assert_close(sign_values$p, sign_a$p, "signTest values alias")
   assert_close(sign_values$nUsed, sign_a$nUsed, "signTest nUsed alias")
+})
+
+# Batch C regressions (qa/simple-C) -------------------------------------------
+# Statistical edge cases from workflows S036-S060: degenerate inputs must fail
+# gracefully (or carry an explanatory note) and every surviving number must
+# match the base R / survival reference.
+
+run_test("batch C wilcoxon all ties", {
+  ref <- suppressWarnings(wilcox.test(rep(2, 4), rep(2, 5)))
+  res <- dispatch("wilcoxonRankSum", list(a = rep(2, 4), b = rep(2, 5)))
+  assert_close(res$u, unname(ref$statistic), "all-ties U")
+  assert_close(res$w, unname(ref$statistic) + 4 * 5 / 2, "all-ties rank sum")
+  assert_close(res$p, unname(ref$p.value), "all-ties p")
+  ref2 <- suppressWarnings(wilcox.test(c(1, 2, 3, 4), c(1, 2, 3, 4), paired = TRUE))
+  res2 <- dispatch("wilcoxonSigned", list(a = c(1, 2, 3, 4), b = c(1, 2, 3, 4)))
+  assert_close(res2$v, unname(ref2$statistic), "all-ties V")
+  assert_close(res2$p, unname(ref2$p.value), "all-ties signed p")
+})
+
+run_test("batch C anovaTwo missing cell", {
+  y <- 1:9
+  a <- c(rep("lo", 3), rep("hi", 6))
+  b <- c(rep("ctrl", 6), rep("trt", 3))
+  res <- dispatch("anovaTwo", list(values = y, factorA = a, factorB = b))
+  tab <- anova(aov(y ~ factor(a) + factor(b)))
+  assert_chr(vapply(res$rows, function(z) as.character(z$source), character(1)),
+             c("A", "B", "Residuals"), "missing-cell row sources")
+  assert_close(res$rows[[1]]$ss, unname(tab[1, "Sum Sq"]), "missing-cell A SS")
+  assert_close(res$rows[[2]]$ss, unname(tab[2, "Sum Sq"]), "missing-cell B SS")
+  assert_close(res$rows[[3]]$ss, unname(tab[3, "Sum Sq"]), "missing-cell residual SS")
+  assert_close(res$rows[[3]]$df, unname(tab[3, "Df"]), "missing-cell residual df")
+  assert_true(!is.null(res$note) && grepl("cells are empty", as.character(res$note)),
+              "missing-cell note")
+  res_add <- dispatch("anovaTwo", list(values = y, factorA = a, factorB = b,
+                                       replication = "none"))
+  assert_true(is.null(res_add$note), "explicit additive fit has no note")
+  assert_close(res_add$rows[[3]]$ss, unname(tab[3, "Sum Sq"]),
+               "additive residual SS matches")
+})
+
+run_test("batch C repeated measures excluded subject", {
+  groups <- list(
+    list(name = "T1", values = c(5.1, 4.8, 5.5, 4.9, 5.2, 5.0)),
+    list(name = "T2", values = c(6.0, 5.9, 6.4, 6.1, 6.3, NA)),
+    list(name = "T3", values = c(7.2, 7.0, 7.5, 7.1, 7.4, 7.3))
+  )
+  subjects <- paste0("S", 1:6)
+  res <- dispatch("anovaRepeated", list(groups = groups, subjectIds = subjects))
+  wide <- cbind(groups[[1]]$values[1:5], groups[[2]]$values[1:5],
+                groups[[3]]$values[1:5])
+  long <- data.frame(
+    value = as.numeric(t(wide)),
+    measure = factor(rep(c("T1", "T2", "T3"), times = 5),
+                     levels = c("T1", "T2", "T3")),
+    subject = factor(rep(subjects[1:5], each = 3), levels = subjects[1:5])
+  )
+  ref <- summary(aov(value ~ measure + Error(subject / measure), data = long))
+  within_tab <- NULL
+  for (stratum in ref) for (tab in stratum) {
+    if ("measure" %in% trimws(rownames(tab))) within_tab <- tab
+  }
+  f_row <- match("measure", trimws(rownames(within_tab)))
+  r_row <- match("Residuals", trimws(rownames(within_tab)))
+  assert_close(res$f, unname(within_tab[f_row, "F value"]), "repeated F on complete subjects")
+  assert_close(res$df1, unname(within_tab[f_row, "Df"]), "repeated df1")
+  assert_close(res$df2, unname(within_tab[r_row, "Df"]), "repeated df2")
+  assert_close(res$p, unname(within_tab[f_row, "Pr(>F)"]), "repeated p")
+  assert_close(res$table[[1]]$df, 4, "subject df excludes S6")
+  assert_true(!is.null(res$note) && grepl("S6", as.character(res$note)),
+              "excluded-subject note")
+  resf <- dispatch("friedman", list(groups = groups, subjectIds = subjects))
+  refw <- friedman.test(wide)
+  assert_close(resf$chi2, unname(refw$statistic), "friedman complete-block chi2")
+  assert_close(resf$p, unname(refw$p.value), "friedman complete-block p")
+  assert_close(resf$nSubjects, 5, "friedman subject count")
+  assert_true(!is.null(resf$note) && grepl("S6", as.character(resf$note)),
+              "friedman excluded-subject note")
+})
+
+run_test("batch C linreg saturated and leverage", {
+  # Degree-4 polynomial on exactly 5 points: exact fit, zero residual df, and
+  # no fabricated SE/t/p/CI.
+  res <- dispatch("linreg", list(x = 1:5, y = c(1, 4, 9, 16, 25), degree = 4))
+  ref <- lm(c(1, 4, 9, 16, 25) ~ poly(1:5, 4, raw = TRUE))
+  assert_close(vapply(res$coefTable, function(z) as.numeric(z$estimate), numeric(1)),
+               unname(coef(ref)), "saturated estimates")
+  assert_true(all(vapply(res$coefTable, function(z) is.na(as.numeric(z$se)),
+                         logical(1))), "saturated SEs undefined")
+  assert_close(res$df, 0, "saturated residual df")
+  assert_close(res$r2, 1, "saturated r2")
+  assert_true(is.na(as.numeric(res$p)) && is.na(as.numeric(res$f)),
+              "no fabricated overall F/p")
+  assert_true(length(res$curve$x) == 100, "saturated curve present")
+
+  # A leverage-1 observation is fitted exactly; its Cook's distance is
+  # undefined and must serialize as null/NA, not a number.
+  x <- c(0, rep(1, 5)); y <- c(100, 2.1, 1.9, 2.0, 2.2, 1.8)
+  res2 <- dispatch("linreg", list(x = x, y = y))
+  fit2 <- lm(y ~ x)
+  assert_close(res2$slope, unname(coef(fit2)[2L]), "leverage slope")
+  assert_close(res2$seSlope, unname(summary(fit2)$coefficients[2L, 2L]),
+               "leverage slope SE")
+  assert_close(res2$diagnostics$leverage, unname(hatvalues(fit2)), "leverage values")
+  assert_true(is.na(res2$diagnostics$cooksD[[1L]]), "leverage-1 Cook's D undefined")
+  assert_close(res2$diagnostics$cooksD[-1L], unname(cooks.distance(fit2))[-1L],
+               "remaining Cook's D")
+  assert_true(is.na(res2$diagnostics$stdResids[[1L]]), "leverage-1 stdResid undefined")
+})
+
+run_test("batch C nlreg fourPL log-dose note", {
+  ctrl <- nls.control(maxiter = 200, tol = 1e-6, minFactor = 1 / 2^20)
+  # Decreasing dose-response: the raw SSfpl self-start fails and the log10
+  # fallback wins, so the note must disclose the scale of xmid/scal.
+  x <- c(0.01, 0.03, 0.1, 0.3, 1, 3, 10)
+  y <- c(96, 94, 88, 72, 45, 18, 7)
+  res <- dispatch("nlreg", list(x = x, y = y, model = "fourPL", ciWidth = 95))
+  lx <- log10(x)
+  ref <- nls(y ~ SSfpl(lx, A, B, xmid, scal), control = ctrl)
+  assert_true(res$converged, "decreasing fourPL converged")
+  assert_close(vapply(res$params, function(z) as.numeric(z$estimate), numeric(1)),
+               unname(coef(ref)), "decreasing fourPL estimates", tol = 1e-4)
+  assert_close(res$fitted, unname(fitted(ref)), "decreasing fourPL fitted", tol = 1e-4)
+  assert_true(!is.null(res$note) &&
+                grepl("log10(dose) scale", as.character(res$note), fixed = TRUE),
+              "log-dose note on decreasing data")
+  # Zero dose: same fallback, same disclosure.
+  x0 <- c(0, 0.1, 0.3, 1, 3, 10, 30, 100)
+  y0 <- c(5, 5.4, 7, 15, 45, 78, 91, 95)
+  res0 <- dispatch("nlreg", list(x = x0, y = y0, model = "fourPL", ciWidth = 95))
+  lx0 <- log10(x0)
+  lx0[1L] <- log10(0.1) - 1
+  ref0 <- nls(y0 ~ SSfpl(lx0, A, B, xmid, scal), control = ctrl)
+  assert_close(vapply(res0$params, function(z) as.numeric(z$estimate), numeric(1)),
+               unname(coef(ref0)), "zero-dose fourPL estimates", tol = 1e-4)
+  assert_true(!is.null(res0$note), "zero-dose log-dose note")
+  # The ordinary raw-scale path must stay note-free.
+  x4 <- c(-2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10)
+  y4 <- c(1.1, 1.2, 1.1, 1.4, 2, 3.5, 5.2, 7, 8.3, 9.1, 9.4, 9.6, 9.5)
+  res4 <- dispatch("nlreg", list(x = x4, y = y4, model = "fourPL"))
+  assert_true(is.null(res4$note), "raw-scale fit has no log-dose note")
+})
+
+run_test("batch C contingency degenerate and small expected", {
+  zero_row <- matrix(c(0, 0, 10, 20), 2, byrow = TRUE)
+  assert_error(dispatch("contingency", list(matrix = zero_row)),
+               "margin is zero")
+  assert_error(dispatch("fisherRxC", list(matrix = zero_row)),
+               "margin is zero")
+  zero_col <- matrix(c(0, 10, 0, 20), 2, byrow = TRUE)
+  assert_error(dispatch("contingency", list(matrix = zero_col)),
+               "margin is zero")
+  assert_error(dispatch("fisherRxC", list(matrix = zero_col)),
+               "margin is zero")
+
+  # Tiny counts: Fisher numbers must match R exactly and the chi-square
+  # approximation must be flagged when expected counts drop below 5.
+  m <- matrix(c(1, 3, 5, 2), 2, byrow = TRUE)
+  res <- dispatch("contingency", list(matrix = m))
+  ct <- suppressWarnings(chisq.test(m))
+  ft <- fisher.test(m)
+  assert_close(res$chi2, unname(ct$statistic), "tiny-table chi2")
+  assert_close(res$p, unname(ct$p.value), "tiny-table chi2 p")
+  assert_true(!is.null(res$note) && grepl("below 5", as.character(res$note)),
+              "small-expected note")
+  res_f <- dispatch("fisherRxC", list(matrix = m))
+  assert_close(res_f$p, unname(ft$p.value), "tiny-table Fisher p")
+  assert_close(res_f$oddsRatio, unname(ft$estimate), "tiny-table odds ratio")
+  assert_close(c(res_f$ciLow, res_f$ciHigh), unname(ft$conf.int),
+               "tiny-table Fisher CI")
+})
+
+run_test("batch C cox degenerate and ties", {
+  suppressPackageStartupMessages(library(survival))
+  # All-censored data must be refused, not returned with NA coefficients.
+  err <- tryCatch({
+    dispatch("cox", list(time = c(5, 8, 12, 20, 30, 45),
+                         status = c(0, 0, 0, 0, 0, 0),
+                         groups = c("A", "A", "A", "B", "B", "B")))
+    NULL
+  }, error = function(e) e)
+  assert_true(!is.null(err) && grepl("no events", conditionMessage(err)),
+              "cox all-censored refusal")
+
+  # Simultaneous events: Efron tie handling must match coxph/survdiff.
+  time <- c(5, 5, 5, 8, 12, 12, 20, 20, 30, 45)
+  status <- c(1, 1, 1, 0, 1, 1, 1, 0, 1, 0)
+  groups <- c("A", "A", "B", "A", "B", "A", "B", "B", "A", "B")
+  res <- dispatch("cox", list(time = time, status = status, groups = groups))
+  d <- data.frame(time = time, status = status, group = factor(groups))
+  fit <- suppressWarnings(coxph(Surv(time, status) ~ group, data = d))
+  cf <- summary(fit)$coefficients
+  lr <- survdiff(Surv(time, status) ~ group, data = d)
+  assert_close(res$coefTable[[1]]$coef, unname(cf[1L, 1L]), "ties coef")
+  assert_close(res$coefTable[[1]]$expCoef, unname(cf[1L, 2L]), "ties HR")
+  assert_close(res$coefTable[[1]]$se, unname(cf[1L, 3L]), "ties SE")
+  assert_close(res$coefTable[[1]]$p, unname(cf[1L, 5L]), "ties p")
+  assert_close(res$concordance, unname(summary(fit)$concordance[["C"]]),
+               "ties concordance")
+  assert_close(res$nEvent, 7, "ties event count")
+  assert_close(res$logrankP,
+               pchisq(unname(lr$chisq), length(lr$n) - 1L, lower.tail = FALSE),
+               "ties log-rank p")
+})
+
+run_test("batch C survival one-subject group", {
+  suppressPackageStartupMessages(library(survival))
+  time <- c(10, 5, 8, 12, 15)
+  status <- c(1, 1, 0, 1, 1)
+  groups <- c("Solo", "A", "A", "A", "A")
+  res <- dispatch("survival", list(time = time, status = status, groups = groups))
+  d <- data.frame(time = time, status = status,
+                  group = factor(groups, levels = c("Solo", "A")))
+  sf <- survfit(Surv(time, status) ~ group, data = d)
+  ends <- cumsum(as.integer(sf$strata))
+  starts <- c(1L, head(ends, -1L) + 1L)
+  for (i in seq_along(sf$strata)) {
+    idx <- starts[i]:ends[i]
+    assert_close(res$curves[[i]]$times, unname(sf$time[idx]),
+                 paste("one-subject curve times", i))
+    assert_close(res$curves[[i]]$surv, unname(sf$surv[idx]),
+                 paste("one-subject curve surv", i))
+    assert_close(res$atRisk[[i]]$atRisk, unname(sf$n.risk[idx]),
+                 paste("one-subject at-risk", i))
+  }
+  assert_close(res$medians[[1]]$median, 10, "single-event median")
+  lr <- survdiff(Surv(time, status) ~ group, data = d)
+  assert_close(res$logrank$p,
+               pchisq(unname(lr$chisq), length(lr$n) - 1L, lower.tail = FALSE),
+               "one-subject log-rank p")
+})
+
+run_test("batch C roc degenerate marker", {
+  v <- rep(5, 10)
+  s <- c(rep(0, 5), rep(1, 5))
+  res <- dispatch("roc", list(values = v, status = s))
+  assert_close(res$auc, 0.5, "degenerate AUC (Mann-Whitney)")
+  q1 <- 0.5 / (2 - 0.5)
+  q2 <- 2 * 0.5^2 / (1 + 0.5)
+  se <- sqrt((0.5 * 0.5 + 4 * (q1 - 0.25) + 4 * (q2 - 0.25)) / 25)
+  assert_close(res$aucSe, se, "Hanley-McNeil SE on degenerate data")
+  assert_close(c(res$sensitivity, res$specificity), c(1, 0), "single operating point")
+  assert_close(res$threshold, 5, "degenerate threshold")
+  assert_true(length(res$curve) == 1L, "single curve point")
 })
 
 cat(sprintf("\n%d passed, %d failed\n", passes, failures))

@@ -96,6 +96,69 @@ describe("workbook import", () => {
     ]);
   });
 
+  it("converts date serials exactly, with no time-of-day on date-only cells", () => {
+    const workbook = XLSX.utils.book_new();
+    const sheet: XLSX.WorkSheet = {
+      A1: { t: "s", v: "day" },
+      B1: { t: "s", v: "recorded" },
+      A2: { t: "n", v: 45306, z: "yyyy-mm-dd" },
+      A3: { t: "n", v: 45307, z: "yyyy-mm-dd" },
+      B2: { t: "n", v: 45306 + 49530 / 86400, z: "yyyy-mm-dd hh:mm:ss" },
+      B3: { t: "n", v: 45307 + 1800 / 86400, z: "yyyy-mm-dd hh:mm:ss" },
+      "!ref": "A1:B3",
+    } as XLSX.WorkSheet;
+    XLSX.utils.book_append_sheet(workbook, sheet, "Serials");
+    const buffer = XLSX.write(workbook, {
+      type: "array",
+      bookType: "xlsx",
+    }) as ArrayBuffer;
+
+    const parsed = parseWorkbook(buffer)[0];
+    expect(parsed?.rows).toEqual([
+      ["2024-01-15", "2024-01-15T13:45:30"],
+      ["2024-01-16", "2024-01-16T00:30:00"],
+    ]);
+  });
+
+  it("honors the workbook's 1904 date system", () => {
+    const workbook = XLSX.utils.book_new();
+    workbook.Workbook = { WBProps: { date1904: true } };
+    const sheet: XLSX.WorkSheet = {
+      A1: { t: "s", v: "day" },
+      // 1904 system: serial 43844 = 2024-01-15 (1900 serial 45306 - 1462).
+      A2: { t: "n", v: 43844, z: "yyyy-mm-dd" },
+      "!ref": "A1:A2",
+    } as XLSX.WorkSheet;
+    XLSX.utils.book_append_sheet(workbook, sheet, "1904 dates");
+    const buffer = XLSX.write(workbook, {
+      type: "array",
+      bookType: "xlsx",
+    }) as ArrayBuffer;
+
+    const parsed = parseWorkbook(buffer)[0];
+    expect(parsed?.rows).toEqual([["2024-01-15"]]);
+  });
+
+  it("imports cached formula results instead of formula text", () => {
+    const workbook = XLSX.utils.book_new();
+    const sheet: XLSX.WorkSheet = {
+      A1: { t: "s", v: "value" },
+      B1: { t: "s", v: "doubled" },
+      A2: { t: "n", v: 21 },
+      B2: { t: "n", v: 42, f: "A2*2" },
+      "!ref": "A1:B2",
+    } as XLSX.WorkSheet;
+    XLSX.utils.book_append_sheet(workbook, sheet, "Formulas");
+    const buffer = XLSX.write(workbook, {
+      type: "array",
+      bookType: "xlsx",
+    }) as ArrayBuffer;
+
+    const parsed = parseWorkbook(buffer)[0];
+    expect(parsed?.rows).toEqual([["21", "42"]]);
+    expect(JSON.stringify(parsed?.rows)).not.toContain("A2*2");
+  });
+
   it("keeps the top-left value of merged cells", () => {
     const workbook = XLSX.utils.book_new();
     const worksheet = XLSX.utils.aoa_to_sheet([

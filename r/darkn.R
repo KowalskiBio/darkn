@@ -1152,6 +1152,17 @@ register_method("anovaTwo", function(params) {
   )
 
   result <- list(rows = rows, r2 = sc(r2), diagnostics = diagnostics)
+  if (use_interaction && length(observed_cells) <
+        nrow(cell_counts) * ncol(cell_counts)) {
+    result$note <- sc(sprintf(
+      paste(
+        "%d of %d A x B cells are empty; the interaction has fewer",
+        "estimable degrees of freedom than the full design and the",
+        "ANOVA table reports only the estimable contrasts."
+      ),
+      length(observed_cells), nrow(cell_counts) * ncol(cell_counts)
+    ))
+  }
   if (length(posthoc_rows) > 0) {
     result$posthoc <- posthoc_rows
     result$pAdj <- sc(p_adj)
@@ -1224,12 +1235,21 @@ register_method("linreg", function(params) {
   if (nrow(coefs) != degree + 1L || any(is.na(coefs[, 1L]))) {
     method_error(ctx, "could not estimate all polynomial coefficients")
   }
-  ci <- tryCatch(
-    stats::confint(fit, level = level),
-    error = function(err) NULL
-  )
+  ci <- NULL
+  if (df.residual(fit) > 0) {
+    ci <- tryCatch(
+      stats::confint(fit, level = level),
+      error = function(err) NULL
+    )
+  }
   if (is.null(ci)) {
-    crit <- stats::qt((1 + level) / 2, df = df.residual(fit))
+    # With zero residual degrees of freedom (e.g. a degree-k fit on exactly
+    # k+1 points) no finite critical value exists; report NA intervals.
+    crit <- if (df.residual(fit) > 0) {
+      stats::qt((1 + level) / 2, df = df.residual(fit))
+    } else {
+      NA_real_
+    }
     ci <- cbind(
       coefs[, 1L] - crit * coefs[, 2L],
       coefs[, 1L] + crit * coefs[, 2L]
@@ -1809,6 +1829,7 @@ nlreg_heuristic_candidates <- function(model, spec, x, y, dat) {
       candidates[[length(candidates) + 1L]] <- list(
         formula = y ~ SSfpl(x, A, B, xmid, scal),
         dat = data.frame(x = lx, y = y),
+        log_dose = TRUE,
         start = list(A = min(y), B = max(y), xmid = log_ec50,
                      scal = 1 / log(10)),
         lower = c(A = min(y) - 0.5 * yr - 0.5, B = max(y) - 0.05 * yr,
@@ -1938,6 +1959,7 @@ register_method("nlreg", function(params) {
   # Stage 2: retry with data-derived heuristic starts (for fourPL this is a
   # log-logistic curve with bottom/top/logEC50/hill starts).
   candidates <- nlreg_heuristic_candidates(model, spec, x, y, dat)
+  log_dose_fit <- FALSE
   if (is.null(fit)) {
     for (candidate in candidates) {
       start <- if (length(overrides)) {
@@ -1949,7 +1971,10 @@ register_method("nlreg", function(params) {
         fit_nlreg_once(candidate$formula, candidate$dat, start = start),
         error = record_failure
       )
-      if (!is.null(fit)) break
+      if (!is.null(fit)) {
+        if (isTRUE(candidate$log_dose)) log_dose_fit <- TRUE
+        break
+      }
     }
   }
 
@@ -1968,7 +1993,10 @@ register_method("nlreg", function(params) {
         ),
         error = record_failure
       )
-      if (!is.null(fit)) break
+      if (!is.null(fit)) {
+        if (isTRUE(candidate$log_dose)) log_dose_fit <- TRUE
+        break
+      }
     }
   }
 
@@ -2047,7 +2075,7 @@ register_method("nlreg", function(params) {
     stdResids = num_vec(std_resids)
   )
 
-  list(
+  result <- list(
     model = sc(model),
     params = param_rows,
     r2 = sc(r2),
@@ -2057,6 +2085,14 @@ register_method("nlreg", function(params) {
     iterations = sc(iterations),
     diagnostics = diagnostics
   )
+  if (log_dose_fit) {
+    result$note <- sc(paste(
+      "The four-parameter logistic was fitted on the log10(dose) scale",
+      "(the raw-dose start failed or the doses include zero);",
+      "'xmid' and 'scal' are on the log10(dose) scale and EC50 = 10^xmid."
+    ))
+  }
+  result
 })
 
 # ---------------------------------------------------------------------------
@@ -3075,6 +3111,14 @@ register_method("contingency", function(params) {
   if (any(is.na(observed)) || any(!is.finite(observed)) || any(observed < 0)) {
     method_error(ctx, "'matrix' must contain only finite, non-negative counts")
   }
+  # A zero row/column margin makes every expected count in that line 0, so the
+  # chi-square statistic degenerates to NaN; refuse rather than return nulls.
+  if (any(rowSums(observed) == 0) || any(colSums(observed) == 0)) {
+    method_error(
+      ctx,
+      "a row or column margin is zero; the chi-square test is undefined for a degenerate table"
+    )
+  }
   # The result always includes expected counts; the flag is accepted for
   # forward compatibility with callers that only request observed counts.
   invisible(logical_param(params$expected, "expected", ctx, default = FALSE))
@@ -3106,6 +3150,18 @@ register_method("contingency", function(params) {
     expectedCounts = expected,
     cells = cells
   )
+  # The chi-square approximation needs expected counts of at least 5; report
+  # the violation instead of silently suppressing chisq.test's warning.
+  if (length(expected) && all(is.finite(expected)) && min(expected) < 5) {
+    result$note <- sc(sprintf(
+      paste(
+        "%d of %d expected count(s) are below 5 (minimum %.4g);",
+        "the chi-square approximation may be inaccurate.",
+        "Consider an exact test such as fisherRxC."
+      ),
+      sum(expected < 5), length(expected), min(expected)
+    ))
+  }
 
   if (nrow(observed) == 2L && ncol(observed) == 2L) {
     fisher <- tryCatch(
@@ -3366,6 +3422,9 @@ register_method("anovaRepeated", function(params) {
   wide <- repeated_complete_wide(group_names, group_values, subjects, ctx)
   subj_levels <- rownames(wide)
   n_subj <- nrow(wide)
+  dropped_subjects <- setdiff(
+    unique(subjects[!is.na(subjects) & nzchar(subjects)]), subj_levels
+  )
   if (n_subj < 2L) {
     method_error(ctx, "at least 2 subjects with complete measurements are required")
   }
@@ -3443,7 +3502,7 @@ register_method("anovaRepeated", function(params) {
     )
   })
 
-  list(
+  result <- list(
     f = sc(f_value),
     df1 = sc(unname(factor_tab[f_row, "Df"])),
     df2 = sc(unname(factor_tab[r_row, "Df"])),
@@ -3455,6 +3514,13 @@ register_method("anovaRepeated", function(params) {
     )),
     groupStats = group_stats
   )
+  if (length(dropped_subjects) > 0L) {
+    result$note <- sc(sprintf(
+      "%d subject(s) with incomplete measurements were excluded: %s",
+      length(dropped_subjects), paste(dropped_subjects, collapse = ", ")
+    ))
+  }
+  result
 })
 
 register_method("friedman", function(params) {
@@ -3467,6 +3533,9 @@ register_method("friedman", function(params) {
 
   # Pivot to the complete-blocks matrix friedman.test expects (rows = blocks).
   wide <- repeated_complete_wide(group_names, group_values, subjects, ctx)
+  dropped_subjects <- setdiff(
+    unique(subjects[!is.na(subjects) & nzchar(subjects)]), rownames(wide)
+  )
   if (nrow(wide) < 2L) {
     method_error(ctx, "at least 2 subjects with a complete set of measurements are required")
   }
@@ -3474,13 +3543,20 @@ register_method("friedman", function(params) {
     suppressWarnings(stats::friedman.test(wide)),
     error = function(err) method_error(ctx, conditionMessage(err))
   )
-  list(
+  result <- list(
     chi2 = sc(unname(test$statistic)),
     df = sc(unname(test$parameter)),
     p = sc(unname(test$p.value)),
     nSubjects = sc(as.integer(nrow(wide))),
     nGroups = sc(as.integer(k))
   )
+  if (length(dropped_subjects) > 0L) {
+    result$note <- sc(sprintf(
+      "%d subject(s) with incomplete measurements were excluded: %s",
+      length(dropped_subjects), paste(dropped_subjects, collapse = ", ")
+    ))
+  }
+  result
 })
 
 register_method("kruskalWallis", function(params) {
@@ -4025,6 +4101,12 @@ register_method("cox", function(params) {
   if (length(time) < 5L) {
     method_error(ctx, "at least 5 complete observations are required")
   }
+  if (sum(status == 1) == 0L) {
+    method_error(
+      ctx,
+      "no events: every observation is censored, so the Cox model is not estimable"
+    )
+  }
   dat <- data.frame(time = time, status = status)
   factor_single_binary <- FALSE
   if (!is.null(factor_values)) {
@@ -4085,10 +4167,11 @@ register_method("cox", function(params) {
       error = function(err) NULL
     )
     if (!is.null(lr)) {
+      lr_chisq <- unname(lr$chisq)
       lr_df <- length(lr$n) - 1L
-      result$logrankP <- sc(stats::pchisq(
-        unname(lr$chisq), df = lr_df, lower.tail = FALSE
-      ))
+      if (is.finite(lr_chisq) && lr_df > 0) {
+        result$logrankP <- sc(stats::pchisq(lr_chisq, df = lr_df, lower.tail = FALSE))
+      }
     }
   }
   result
@@ -4544,6 +4627,14 @@ register_method("fisherRxC", function(params) {
   }
   if (any(observed != round(observed))) {
     method_error(ctx, "'matrix' must contain whole-number counts")
+  }
+  # A zero row/column margin leaves no informative conditional distribution;
+  # refuse rather than return a vacuous p-value for a degenerate table.
+  if (any(rowSums(observed) == 0) || any(colSums(observed) == 0)) {
+    method_error(
+      ctx,
+      "a row or column margin is zero; Fisher's exact test is undefined for a degenerate table"
+    )
   }
   test <- tryCatch(
     stats::fisher.test(observed),
