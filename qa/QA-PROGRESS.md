@@ -204,3 +204,23 @@ Verdicts: PENDING -> FAIL -> FIXED / GAP-DOCUMENTED / PASS. Updated continuously
 | C098 | complex | Assay development & reporting | Full study assembly: 12 sheets spanning qPCR, Western, ELISA and kinetics; | FIXED (Layout sheets render in report; section count consistent) | findings-complex-10.md |
 | C099 | complex | Assay development & reporting | Teaching template pack: build 5 graph templates (bar, dose-response, survival, | PASS | findings-complex-10.md |
 | C100 | complex | Assay development & reporting | Blinded analysis round: anonymize treatment labels at import; run the full | FIXED (rename → stale → rebind → refresh; brackets restored) | findings-complex-10.md |
+
+
+---
+
+## Campaign final tally
+
+| Suite | PASS | FIXED | GAP-DOCUMENTED | Total |
+|---|---|---|---|---|
+| Simple (protocol/logic) | 62 | 30 | 8 | 100 |
+| Complex (scientific E2E) | 72 | 3 | 25 | 100 |
+| **Total** | **134** | **33** | **33** | **200** |
+
+All 200 workflows walked end-to-end through the real application code paths.
+Every FIXED verdict is a bug that was found, fixed, and re-verified with a
+reproducible test. Every GAP-DOCUMENTED verdict is a genuine product gap with
+severity and minimal remedy — consolidated in docs/KNOWN-LIMITATIONS.md.
+
+Independent verification across batches: 2,700+ base-R/reference checks, all
+passing against the production code at ship time. Final suites at close:
+746 vitest / 74 R / 101 e2e / 7 Rust.
