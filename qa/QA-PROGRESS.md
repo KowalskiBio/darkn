@@ -192,15 +192,15 @@ Verdicts: PENDING -> FAIL -> FIXED / GAP-DOCUMENTED / PASS. Updated continuously
 | C086 | complex | Stability, validation & QC | Instrument comparison: 40 samples on two readers; Deming + Passing-Bablok + | PASS | findings-complex-9.md |
 | C087 | complex | Stability, validation & QC | Robustness mini-DoE: pH +/-0.2 and temperature +/-2 degrees in a 2x2 design; | PASS | findings-complex-9.md |
 | C088 | complex | Stability, validation & QC | Reference range establishment: 120 healthy donor values; Shapiro-Wilk; ROUT | GAP-DOCUMENTED (High: describe CI is a mean-CI, not a reference interval) | findings-complex-9.md |
-| C089 | complex | Assay development & reporting | Model discrimination: same binding dataset fit as 4PL and as 5PL (custom | PENDING | — |
-| C090 | complex | Assay development & reporting | Weighting comparison: unweighted vs 1/y^2-weighted standard curve (custom | PENDING | — |
-| C091 | complex | Assay development & reporting | Cross-species parallelism: dilution curves from 4 species; ANCOVA slope | PENDING | — |
-| C092 | complex | Assay development & reporting | Potency assignment: parallel-line relative potency with 95% CI against an | PENDING | — |
-| C093 | complex | Assay development & reporting | Kd panel: 6 ligands each fit to a one-site binding isotherm; assemble a | PENDING | — |
-| C094 | complex | Assay development & reporting | Mutant turnover benchmark: kcat for 5 enzyme mutants; ANOVA + Tukey; ranked | PENDING | — |
-| C095 | complex | Assay development & reporting | Stability budget: exponential decay fits at 4 storage conditions; derive t90 = | PENDING | — |
-| C096 | complex | Assay development & reporting | Cross-run normalization: 3 experimental runs normalized to one reference run; | PENDING | — |
-| C097 | complex | Assay development & reporting | Calibration drift audit: standards re-measured every 10 unknowns across a | PENDING | — |
-| C098 | complex | Assay development & reporting | Full study assembly: 12 sheets spanning qPCR, Western, ELISA and kinetics; | PENDING | — |
-| C099 | complex | Assay development & reporting | Teaching template pack: build 5 graph templates (bar, dose-response, survival, | PENDING | — |
-| C100 | complex | Assay development & reporting | Blinded analysis round: anonymize treatment labels at import; run the full | PENDING | — |
+| C089 | complex | Assay development & reporting | Model discrimination: same binding dataset fit as 4PL and as 5PL (custom | PASS | findings-complex-10.md |
+| C090 | complex | Assay development & reporting | Weighting comparison: unweighted vs 1/y^2-weighted standard curve (custom | GAP-DOCUMENTED | findings-complex-10.md |
+| C091 | complex | Assay development & reporting | Cross-species parallelism: dilution curves from 4 species; ANCOVA slope | PASS | findings-complex-10.md |
+| C092 | complex | Assay development & reporting | Potency assignment: parallel-line relative potency with 95% CI against an | GAP-DOCUMENTED | findings-complex-10.md |
+| C093 | complex | Assay development & reporting | Kd panel: 6 ligands each fit to a one-site binding isotherm; assemble a | PASS | findings-complex-10.md |
+| C094 | complex | Assay development & reporting | Mutant turnover benchmark: kcat for 5 enzyme mutants; ANOVA + Tukey; ranked | PASS | findings-complex-10.md |
+| C095 | complex | Assay development & reporting | Stability budget: exponential decay fits at 4 storage conditions; derive t90 = | PASS | findings-complex-10.md |
+| C096 | complex | Assay development & reporting | Cross-run normalization: 3 experimental runs normalized to one reference run; | PASS | findings-complex-10.md |
+| C097 | complex | Assay development & reporting | Calibration drift audit: standards re-measured every 10 unknowns across a | PASS | findings-complex-10.md |
+| C098 | complex | Assay development & reporting | Full study assembly: 12 sheets spanning qPCR, Western, ELISA and kinetics; | GAP-DOCUMENTED | findings-complex-10.md |
+| C099 | complex | Assay development & reporting | Teaching template pack: build 5 graph templates (bar, dose-response, survival, | PASS | findings-complex-10.md |
+| C100 | complex | Assay development & reporting | Blinded analysis round: anonymize treatment labels at import; run the full | FAIL | findings-complex-10.md |

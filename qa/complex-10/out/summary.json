@@ -1,0 +1,792 @@
+{
+  "batch": "complex-10",
+  "workflows": "C089-C100",
+  "generatedAt": "2026-12-19T02:32:16.584Z",
+  "verdicts": {
+    "C089": "PASS with manual model-comparison diagnostics",
+    "C090": "GAP: customFit has no weights; weighted linreg is the native path",
+    "C091": "PASS with manual per-species normalization",
+    "C092": "GAP R-C2-02: relative-potency CI is external",
+    "C093": "PASS with manual results-to-forest assembly",
+    "C094": "PASS with manual ranked export",
+    "C095": "PASS with manual k/t90 shelf-life table",
+    "C096": "PASS with manual run ratios; run is the random intercept",
+    "C097": "PASS with manual drift-percent rule",
+    "C098": "GAP: report omits Layout sheets",
+    "C099": "PASS: five templates round-trip and preserve bindings",
+    "C100": "GAP: stored result labels and significance brackets do not follow renames"
+  },
+  "c089": {
+    "r2FourPl": 0.999217234774405,
+    "r2FivePl": 0.999234844373096,
+    "sseFourPl": 30.526524186063668,
+    "sseFivePl": 29.839779523962957,
+    "asym": 0.865784192807694,
+    "asymCi": [
+      0.613722874277795,
+      1.28812862511697
+    ],
+    "lowDoseRmsImprovement": 0.004237747021955673,
+    "decision": "5PL gain is negligible (delta R2 < 0.0001) and asym CI crosses 1; keep 4PL"
+  },
+  "c090": {
+    "weightFormula": "1 / response^2 (manual computed column)",
+    "customFitAcceptsWeights": false,
+    "slopeUnweighted": 1.80490059178797,
+    "slopeWeighted": 1.79349710835318,
+    "lowEndRmsUnweighted": 0.03490456580108395,
+    "lowEndRmsWeighted": 0.014160221158591531,
+    "highEndRmsUnweighted": 0.953809550862068,
+    "highEndRmsWeighted": 0.9672762438705954,
+    "weightedR2": 0.998059647948563,
+    "workaround": "Use native weighted linreg for the linear custom equation; customFit silently has no weights contract"
+  },
+  "c091": {
+    "normalization": "manual 100 * response / species top-dilution mean",
+    "topMeans": {
+      "Human": 97.833864,
+      "Cynomolgus": 98.17798133333334,
+      "Mouse": 77.46011166666666,
+      "Rat": 77.84545633333335
+    },
+    "overallInteractionR2": 0.964153236646339,
+    "overallAdditiveR2": 0.958785290957946,
+    "humanComparisons": {
+      "Cynomolgus": {
+        "interactionTerm": "x:grpHuman",
+        "interactionP": 0.950224507750193,
+        "additiveGroupP": 0.877447326062168,
+        "parallel": true
+      },
+      "Mouse": {
+        "interactionTerm": "x:grpMouse",
+        "interactionP": 0.748337944648307,
+        "additiveGroupP": 0.823201632492045,
+        "parallel": true
+      },
+      "Rat": {
+        "interactionTerm": "x:grpRat",
+        "interactionP": 0.00464543271025436,
+        "additiveGroupP": 0.642433148990927,
+        "parallel": false
+      }
+    }
+  },
+  "c092": {
+    "slope": 25.0268181868635,
+    "testMinusReferenceShift": 1.288293,
+    "relativePotency": 1.1258395465622484,
+    "ci95": [
+      1.0829188582055658,
+      1.170461364671223
+    ],
+    "acceptance": {
+      "lowerPct": 108.29188582055657,
+      "estimatePct": 112.58395465622483,
+      "upperPct": 117.0461364671223,
+      "pass": true
+    },
+    "method": "external delta method on log(relative potency), t(33)",
+    "nativeGap": "R-C2-02: ANCOVA has no relative-potency or covariance output",
+    "interactionP": 0.579011170067259
+  },
+  "c093": {
+    "kd": {
+      "Ligand_A": 0.512973673973879,
+      "Ligand_B": 1.04786041113729,
+      "Ligand_C": 1.98932831316178,
+      "Ligand_D": 5.3111859417974,
+      "Ligand_E": 9.93553856151373,
+      "Ligand_F": 18.9516592789343
+    },
+    "forest": [
+      {
+        "ligand": "Ligand_A",
+        "index": 1,
+        "kd": 0.512973673973879,
+        "half": 0.04081278597824453,
+        "low": 0.473726590355054,
+        "high": 0.555352162311543
+      },
+      {
+        "ligand": "Ligand_B",
+        "index": 2,
+        "kd": 1.04786041113729,
+        "half": 0.09367249496390995,
+        "low": 0.95811001365114,
+        "high": 1.14545500357896
+      },
+      {
+        "ligand": "Ligand_C",
+        "index": 3,
+        "kd": 1.98932831316178,
+        "half": 0.14476669573049994,
+        "low": 1.84955424417025,
+        "high": 2.13908763563125
+      },
+      {
+        "ligand": "Ligand_D",
+        "index": 4,
+        "kd": 5.3111859417974,
+        "half": 0.68012273347933,
+        "low": 4.67312038954684,
+        "high": 6.0333658565055
+      },
+      {
+        "ligand": "Ligand_E",
+        "index": 5,
+        "kd": 9.93553856151373,
+        "half": 0.6908067409204603,
+        "low": 9.26837776002388,
+        "high": 10.6499912418648
+      },
+      {
+        "ligand": "Ligand_F",
+        "index": 6,
+        "kd": 18.9516592789343,
+        "half": 3.8397154426914506,
+        "low": 15.507343782001,
+        "high": 23.1867746673839
+      }
+    ],
+    "nativeForestPlot": false
+  },
+  "c094": {
+    "f": 242.390175608373,
+    "p": 5.48560706626895e-25,
+    "groupStats": [
+      {
+        "name": "WT",
+        "n": 8,
+        "mean": 10.508835375,
+        "sd": 0.585251887087197
+      },
+      {
+        "name": "MutA",
+        "n": 8,
+        "mean": 11.715404625,
+        "sd": 0.50301741553064
+      },
+      {
+        "name": "MutB",
+        "n": 8,
+        "mean": 14.153878625,
+        "sd": 0.712654792899447
+      },
+      {
+        "name": "MutC",
+        "n": 8,
+        "mean": 9.085599625,
+        "sd": 1.06529257818752
+      },
+      {
+        "name": "MutD",
+        "n": 8,
+        "mean": 19.784444,
+        "sd": 0.819360799303248
+      }
+    ],
+    "tukey": [
+      {
+        "group1": "MutA",
+        "group2": "WT",
+        "diff": 1.20656925,
+        "ciLow": 0.10996387340754,
+        "ciHigh": 2.30317462659246,
+        "pAdj": 0.0250399707157316
+      },
+      {
+        "group1": "MutB",
+        "group2": "WT",
+        "diff": 3.64504325,
+        "ciLow": 2.54843787340754,
+        "ciHigh": 4.74164862659246,
+        "pAdj": 2.69842370670403e-10
+      },
+      {
+        "group1": "MutC",
+        "group2": "WT",
+        "diff": -1.42323575,
+        "ciLow": -2.51984112659246,
+        "ciHigh": -0.326630373407535,
+        "pAdj": 0.00569991336269304
+      },
+      {
+        "group1": "MutD",
+        "group2": "WT",
+        "diff": 9.275608625,
+        "ciLow": 8.17900324840754,
+        "ciHigh": 10.3722140015925,
+        "pAdj": 0
+      },
+      {
+        "group1": "MutB",
+        "group2": "MutA",
+        "diff": 2.438474,
+        "ciLow": 1.34186862340754,
+        "ciHigh": 3.53507937659246,
+        "pAdj": 0.0000022618229622573
+      },
+      {
+        "group1": "MutC",
+        "group2": "MutA",
+        "diff": -2.629805,
+        "ciLow": -3.72641037659246,
+        "ciHigh": -1.53319962340754,
+        "pAdj": 5.06128421395857e-7
+      },
+      {
+        "group1": "MutD",
+        "group2": "MutA",
+        "diff": 8.069039375,
+        "ciLow": 6.97243399840754,
+        "ciHigh": 9.16564475159246,
+        "pAdj": 0
+      },
+      {
+        "group1": "MutC",
+        "group2": "MutB",
+        "diff": -5.068279,
+        "ciLow": -6.16488437659246,
+        "ciHigh": -3.97167362340754,
+        "pAdj": 0
+      },
+      {
+        "group1": "MutD",
+        "group2": "MutB",
+        "diff": 5.630565375,
+        "ciLow": 4.53395999840754,
+        "ciHigh": 6.72717075159246,
+        "pAdj": 0
+      },
+      {
+        "group1": "MutD",
+        "group2": "MutC",
+        "diff": 10.698844375,
+        "ciLow": 9.60223899840754,
+        "ciHigh": 11.7954497515925,
+        "pAdj": 0
+      }
+    ],
+    "ranked": [
+      {
+        "rank": 1,
+        "name": "MutD",
+        "mean": 19.784444
+      },
+      {
+        "rank": 2,
+        "name": "MutB",
+        "mean": 14.153878625
+      },
+      {
+        "rank": 3,
+        "name": "MutA",
+        "mean": 11.715404625
+      },
+      {
+        "rank": 4,
+        "name": "WT",
+        "mean": 10.508835375
+      },
+      {
+        "rank": 5,
+        "name": "MutC",
+        "mean": 9.085599625
+      }
+    ],
+    "graphBrackets": 10
+  },
+  "c095": {
+    "shelf": [
+      {
+        "condition": "2-8C",
+        "lrc": -6.20865503114422,
+        "k": 0.0020119416439943485,
+        "t90": 1144.4591844237973,
+        "r2": 0.999438709160486,
+        "pass24Months": true
+      },
+      {
+        "condition": "25C",
+        "lrc": -4.61407539455799,
+        "k": 0.009911343253602706,
+        "t90": 232.3181665771763,
+        "r2": 0.999158917142152,
+        "pass24Months": true
+      },
+      {
+        "condition": "30C",
+        "lrc": -3.19875941307614,
+        "k": 0.040812804416240536,
+        "t90": 56.41820320678047,
+        "r2": 0.999234968854331,
+        "pass24Months": true
+      },
+      {
+        "condition": "40C",
+        "lrc": -2.08531605819093,
+        "k": 0.12426783809029791,
+        "t90": 18.52921180877788,
+        "r2": 0.99928836952922,
+        "pass24Months": false
+      }
+    ],
+    "nativeT90": false,
+    "table": [
+      {
+        "condition": "2-8C",
+        "k": 0.0020119416439943485,
+        "t90": 1144.4591844237973
+      },
+      {
+        "condition": "25C",
+        "k": 0.009911343253602706,
+        "t90": 232.3181665771763
+      },
+      {
+        "condition": "30C",
+        "k": 0.040812804416240536,
+        "t90": 56.41820320678047
+      },
+      {
+        "condition": "40C",
+        "k": 0.12426783809029791,
+        "t90": 18.52921180877788
+      }
+    ]
+  },
+  "c096": {
+    "normalization": "manual RunX reference mean / Run1 reference mean",
+    "runFactors": {
+      "Run1": 1,
+      "Run2": 1.1307560124426743,
+      "Run3": 0.9104499897412394
+    },
+    "normalizedReferenceMeans": [
+      98.3037855,
+      98.3037855,
+      98.3037855
+    ],
+    "fixedEffects": [
+      {
+        "name": "(Intercept)",
+        "estimate": 50.6159800478739,
+        "se": 1.28652678832483,
+        "t": 39.3431217345893
+      },
+      {
+        "name": "groupDrug",
+        "estimate": 19.3064064258913,
+        "se": 0.926729486880761,
+        "t": 20.8328392472693
+      }
+    ],
+    "groupEffect": {
+      "f": 434.007,
+      "df1": 1,
+      "df2": 32,
+      "p": 3.53672444235289e-20
+    },
+    "varRun": 3.67721221845074,
+    "varResidual": 7.7294478766885,
+    "icc": 0.322374138247332,
+    "singular": false
+  },
+  "c097": {
+    "slope": 0.0197761396716698,
+    "intercept": 100.066825692308,
+    "slopeP": 1.31415183143597e-21,
+    "r2": 0.911516490982826,
+    "drift400Pct": 7.9051731819609286,
+    "rule": "drift% = 100 * slope * 400 / intercept (manual)"
+  },
+  "c098": {
+    "dataSheets": 12,
+    "analyses": [
+      {
+        "key": "c098_qpcr_1",
+        "p": 0.00103123375291526,
+        "r2": null
+      },
+      {
+        "key": "c098_qpcr_2",
+        "p": 0.00152383024862174,
+        "r2": null
+      },
+      {
+        "key": "c098_qpcr_3",
+        "p": 0.0000128985524786247,
+        "r2": null
+      },
+      {
+        "key": "c098_western_1",
+        "p": 0.0000112245110911086,
+        "r2": null
+      },
+      {
+        "key": "c098_western_2",
+        "p": 0.0000706019004034951,
+        "r2": null
+      },
+      {
+        "key": "c098_western_3",
+        "p": 0.0000124517618158969,
+        "r2": null
+      },
+      {
+        "key": "c098_elisa_1",
+        "p": 2.49340544584982e-7,
+        "r2": null
+      },
+      {
+        "key": "c098_elisa_2",
+        "p": 0.00000864316644340047,
+        "r2": null
+      },
+      {
+        "key": "c098_elisa_3",
+        "p": 8.63900512739341e-7,
+        "r2": null
+      },
+      {
+        "key": "c098_kinetics_1",
+        "p": null,
+        "r2": 0.997271024107757
+      },
+      {
+        "key": "c098_kinetics_2",
+        "p": null,
+        "r2": 0.999327749325857
+      },
+      {
+        "key": "c098_kinetics_3",
+        "p": null,
+        "r2": 0.999813920150352
+      }
+    ],
+    "layoutPanels": 4,
+    "layoutTraces": 7,
+    "report": {
+      "projectSheets": 29,
+      "renderedSections": 28,
+      "layoutRendered": false,
+      "bytes": 28835
+    }
+  },
+  "c099": {
+    "templates": [
+      {
+        "name": "Teaching bar",
+        "graphType": "bar",
+        "annotations": 1
+      },
+      {
+        "name": "Teaching dose-response",
+        "graphType": "scatter",
+        "annotations": 1
+      },
+      {
+        "name": "Teaching survival",
+        "graphType": "survival",
+        "annotations": 1
+      },
+      {
+        "name": "Teaching scatter",
+        "graphType": "scatter",
+        "annotations": 1
+      },
+      {
+        "name": "Teaching residuals",
+        "graphType": "scatter",
+        "annotations": 1
+      }
+    ],
+    "bindingsPreserved": true,
+    "survivalPayloadPreserved": true,
+    "titlesPreserved": [
+      "Target bar title",
+      "Target dose title",
+      "Target survival title",
+      "Target scatter title",
+      "Target residual title"
+    ],
+    "allFiveGraphsRendered": true
+  },
+  "c100": {
+    "blindedP": 5.28374685270435e-13,
+    "blindedBrackets": 3,
+    "columnIds": [
+      "2d854bdc-4d14-48ad-9d78-c1da302db349",
+      "94e7257d-75d6-4577-8f08-df275ba650ed",
+      "8148ab94-1dd8-402d-b09c-0cebc8e86435"
+    ],
+    "rename": {
+      "titles": [
+        "Subject",
+        "Control",
+        "Low dose",
+        "High dose"
+      ],
+      "storedResultLabels": [
+        "Blinded_A",
+        "Blinded_B",
+        "Blinded_C"
+      ],
+      "staleBracketsAfterRename": 0,
+      "refreshedBrackets": 3,
+      "conclusion": "Values and ID bindings follow; stored labels and significance annotations require reanalysis/refresh"
+    }
+  },
+  "rRequests": 43,
+  "completedAt": "2026-12-19T02:32:19.899Z",
+  "baseR": {
+    "c089": {
+      "r2FourPl": 0.9992,
+      "r2FivePl": 0.9992,
+      "asym": 0.8658,
+      "asymCi": [
+        0.6137,
+        1.2881
+      ],
+      "independentSseFourPl": 30.5265,
+      "independentSseFivePl": 29.8398
+    },
+    "c090": {
+      "slopeUnweighted": 1.8049,
+      "slopeWeighted": 1.7935,
+      "lowEndRmsUnweighted": 0.0349,
+      "lowEndRmsWeighted": 0.0142,
+      "highEndRmsUnweighted": 0.9538,
+      "highEndRmsWeighted": 0.9673
+    },
+    "c091": {
+      "topMeans": {
+        "Human": 97.8339,
+        "Cynomolgus": 98.178,
+        "Mouse": 77.4601,
+        "Rat": 77.8455
+      },
+      "overallInteractionR2": 0.9642,
+      "overallAdditiveR2": 0.9588,
+      "humanComparisons": {
+        "Cynomolgus": {
+          "interactionTerm": "x:grpHuman",
+          "interactionP": 0.9502,
+          "additiveGroupP": 0.8774,
+          "parallel": true
+        },
+        "Mouse": {
+          "interactionTerm": "x:grpMouse",
+          "interactionP": 0.7483,
+          "additiveGroupP": 0.8232,
+          "parallel": true
+        },
+        "Rat": {
+          "interactionTerm": "x:grpRat",
+          "interactionP": 0.0046,
+          "additiveGroupP": 0.6424,
+          "parallel": false
+        }
+      }
+    },
+    "c092": {
+      "slope": 25.0268,
+      "testMinusReferenceShift": 1.2883,
+      "relativePotency": 1.1258,
+      "ci95": [
+        1.0829,
+        1.1705
+      ],
+      "interactionP": 0.579,
+      "nativeGap": "R-C2-02: computed externally with base-R vcov and delta method"
+    },
+    "c093": {
+      "kd": {
+        "Ligand_A": 0.513,
+        "Ligand_B": 1.0479,
+        "Ligand_C": 1.9893,
+        "Ligand_D": 5.3112,
+        "Ligand_E": 9.9355,
+        "Ligand_F": 18.9517
+      }
+    },
+    "c094": {
+      "f": 242.3902,
+      "p": 5.4856e-25,
+      "groupMeans": {
+        "WT": 10.5088,
+        "MutA": 11.7154,
+        "MutB": 14.1539,
+        "MutC": 9.0856,
+        "MutD": 19.7844
+      }
+    },
+    "c095": {
+      "shelf": {
+        "2-8C": {
+          "lrc": -6.2087,
+          "k": 0.002,
+          "t90": 1144.4592,
+          "r2": 0.9994,
+          "pass24Months": true
+        },
+        "25C": {
+          "lrc": -4.6141,
+          "k": 0.0099,
+          "t90": 232.3182,
+          "r2": 0.9992,
+          "pass24Months": true
+        },
+        "30C": {
+          "lrc": -3.1988,
+          "k": 0.0408,
+          "t90": 56.4182,
+          "r2": 0.9992,
+          "pass24Months": true
+        },
+        "40C": {
+          "lrc": -2.0853,
+          "k": 0.1243,
+          "t90": 18.5292,
+          "r2": 0.9993,
+          "pass24Months": false
+        }
+      }
+    },
+    "c096": {
+      "runFactors": {
+        "Run1": 1,
+        "Run2": 1.1308,
+        "Run3": 0.9104
+      },
+      "fixedEffects": [
+        {
+          "name": "(Intercept)",
+          "estimate": 50.616,
+          "se": 1.2865,
+          "t": 39.3431
+        },
+        {
+          "name": "groupDrug",
+          "estimate": 19.3064,
+          "se": 0.9267,
+          "t": 20.8328
+        }
+      ],
+      "groupEffect": {
+        "f": 434.007,
+        "df1": 1,
+        "df2": 32,
+        "p": 3.5367e-20
+      },
+      "varRun": 3.6772,
+      "varResidual": 7.7294,
+      "icc": 0.3224
+    },
+    "c097": {
+      "slope": 0.0198,
+      "intercept": 100.0668,
+      "slopeP": 1.3142e-21,
+      "drift400Pct": 7.9052
+    },
+    "c098": {
+      "c098_qpcr_1": {
+        "t": 6.8229,
+        "df": 5,
+        "p": 0.001,
+        "meanDiff": 1.4506
+      },
+      "c098_qpcr_2": {
+        "t": 6.2617,
+        "df": 5,
+        "p": 0.0015,
+        "meanDiff": 1.7767
+      },
+      "c098_qpcr_3": {
+        "t": 16.9964,
+        "df": 5,
+        "p": 0,
+        "meanDiff": 2.2692
+      },
+      "c098_western_1": {
+        "t": -17.4826,
+        "df": 5,
+        "p": 0,
+        "meanDiff": -418.8223
+      },
+      "c098_western_2": {
+        "t": -12.0102,
+        "df": 5,
+        "p": 0.0001,
+        "meanDiff": -547.0463
+      },
+      "c098_western_3": {
+        "t": -17.1185,
+        "df": 5,
+        "p": 0,
+        "meanDiff": -819.3847
+      },
+      "c098_elisa_1": {
+        "t": -37.6397,
+        "df": 5,
+        "p": 2.4934e-7,
+        "meanDiff": -14.7254
+      },
+      "c098_elisa_2": {
+        "t": -18.4335,
+        "df": 5,
+        "p": 0.0000086432,
+        "meanDiff": -16.3656
+      },
+      "c098_elisa_3": {
+        "t": -29.3285,
+        "df": 5,
+        "p": 8.639e-7,
+        "meanDiff": -17.1196
+      },
+      "c098_kinetics_1": {
+        "Bmax": 100.5492,
+        "Kd": 1.818,
+        "r2": 0.9973
+      },
+      "c098_kinetics_2": {
+        "Bmax": 118.8675,
+        "Kd": 2.6528,
+        "r2": 0.9993
+      },
+      "c098_kinetics_3": {
+        "Bmax": 144.5643,
+        "Kd": 3.5447,
+        "r2": 0.9998
+      }
+    },
+    "c099": {
+      "logrank": {
+        "chisq": 11.5,
+        "df": 1,
+        "p": 0.0007
+      },
+      "medians": [
+        {
+          "name": "Control",
+          "median": 1
+        },
+        {
+          "name": "Treated",
+          "median": 0
+        }
+      ],
+      "note": "Template binding/title semantics are checked in Vitest, not R"
+    },
+    "c100": {
+      "blindedP": 5.2837e-13,
+      "revealedP": 5.2837e-13,
+      "note": "Rename/staleness semantics are verified through projectReducer in Vitest"
+    },
+    "checks": 705,
+    "failures": 0,
+    "requests": 43,
+    "completedAt": "2026-12-19T02:29:13Z"
+  }
+}

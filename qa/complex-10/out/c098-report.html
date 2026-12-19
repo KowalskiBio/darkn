@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>C098 full study — darkn report</title>
+<style>
+:root { color-scheme: light; }
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  padding: 32px;
+  background: #ffffff;
+  color: #1f2328;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  line-height: 1.45;
+}
+.report { max-width: 960px; margin: 0 auto; }
+.report-header { margin-bottom: 24px; padding-bottom: 12px; border-bottom: 2px solid #1f2328; }
+.report-header h1 { margin: 0 0 4px; font-size: 26px; }
+.report-meta { margin: 0 0 12px; color: #57606a; font-size: 13px; }
+.report-sheet { margin: 0 0 32px; }
+.report-sheet h2 { margin: 0 0 4px; padding-bottom: 4px; border-bottom: 1px solid #d0d7de; font-size: 20px; }
+.report-sheet h3 { margin: 18px 0 6px; color: #57606a; font-size: 13px; letter-spacing: 0.04em; text-transform: uppercase; }
+.report-result-section { margin: 0 0 12px; }
+.report-result-section h3 { margin: 12px 0 4px; color: #1f2328; font-size: 14px; letter-spacing: normal; text-transform: none; }
+.report-table { width: 100%; margin: 4px 0 8px; border-collapse: collapse; font-size: 13px; }
+.report-table th, .report-table td { padding: 4px 8px; border: 1px solid #d0d7de; text-align: left; vertical-align: top; overflow-wrap: anywhere; white-space: pre-wrap; }
+.report-table thead th, .report-table tbody th { background: #f6f8fa; font-weight: 600; }
+.report-table-wrap { overflow-x: auto; }
+.report-more, .report-note, .report-empty { color: #57606a; font-size: 13px; font-style: italic; }
+@media print {
+  body { padding: 0; font-size: 11pt; }
+  .report { max-width: none; }
+  .report-sheet { margin-bottom: 20px; }
+  .report-table { font-size: 9pt; }
+  .report-table-wrap { overflow: visible; }
+  thead { display: table-header-group; }
+  h2, h3 { break-after: avoid; }
+  table, tr { break-inside: avoid; }
+}
+</style>
+</head>
+<body>
+<main class="report">
+<header class="report-header">
+<h1>C098 full study</h1>
+<p class="report-meta">Generated 2026-12-19T00:00:00.000Z · 29 sheets</p>
+</header>
+<section class="report-sheet">
+<h2>C098 qPCR 1</h2>
+<p class="report-meta">Data · Column · 6 rows × 3 columns</p>
+<h3>Columns</h3>
+<table class="report-table report-columns"><thead><tr><th scope="col">Name</th><th scope="col">Kind</th></tr></thead><tbody><tr><th scope="row">Sample</th><td>Label</td></tr><tr><th scope="row">Control_Ct</th><td>Y</td></tr><tr><th scope="row">Treatment_Ct</th><td>Y</td></tr></tbody></table>
+<h3>Data preview</h3>
+<div class="report-table-wrap"><table class="report-table"><thead><tr><th scope="col">Sample</th><th scope="col">Control_Ct</th><th scope="col">Treatment_Ct</th></tr></thead><tbody><tr><td>Q1-S1</td><td>20.282214</td><td>19.503165</td></tr><tr><td>Q1-S2</td><td>20.812037</td><td>19.429416</td></tr><tr><td>Q1-S3</td><td>20.644673</td><td>19.540432</td></tr><tr><td>Q1-S4</td><td>20.90388</td><td>19.085789</td></tr><tr><td>Q1-S5</td><td>20.843232</td><td>18.593403</td></tr><tr><td>Q1-S6</td><td>20.476359</td><td>19.106882</td></tr></tbody></table></div>
+</section>
+<section class="report-sheet">
+<h2>C098 qPCR 2</h2>
+<p class="report-meta">Data · Column · 6 rows × 3 columns</p>
+<h3>Columns</h3>
+<table class="report-table report-columns"><thead><tr><th scope="col">Name</th><th scope="col">Kind</th></tr></thead><tbody><tr><th scope="row">Sample</th><td>Label</td></tr><tr><th scope="row">Control_Ct</th><td>Y</td></tr><tr><th scope="row">Treatment_Ct</th><td>Y</td></tr></tbody></table>
+<h3>Data preview</h3>
+<div class="report-table-wrap"><table class="report-table"><thead><tr><th scope="col">Sample</th><th scope="col">Control_Ct</th><th scope="col">Treatment_Ct</th></tr></thead><tbody><tr><td>Q2-S1</td><td>21.307275</td><td>20.247757</td></tr><tr><td>Q2-S2</td><td>22.182037</td><td>20.304379</td></tr><tr><td>Q2-S3</td><td>21.305519</td><td>20.23913</td></tr><tr><td>Q2-S4</td><td>22.017004</td><td>19.50609</td></tr><tr><td>Q2-S5</td><td>21.544083</td><td>20.050722</td></tr><tr><td>Q2-S6</td><td>22.390588</td><td>19.73818</td></tr></tbody></table></div>
+</section>
+<section class="report-sheet">
+<h2>C098 qPCR 3</h2>
+<p class="report-meta">Data · Column · 6 rows × 3 columns</p>
+<h3>Columns</h3>
+<table class="report-table report-columns"><thead><tr><th scope="col">Name</th><th scope="col">Kind</th></tr></thead><tbody><tr><th scope="row">Sample</th><td>Label</td></tr><tr><th scope="row">Control_Ct</th><td>Y</td></tr><tr><th scope="row">Treatment_Ct</th><td>Y</td></tr></tbody></table>
+<h3>Data preview</h3>
+<div class="report-table-wrap"><table class="report-table"><thead><tr><th scope="col">Sample</th><th scope="col">Control_Ct</th><th scope="col">Treatment_Ct</th></tr></thead><tbody><tr><td>Q3-S1</td><td>22.579536</td><td>20.253858</td></tr><tr><td>Q3-S2</td><td>22.226125</td><td>20.147721</td></tr><tr><td>Q3-S3</td><td>22.178478</td><td>20.14299</td></tr><tr><td>Q3-S4</td><td>22.551094</td><td>20.103992</td></tr><tr><td>Q3-S5</td><td>22.700022</td><td>19.893647</td></tr><tr><td>Q3-S6</td><td>22.171348</td><td>20.249051</td></tr></tbody></table></div>
+</section>
+<section class="report-sheet">
+<h2>C098 Western 1</h2>
+<p class="report-meta">Data · Column · 6 rows × 3 columns</p>
+<h3>Columns</h3>
+<table class="report-table report-columns"><thead><tr><th scope="col">Name</th><th scope="col">Kind</th></tr></thead><tbody><tr><th scope="row">Sample</th><td>Label</td></tr><tr><th scope="row">Control_band</th><td>Y</td></tr><tr><th scope="row">Treatment_band</th><td>Y</td></tr></tbody></table>
+<h3>Data preview</h3>
+<div class="report-table-wrap"><table class="report-table"><thead><tr><th scope="col">Sample</th><th scope="col">Control_band</th><th scope="col">Treatment_band</th></tr></thead><tbody><tr><td>W1-S1</td><td>1191.994766</td><td>1605.904686</td></tr><tr><td>W1-S2</td><td>1187.842067</td><td>1598.163817</td></tr><tr><td>W1-S3</td><td>1122.558338</td><td>1616.648796</td></tr><tr><td>W1-S4</td><td>1211.756315</td><td>1685.232098</td></tr><tr><td>W1-S5</td><td>1170.917601</td><td>1502.48889</td></tr><tr><td>W1-S6</td><td>1065.067282</td><td>1454.632085</td></tr></tbody></table></div>
+</section>
+<section class="report-sheet">
+<h2>C098 Western 2</h2>
+<p class="report-meta">Data · Column · 6 rows × 3 columns</p>
+<h3>Columns</h3>
+<table class="report-table report-columns"><thead><tr><th scope="col">Name</th><th scope="col">Kind</th></tr></thead><tbody><tr><th scope="row">Sample</th><td>Label</td></tr><tr><th scope="row">Control_band</th><td>Y</td></tr><tr><th scope="row">Treatment_band</th><td>Y</td></tr></tbody></table>
+<h3>Data preview</h3>
+<div class="report-table-wrap"><table class="report-table"><thead><tr><th scope="col">Sample</th><th scope="col">Control_band</th><th scope="col">Treatment_band</th></tr></thead><tbody><tr><td>W2-S1</td><td>1316.165314</td><td>1692.284374</td></tr><tr><td>W2-S2</td><td>1288.599205</td><td>1884.678183</td></tr><tr><td>W2-S3</td><td>1287.212451</td><td>1928.756287</td></tr><tr><td>W2-S4</td><td>1238.20442</td><td>1872.414875</td></tr><tr><td>W2-S5</td><td>1214.322716</td><td>1809.925838</td></tr><tr><td>W2-S6</td><td>1275.531166</td><td>1714.25367</td></tr></tbody></table></div>
+</section>
+<section class="report-sheet">
+<h2>C098 Western 3</h2>
+<p class="report-meta">Data · Column · 6 rows × 3 columns</p>
+<h3>Columns</h3>
+<table class="report-table report-columns"><thead><tr><th scope="col">Name</th><th scope="col">Kind</th></tr></thead><tbody><tr><th scope="row">Sample</th><td>Label</td></tr><tr><th scope="row">Control_band</th><td>Y</td></tr><tr><th scope="row">Treatment_band</th><td>Y</td></tr></tbody></table>
+<h3>Data preview</h3>
+<div class="report-table-wrap"><table class="report-table"><thead><tr><th scope="col">Sample</th><th scope="col">Control_band</th><th scope="col">Treatment_band</th></tr></thead><tbody><tr><td>W3-S1</td><td>1357.997158</td><td>2267.534846</td></tr><tr><td>W3-S2</td><td>1362.995363</td><td>2232.341467</td></tr><tr><td>W3-S3</td><td>1412.817315</td><td>2042.478813</td></tr><tr><td>W3-S4</td><td>1377.554554</td><td>2190.919076</td></tr><tr><td>W3-S5</td><td>1350.206603</td><td>2298.725062</td></tr><tr><td>W3-S6</td><td>1399.352548</td><td>2145.232421</td></tr></tbody></table></div>
+</section>
+<section class="report-sheet">
+<h2>C098 ELISA 1</h2>
+<p class="report-meta">Data · Column · 6 rows × 3 columns</p>
+<h3>Columns</h3>
+<table class="report-table report-columns"><thead><tr><th scope="col">Name</th><th scope="col">Kind</th></tr></thead><tbody><tr><th scope="row">Sample</th><td>Label</td></tr><tr><th scope="row">Control_conc</th><td>Y</td></tr><tr><th scope="row">Treatment_conc</th><td>Y</td></tr></tbody></table>
+<h3>Data preview</h3>
+<div class="report-table-wrap"><table class="report-table"><thead><tr><th scope="col">Sample</th><th scope="col">Control_conc</th><th scope="col">Treatment_conc</th></tr></thead><tbody><tr><td>E1-S1</td><td>29.829593</td><td>43.260352</td></tr><tr><td>E1-S2</td><td>30.779761</td><td>45.10718</td></tr><tr><td>E1-S3</td><td>28.087542</td><td>42.275876</td></tr><tr><td>E1-S4</td><td>31.591245</td><td>46.675908</td></tr><tr><td>E1-S5</td><td>28.265809</td><td>43.382912</td></tr><tr><td>E1-S6</td><td>28.396185</td><td>44.600146</td></tr></tbody></table></div>
+</section>
+<section class="report-sheet">
+<h2>C098 ELISA 2</h2>
+<p class="report-meta">Data · Column · 6 rows × 3 columns</p>
+<h3>Columns</h3>
+<table class="report-table report-columns"><thead><tr><th scope="col">Name</th><th scope="col">Kind</th></tr></thead><tbody><tr><th scope="row">Sample</th><td>Label</td></tr><tr><th scope="row">Control_conc</th><td>Y</td></tr><tr><th scope="row">Treatment_conc</th><td>Y</td></tr></tbody></table>
+<h3>Data preview</h3>
+<div class="report-table-wrap"><table class="report-table"><thead><tr><th scope="col">Sample</th><th scope="col">Control_conc</th><th scope="col">Treatment_conc</th></tr></thead><tbody><tr><td>E2-S1</td><td>35.28503</td><td>52.798495</td></tr><tr><td>E2-S2</td><td>33.358124</td><td>50.34601</td></tr><tr><td>E2-S3</td><td>36.035362</td><td>48.080216</td></tr><tr><td>E2-S4</td><td>37.400944</td><td>54.283747</td></tr><tr><td>E2-S5</td><td>34.109315</td><td>50.80641</td></tr><tr><td>E2-S6</td><td>34.239602</td><td>52.30684</td></tr></tbody></table></div>
+</section>
+<section class="report-sheet">
+<h2>C098 ELISA 3</h2>
+<p class="report-meta">Data · Column · 6 rows × 3 columns</p>
+<h3>Columns</h3>
+<table class="report-table report-columns"><thead><tr><th scope="col">Name</th><th scope="col">Kind</th></tr></thead><tbody><tr><th scope="row">Sample</th><td>Label</td></tr><tr><th scope="row">Control_conc</th><td>Y</td></tr><tr><th scope="row">Treatment_conc</th><td>Y</td></tr></tbody></table>
+<h3>Data preview</h3>
+<div class="report-table-wrap"><table class="report-table"><thead><tr><th scope="col">Sample</th><th scope="col">Control_conc</th><th scope="col">Treatment_conc</th></tr></thead><tbody><tr><td>E3-S1</td><td>39.329353</td><td>56.585239</td></tr><tr><td>E3-S2</td><td>42.556479</td><td>60.467742</td></tr><tr><td>E3-S3</td><td>38.586365</td><td>56.724299</td></tr><tr><td>E3-S4</td><td>39.785352</td><td>58.309827</td></tr><tr><td>E3-S5</td><td>42.291098</td><td>58.425008</td></tr><tr><td>E3-S6</td><td>38.878025</td><td>53.632388</td></tr></tbody></table></div>
+</section>
+<section class="report-sheet">
+<h2>C098 kinetics 1</h2>
+<p class="report-meta">Data · Column · 8 rows × 3 columns</p>
+<h3>Columns</h3>
+<table class="report-table report-columns"><thead><tr><th scope="col">Name</th><th scope="col">Kind</th></tr></thead><tbody><tr><th scope="row">Enzyme</th><td>Label</td></tr><tr><th scope="row">Substrate</th><td>Y</td></tr><tr><th scope="row">Velocity</th><td>Y</td></tr></tbody></table>
+<h3>Data preview</h3>
+<div class="report-table-wrap"><table class="report-table"><thead><tr><th scope="col">Enzyme</th><th scope="col">Substrate</th><th scope="col">Velocity</th></tr></thead><tbody><tr><td>K1</td><td>0.1</td><td>4.743541</td></tr><tr><td>K1</td><td>0.2</td><td>12.342222</td></tr><tr><td>K1</td><td>0.5</td><td>18.052591</td></tr><tr><td>K1</td><td>1</td><td>36.208112</td></tr><tr><td>K1</td><td>2</td><td>53.912646</td></tr><tr><td>K1</td><td>5</td><td>73.534784</td></tr><tr><td>K1</td><td>10</td><td>85.857497</td></tr><tr><td>K1</td><td>20</td><td>91.330034</td></tr></tbody></table></div>
+</section>
+<section class="report-sheet">
+<h2>C098 kinetics 2</h2>
+<p class="report-meta">Data · Column · 8 rows × 3 columns</p>
+<h3>Columns</h3>
+<table class="report-table report-columns"><thead><tr><th scope="col">Name</th><th scope="col">Kind</th></tr></thead><tbody><tr><th scope="row">Enzyme</th><td>Label</td></tr><tr><th scope="row">Substrate</th><td>Y</td></tr><tr><th scope="row">Velocity</th><td>Y</td></tr></tbody></table>
+<h3>Data preview</h3>
+<div class="report-table-wrap"><table class="report-table"><thead><tr><th scope="col">Enzyme</th><th scope="col">Substrate</th><th scope="col">Velocity</th></tr></thead><tbody><tr><td>K2</td><td>0.1</td><td>3.725906</td></tr><tr><td>K2</td><td>0.2</td><td>10.315046</td></tr><tr><td>K2</td><td>0.5</td><td>19.30052</td></tr><tr><td>K2</td><td>1</td><td>32.718703</td></tr><tr><td>K2</td><td>2</td><td>51.273714</td></tr><tr><td>K2</td><td>5</td><td>76.561234</td></tr><tr><td>K2</td><td>10</td><td>93.325476</td></tr><tr><td>K2</td><td>20</td><td>105.962383</td></tr></tbody></table></div>
+</section>
+<section class="report-sheet">
+<h2>C098 kinetics 3</h2>
+<p class="report-meta">Data · Column · 8 rows × 3 columns</p>
+<h3>Columns</h3>
+<table class="report-table report-columns"><thead><tr><th scope="col">Name</th><th scope="col">Kind</th></tr></thead><tbody><tr><th scope="row">Enzyme</th><td>Label</td></tr><tr><th scope="row">Substrate</th><td>Y</td></tr><tr><th scope="row">Velocity</th><td>Y</td></tr></tbody></table>
+<h3>Data preview</h3>
+<div class="report-table-wrap"><table class="report-table"><thead><tr><th scope="col">Enzyme</th><th scope="col">Substrate</th><th scope="col">Velocity</th></tr></thead><tbody><tr><td>K3</td><td>0.1</td><td>3.968999</td></tr><tr><td>K3</td><td>0.2</td><td>7.688856</td></tr><tr><td>K3</td><td>0.5</td><td>17.332451</td></tr><tr><td>K3</td><td>1</td><td>32.604659</td></tr><tr><td>K3</td><td>2</td><td>52.382299</td></tr><tr><td>K3</td><td>5</td><td>84.507345</td></tr><tr><td>K3</td><td>10</td><td>105.644746</td></tr><tr><td>K3</td><td>20</td><td>123.576483</td></tr></tbody></table></div>
+</section>
+<section class="report-sheet">
+<h2>C098 qPCR 1 result</h2>
+<p class="report-meta">Results · Paired t-test</p>
+<h3>Parameters</h3>
+<p class="report-empty">No parameters recorded.</p>
+<h3>Output</h3>
+<section class="report-result-section"><table class="report-table"><tbody><tr><th scope="row">t</th><td>6.82291011138431</td></tr><tr><th scope="row">df</th><td>5</td></tr><tr><th scope="row">p</th><td>0.00103123375291526</td></tr><tr><th scope="row">meanDiff</th><td>1.45055133333333</td></tr><tr><th scope="row">ciLow</th><td>0.904045392576016</td></tr><tr><th scope="row">ciHigh</th><td>1.99705727409065</td></tr></tbody></table></section>
+</section>
+<section class="report-sheet">
+<h2>C098 qPCR 2 result</h2>
+<p class="report-meta">Results · Paired t-test</p>
+<h3>Parameters</h3>
+<p class="report-empty">No parameters recorded.</p>
+<h3>Output</h3>
+<section class="report-result-section"><table class="report-table"><tbody><tr><th scope="row">t</th><td>6.26168403977134</td></tr><tr><th scope="row">df</th><td>5</td></tr><tr><th scope="row">p</th><td>0.00152383024862174</td></tr><tr><th scope="row">meanDiff</th><td>1.776708</td></tr><tr><th scope="row">ciLow</th><td>1.04732381468801</td></tr><tr><th scope="row">ciHigh</th><td>2.50609218531199</td></tr></tbody></table></section>
+</section>
+<section class="report-sheet">
+<h2>C098 qPCR 3 result</h2>
+<p class="report-meta">Results · Paired t-test</p>
+<h3>Parameters</h3>
+<p class="report-empty">No parameters recorded.</p>
+<h3>Output</h3>
+<section class="report-result-section"><table class="report-table"><tbody><tr><th scope="row">t</th><td>16.9964311513344</td></tr><tr><th scope="row">df</th><td>5</td></tr><tr><th scope="row">p</th><td>0.0000128985524786247</td></tr><tr><th scope="row">meanDiff</th><td>2.269224</td></tr><tr><th scope="row">ciLow</th><td>1.92602100971036</td></tr><tr><th scope="row">ciHigh</th><td>2.61242699028964</td></tr></tbody></table></section>
+</section>
+<section class="report-sheet">
+<h2>C098 Western 1 result</h2>
+<p class="report-meta">Results · Paired t-test</p>
+<h3>Parameters</h3>
+<p class="report-empty">No parameters recorded.</p>
+<h3>Output</h3>
+<section class="report-result-section"><table class="report-table"><tbody><tr><th scope="row">t</th><td>-17.4826112596429</td></tr><tr><th scope="row">df</th><td>5</td></tr><tr><th scope="row">p</th><td>0.0000112245110911086</td></tr><tr><th scope="row">meanDiff</th><td>-418.822333833333</td></tr><tr><th scope="row">ciLow</th><td>-480.40450069167</td></tr><tr><th scope="row">ciHigh</th><td>-357.240166974996</td></tr></tbody></table></section>
+</section>
+<section class="report-sheet">
+<h2>C098 Western 2 result</h2>
+<p class="report-meta">Results · Paired t-test</p>
+<h3>Parameters</h3>
+<p class="report-empty">No parameters recorded.</p>
+<h3>Output</h3>
+<section class="report-result-section"><table class="report-table"><tbody><tr><th scope="row">t</th><td>-12.0102391271535</td></tr><tr><th scope="row">df</th><td>5</td></tr><tr><th scope="row">p</th><td>0.0000706019004034951</td></tr><tr><th scope="row">meanDiff</th><td>-547.046325833333</td></tr><tr><th scope="row">ciLow</th><td>-664.132033582438</td></tr><tr><th scope="row">ciHigh</th><td>-429.960618084229</td></tr></tbody></table></section>
+</section>
+<section class="report-sheet">
+<h2>C098 Western 3 result</h2>
+<p class="report-meta">Results · Paired t-test</p>
+<h3>Parameters</h3>
+<p class="report-empty">No parameters recorded.</p>
+<h3>Output</h3>
+<section class="report-result-section"><table class="report-table"><tbody><tr><th scope="row">t</th><td>-17.1184639125041</td></tr><tr><th scope="row">df</th><td>5</td></tr><tr><th scope="row">p</th><td>0.0000124517618158969</td></tr><tr><th scope="row">meanDiff</th><td>-819.384690666667</td></tr><tr><th scope="row">ciLow</th><td>-942.42700410039</td></tr><tr><th scope="row">ciHigh</th><td>-696.342377232943</td></tr></tbody></table></section>
+</section>
+<section class="report-sheet">
+<h2>C098 ELISA 1 result</h2>
+<p class="report-meta">Results · Paired t-test</p>
+<h3>Parameters</h3>
+<p class="report-empty">No parameters recorded.</p>
+<h3>Output</h3>
+<section class="report-result-section"><table class="report-table"><tbody><tr><th scope="row">t</th><td>-37.6397242773528</td></tr><tr><th scope="row">df</th><td>5</td></tr><tr><th scope="row">p</th><td>2.49340544584982e-7</td></tr><tr><th scope="row">meanDiff</th><td>-14.7253731666667</td></tr><tr><th scope="row">ciLow</th><td>-15.7310334766699</td></tr><tr><th scope="row">ciHigh</th><td>-13.7197128566634</td></tr></tbody></table></section>
+</section>
+<section class="report-sheet">
+<h2>C098 ELISA 2 result</h2>
+<p class="report-meta">Results · Paired t-test</p>
+<h3>Parameters</h3>
+<p class="report-empty">No parameters recorded.</p>
+<h3>Output</h3>
+<section class="report-result-section"><table class="report-table"><tbody><tr><th scope="row">t</th><td>-18.4334530526205</td></tr><tr><th scope="row">df</th><td>5</td></tr><tr><th scope="row">p</th><td>0.00000864316644340047</td></tr><tr><th scope="row">meanDiff</th><td>-16.3655568333333</td></tr><tr><th scope="row">ciLow</th><td>-18.6477664120677</td></tr><tr><th scope="row">ciHigh</th><td>-14.083347254599</td></tr></tbody></table></section>
+</section>
+<section class="report-sheet">
+<h2>C098 ELISA 3 result</h2>
+<p class="report-meta">Results · Paired t-test</p>
+<h3>Parameters</h3>
+<p class="report-empty">No parameters recorded.</p>
+<h3>Output</h3>
+<section class="report-result-section"><table class="report-table"><tbody><tr><th scope="row">t</th><td>-29.3284511899106</td></tr><tr><th scope="row">df</th><td>5</td></tr><tr><th scope="row">p</th><td>8.63900512739341e-7</td></tr><tr><th scope="row">meanDiff</th><td>-17.1196385</td></tr><tr><th scope="row">ciLow</th><td>-18.6201415942752</td></tr><tr><th scope="row">ciHigh</th><td>-15.6191354057248</td></tr></tbody></table></section>
+</section>
+<section class="report-sheet">
+<h2>C098 kinetics 1 result</h2>
+<p class="report-meta">Results · Nonlinear regression</p>
+<h3>Parameters</h3>
+<p class="report-empty">No parameters recorded.</p>
+<h3>Output</h3>
+<section class="report-result-section"><table class="report-table"><tbody><tr><th scope="row">model</th><td>oneSiteBinding</td></tr></tbody></table></section><section class="report-result-section"><h3>params</h3><table class="report-table"><thead><tr><th scope="col">name</th><th scope="col">estimate</th><th scope="col">se</th><th scope="col">ciLow</th><th scope="col">ciHigh</th></tr></thead><tbody><tr><td>Bmax</td><td>100.549197136113</td><td>1.95891043344993</td><td>95.9174576911893</td><td>105.456217141616</td></tr><tr><td>Kd</td><td>1.81801580017753</td><td>0.122153533528571</td><td>1.5451219188915</td><td>2.13963954422903</td></tr></tbody></table></section><section class="report-result-section"><table class="report-table"><tbody><tr><th scope="row">r2</th><td>0.997271024107757</td></tr><tr><th scope="row">fitted</th><td>5.2423549965963</td><td>9.96515459663573</td><td>21.6886349800576</td><td>35.6808493159544</td><td>52.6709172504932</td><td>73.7378733659542</td><td>85.0812850788392</td><td>92.1707987169896</td></tr><tr><th scope="row">residuals</th><td>-0.498813996596298</td><td>2.37706740336427</td><td>-3.6360439800576</td><td>0.527262684045581</td><td>1.2417287495068</td><td>-0.203089365954185</td><td>0.776211921160765</td><td>-0.840764716989568</td></tr><tr><th scope="row">converged</th><td>true</td></tr><tr><th scope="row">iterations</th><td>4</td></tr></tbody></table></section><section class="report-result-section"><h3>diagnostics</h3><table class="report-table"><thead><tr><th scope="col">fitted</th><th scope="col">residuals</th><th scope="col">stdResids</th></tr></thead><tbody><tr><td>5.2423549965963</td><td>-0.498813996596298</td><td>-0.25879343547302</td></tr><tr><td>9.96515459663573</td><td>2.37706740336427</td><td>1.23326419039007</td></tr><tr><td>21.6886349800576</td><td>-3.6360439800576</td><td>-1.88644328256823</td></tr><tr><td>35.6808493159544</td><td>0.527262684045581</td><td>0.273553112647148</td></tr><tr><td>52.6709172504932</td><td>1.2417287495068</td><td>0.644230617431047</td></tr><tr><td>73.7378733659542</td><td>-0.203089365954185</td><td>-0.105366319072753</td></tr><tr><td>85.0812850788392</td><td>0.776211921160765</td><td>0.402712335866716</td></tr><tr><td>92.1707987169896</td><td>-0.840764716989568</td><td>-0.436203456637019</td></tr></tbody></table></section>
+</section>
+<section class="report-sheet">
+<h2>C098 kinetics 2 result</h2>
+<p class="report-meta">Results · Nonlinear regression</p>
+<h3>Parameters</h3>
+<p class="report-empty">No parameters recorded.</p>
+<h3>Output</h3>
+<section class="report-result-section"><table class="report-table"><tbody><tr><th scope="row">model</th><td>oneSiteBinding</td></tr></tbody></table></section><section class="report-result-section"><h3>params</h3><table class="report-table"><thead><tr><th scope="col">name</th><th scope="col">estimate</th><th scope="col">se</th><th scope="col">ciLow</th><th scope="col">ciHigh</th></tr></thead><tbody><tr><td>Bmax</td><td>118.867452602262</td><td>1.34483595691826</td><td>115.61262832067</td><td>122.261210167838</td></tr><tr><td>Kd</td><td>2.6527787198927</td><td>0.0948859914181068</td><td>2.42803878571919</td><td>2.89957899723898</td></tr></tbody></table></section><section class="report-result-section"><table class="report-table"><tbody><tr><th scope="row">r2</th><td>0.999327749325857</td></tr><tr><th scope="row">fitted</th><td>4.31808963587511</td><td>8.33345059491561</td><td>18.8512203302215</td><td>32.5416516349378</td><td>51.0952528621449</td><td>77.6629358779688</td><td>93.9457294194032</td><td>104.947348024795</td></tr><tr><th scope="row">residuals</th><td>-0.592183635875106</td><td>1.98159540508439</td><td>0.449299669778476</td><td>0.177051365062241</td><td>0.178461137855116</td><td>-1.10170187796879</td><td>-0.62025341940317</td><td>1.01503497520524</td></tr><tr><th scope="row">converged</th><td>true</td></tr><tr><th scope="row">iterations</th><td>6</td></tr></tbody></table></section><section class="report-result-section"><h3>diagnostics</h3><table class="report-table"><thead><tr><th scope="col">fitted</th><th scope="col">residuals</th><th scope="col">stdResids</th></tr></thead><tbody><tr><td>4.31808963587511</td><td>-0.592183635875106</td><td>-0.541670714424469</td></tr><tr><td>8.33345059491561</td><td>1.98159540508439</td><td>1.81256646375599</td></tr><tr><td>18.8512203302215</td><td>0.449299669778476</td><td>0.410974667950658</td></tr><tr><td>32.5416516349378</td><td>0.177051365062241</td><td>0.161948986079916</td></tr><tr><td>51.0952528621449</td><td>0.178461137855116</td><td>0.163238506069377</td></tr><tr><td>77.6629358779688</td><td>-1.10170187796879</td><td>-1.00772734531961</td></tr><tr><td>93.9457294194032</td><td>-0.62025341940317</td><td>-0.567346161661234</td></tr><tr><td>104.947348024795</td><td>1.01503497520524</td><td>0.928453079208699</td></tr></tbody></table></section>
+</section>
+<section class="report-sheet">
+<h2>C098 kinetics 3 result</h2>
+<p class="report-meta">Results · Nonlinear regression</p>
+<h3>Parameters</h3>
+<p class="report-empty">No parameters recorded.</p>
+<h3>Output</h3>
+<section class="report-result-section"><table class="report-table"><tbody><tr><th scope="row">model</th><td>oneSiteBinding</td></tr></tbody></table></section><section class="report-result-section"><h3>params</h3><table class="report-table"><thead><tr><th scope="col">name</th><th scope="col">estimate</th><th scope="col">se</th><th scope="col">ciLow</th><th scope="col">ciHigh</th></tr></thead><tbody><tr><td>Bmax</td><td>144.564327111175</td><td>0.996624454292922</td><td>142.150059366118</td><td>147.047688997371</td></tr><tr><td>Kd</td><td>3.54471236539772</td><td>0.0716309754238847</td><td>3.3731922825216</td><td>3.72577183180929</td></tr></tbody></table></section><section class="report-result-section"><table class="report-table"><tbody><tr><th scope="row">r2</th><td>0.999813920150352</td></tr><tr><th scope="row">fitted</th><td>3.96641250716089</td><td>7.72098431094431</td><td>17.8707796811356</td><td>31.8093457821117</td><td>52.1449328961919</td><td>84.5928575060033</td><td>106.731190158374</td><td>122.799824323726</td></tr><tr><th scope="row">residuals</th><td>0.0025864928391055</td><td>-0.032128310944314</td><td>-0.538328681135585</td><td>0.795313217888307</td><td>0.237366103808107</td><td>-0.0855125060032975</td><td>-1.08644415837425</td><td>0.776658676274224</td></tr><tr><th scope="row">converged</th><td>true</td></tr><tr><th scope="row">iterations</th><td>6</td></tr></tbody></table></section><section class="report-result-section"><h3>diagnostics</h3><table class="report-table"><thead><tr><th scope="col">fitted</th><th scope="col">residuals</th><th scope="col">stdResids</th></tr></thead><tbody><tr><td>3.96641250716089</td><td>0.0025864928391055</td><td>0.003806291033058</td></tr><tr><td>7.72098431094431</td><td>-0.032128310944314</td><td>-0.0472801238827066</td></tr><tr><td>17.8707796811356</td><td>-0.538328681135585</td><td>-0.792206187801758</td></tr><tr><td>31.8093457821117</td><td>0.795313217888307</td><td>1.17038544393097</td></tr><tr><td>52.1449328961919</td><td>0.237366103808107</td><td>0.349308708231014</td></tr><tr><td>84.5928575060033</td><td>-0.0855125060032975</td><td>-0.12584047397836</td></tr><tr><td>106.731190158374</td><td>-1.08644415837425</td><td>-1.59881465566643</td></tr><tr><td>122.799824323726</td><td>0.776658676274224</td><td>1.14293336155983</td></tr></tbody></table></section>
+</section>
+<section class="report-sheet">
+<h2>C098 qPCR paired graph</h2>
+<p class="report-meta">Graph · Before/after paired</p>
+<p class="report-note">See the interactive graph in darkn.</p>
+</section>
+<section class="report-sheet">
+<h2>C098 Western graph</h2>
+<p class="report-meta">Graph · Bar</p>
+<p class="report-note">See the interactive graph in darkn.</p>
+</section>
+<section class="report-sheet">
+<h2>C098 ELISA graph</h2>
+<p class="report-meta">Graph · Grouped bar</p>
+<p class="report-note">See the interactive graph in darkn.</p>
+</section>
+<section class="report-sheet">
+<h2>C098 kinetics graph</h2>
+<p class="report-meta">Graph · Scatter</p>
+<p class="report-note">See the interactive graph in darkn.</p>
+</section>
+
+</main>
+</body>
+</html>
