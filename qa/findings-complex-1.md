@@ -319,3 +319,9 @@ Final commands and results:
 - `npx vitest run qa/complex-1/batch1.test.ts`: **29 passed**.
 
 No server was started by this batch (stdio only), and no commits were made.
+## Resolution note (added post-campaign)
+- **GAP-3 FIXED**: ttestMatrix pairing modes (all/consecutive/suffix) with family-size
+  preview now transport `pairs` to R; non-default designs persist for recompute.
+- **GAP-7 FIXED**: row-label bar charts use row-specific error amounts; per-series
+  error-column picker added (GAP-8). Regression: [0.3,0.3] → [0.1,0.5].
+- GAP-1 (formula-derived columns) and the remaining register items stay open.

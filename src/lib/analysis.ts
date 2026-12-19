@@ -108,6 +108,10 @@ export type LinregDegree = 1 | 2 | 3 | 4;
 export type AnovaPosthoc = "tukey" | "dunnett" | "none";
 export type AnovaPosthocSetting = AnovaPosthoc | "default";
 
+/** How a t-test matrix chooses which column pairs to compare. */
+export type TtestMatrixPairMode = "all" | "consecutive" | "suffix";
+export type TtestMatrixPair = [string, string];
+
 export interface MethodDef {
   id: MethodId;
   label: string;
@@ -891,6 +895,15 @@ export interface AnalysisOptions {
   errorRatio?: number;
   /** Goodness-of-fit expected vector interpretation. */
   expectedType?: "auto" | "counts" | "probabilities";
+  /** t-test matrix pairing design (default "all"). */
+  ttestMatrixPairMode?: TtestMatrixPairMode;
+  /** Explicit t-test matrix pairs; overrides the pairing mode when present. */
+  ttestMatrixPairs?: readonly TtestMatrixPair[];
+  /**
+   * Public alias for `ttestMatrixPairs`, matching the R method's `pairs`
+   * parameter. When both are set, `ttestMatrixPairs` wins.
+   */
+  pairs?: readonly TtestMatrixPair[];
   /** Selected project-level custom equation (nlreg model "custom"). */
   customEquationId?: string;
   /** Snapshot of the equation text so the request is self-contained. */
@@ -920,6 +933,7 @@ export const DEFAULT_OPTIONS = {
   anovaPosthoc: "default",
   errorRatio: 1,
   expectedType: "auto",
+  ttestMatrixPairMode: "all",
 } as const satisfies AnalysisOptions;
 
 /** Functions that a custom equation may call, all from base R. */
@@ -2064,6 +2078,182 @@ function selectedColumns(table: SheetData, ids: string[]): Column[] {
     .filter((column): column is Column => column !== undefined);
 }
 
+/**
+ * Condition words that may appear on either side of a gene/block name in a
+ * t-test matrix design (e.g. `IL6_Control`, `Treated_IL6`,
+ * `IL6_Control_dCt`). They are removed to form the pairing key.
+ */
+const PAIR_CONDITION_TOKENS = new Set([
+  "control",
+  "ctrl",
+  "treated",
+  "treatment",
+  "treat",
+  "trt",
+  "untreated",
+  "vehicle",
+  "veh",
+  "placebo",
+  "saline",
+  "dmso",
+  "mock",
+  "drug",
+  "compound",
+  "wt",
+  "wildtype",
+  "mutant",
+  "mut",
+  "ko",
+  "knockout",
+  "ki",
+  "knockin",
+  "naive",
+  "transfected",
+  "untransfected",
+  "before",
+  "after",
+  "baseline",
+  "pre",
+  "post",
+  "case",
+  "normal",
+  "tumor",
+  "tumour",
+  "disease",
+  "healthy",
+  "infected",
+  "uninfected",
+  "stimulated",
+  "unstimulated",
+  "activated",
+  "resting",
+  "test",
+  "reference",
+  "ref",
+  "experimental",
+  "experiment",
+  "sham",
+  "ipsilateral",
+  "contralateral",
+  "left",
+  "right",
+]);
+
+/**
+ * Condition words that can also be a block name (WT, mutant, KO). In the
+ * all-condition-name fallback, prefer stripping a treatment/control affix so
+ * `WT_Control` and `WT_Treated` still share the block key `wt`.
+ */
+const PAIR_BLOCK_CONDITION_TOKENS = new Set([
+  "wt",
+  "wildtype",
+  "mutant",
+  "mut",
+  "ko",
+  "knockout",
+  "ki",
+  "knockin",
+]);
+
+function pairNameTokens(name: string): string[] {
+  return name
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((token) => token !== "");
+}
+
+/**
+ * Pairing key for "pair by name suffix": drop condition words wherever they
+ * appear, leaving the shared gene/block name (and any measurement suffix).
+ * Names made only of condition words keep a block candidate by stripping a
+ * treatment/control affix (e.g. `WT_Control` and `WT_Treated` both key `wt`).
+ */
+export function ttestMatrixPairKey(name: string): string {
+  const tokens = pairNameTokens(name);
+  if (tokens.length === 0) {
+    return "";
+  }
+  const kept = tokens.filter((token) => !PAIR_CONDITION_TOKENS.has(token));
+  if (kept.length > 0) {
+    return kept.join("_");
+  }
+  if (tokens.length > 1) {
+    const first = tokens[0];
+    const last = tokens[tokens.length - 1];
+    const firstIsAffix =
+      PAIR_CONDITION_TOKENS.has(first) &&
+      !PAIR_BLOCK_CONDITION_TOKENS.has(first);
+    const lastIsAffix =
+      PAIR_CONDITION_TOKENS.has(last) &&
+      !PAIR_BLOCK_CONDITION_TOKENS.has(last);
+    if (lastIsAffix && !firstIsAffix) {
+      return tokens.slice(0, -1).join("_");
+    }
+    if (firstIsAffix && !lastIsAffix) {
+      return tokens.slice(1).join("_");
+    }
+    // Both or neither token is a treatment/control affix; prefer the suffix
+    // as the condition so `WT_Mutant` pairs with other `WT_*` columns.
+    return tokens.slice(0, -1).join("_");
+  }
+  return tokens[0];
+}
+
+/**
+ * Build the requested t-test matrix design. "all" is the historical
+ * all-pairs family; "consecutive" pairs columns in selection order; "suffix"
+ * pairs columns that share a gene/block name after removing condition words.
+ */
+export function ttestMatrixPairsFor(
+  columns: readonly { name: string }[],
+  mode: TtestMatrixPairMode,
+): TtestMatrixPair[] {
+  const pairs: TtestMatrixPair[] = [];
+  if (mode === "consecutive") {
+    for (let index = 0; index + 1 < columns.length; index += 2) {
+      pairs.push([columns[index].name, columns[index + 1].name]);
+    }
+    return pairs;
+  }
+  if (mode === "suffix") {
+    const groups = new Map<string, string[]>();
+    for (const column of columns) {
+      const key = ttestMatrixPairKey(column.name);
+      if (key === "") {
+        continue;
+      }
+      const names = groups.get(key) ?? [];
+      names.push(column.name);
+      groups.set(key, names);
+    }
+    for (const names of groups.values()) {
+      for (let i = 0; i < names.length; i += 1) {
+        for (let j = i + 1; j < names.length; j += 1) {
+          pairs.push([names[i], names[j]]);
+        }
+      }
+    }
+    return pairs;
+  }
+  for (let i = 0; i < columns.length; i += 1) {
+    for (let j = i + 1; j < columns.length; j += 1) {
+      pairs.push([columns[i].name, columns[j].name]);
+    }
+  }
+  return pairs;
+}
+
+/** Number of comparisons the selected pairing mode will send to R. */
+export function ttestMatrixFamilySize(
+  columns: readonly { name: string }[],
+  mode: TtestMatrixPairMode,
+): number {
+  if (mode === "all") {
+    return (columns.length * (columns.length - 1)) / 2;
+  }
+  return ttestMatrixPairsFor(columns, mode).length;
+}
+
 /** Only send non-default options so the R method contracts stay unchanged. */
 function exactOption(options: AnalysisOptions): Record<string, unknown> {
   return options.exact === true ? { exact: true } : {};
@@ -2218,6 +2408,8 @@ interface AnalysisSourceState {
   pAdjExtended?: PAdjExtendedMethod;
   errorRatio?: number;
   expectedType?: "auto" | "counts" | "probabilities";
+  ttestMatrixPairMode?: TtestMatrixPairMode;
+  ttestMatrixPairs?: TtestMatrixPair[];
 }
 
 function sourceStateFor(
@@ -2262,6 +2454,21 @@ function sourceStateFor(
     options.expectedType !== "auto"
   ) {
     state.expectedType = options.expectedType;
+  }
+  if (
+    def.id === "ttestMatrix" &&
+    options.ttestMatrixPairMode !== undefined &&
+    options.ttestMatrixPairMode !== "all"
+  ) {
+    state.ttestMatrixPairMode = options.ttestMatrixPairMode;
+  }
+  const explicitPairs = options.ttestMatrixPairs ?? options.pairs;
+  if (
+    def.id === "ttestMatrix" &&
+    explicitPairs !== undefined &&
+    explicitPairs.length > 0
+  ) {
+    state.ttestMatrixPairs = explicitPairs.map(([a, b]) => [a, b]);
   }
   return Object.keys(state).length > 0 ? state : null;
 }
@@ -2318,6 +2525,29 @@ function parseSourceState(value: string): AnalysisSourceState | null {
       record.expectedType === "probabilities"
     ) {
       state.expectedType = record.expectedType;
+    }
+    if (
+      record.ttestMatrixPairMode === "all" ||
+      record.ttestMatrixPairMode === "consecutive" ||
+      record.ttestMatrixPairMode === "suffix"
+    ) {
+      state.ttestMatrixPairMode = record.ttestMatrixPairMode;
+    }
+    if (Array.isArray(record.ttestMatrixPairs)) {
+      const pairs: TtestMatrixPair[] = [];
+      for (const entry of record.ttestMatrixPairs) {
+        if (
+          Array.isArray(entry) &&
+          entry.length === 2 &&
+          typeof entry[0] === "string" &&
+          typeof entry[1] === "string"
+        ) {
+          pairs.push([entry[0], entry[1]]);
+        }
+      }
+      if (pairs.length > 0) {
+        state.ttestMatrixPairs = pairs;
+      }
     }
     return Object.keys(state).length > 0 ? state : null;
   } catch {
@@ -2396,6 +2626,7 @@ function restoreSourceState(
     def.supportsPosthoc === true ||
     def.supportsErrorRatio === true ||
     def.supportsExpectedType === true ||
+    def.id === "ttestMatrix" ||
     (def.pAdjMethods ?? []).some(
       (method) => method === "by" || method === "hochberg",
     );
@@ -2442,6 +2673,19 @@ function restoreSourceState(
   ) {
     restoredOptions.expectedType = state.expectedType;
   }
+  if (
+    (restoredOptions.ttestMatrixPairMode === undefined ||
+      restoredOptions.ttestMatrixPairMode === "all") &&
+    state.ttestMatrixPairMode !== undefined
+  ) {
+    restoredOptions.ttestMatrixPairMode = state.ttestMatrixPairMode;
+  }
+  if (
+    restoredOptions.ttestMatrixPairs === undefined &&
+    state.ttestMatrixPairs !== undefined
+  ) {
+    restoredOptions.ttestMatrixPairs = state.ttestMatrixPairs;
+  }
   return { selection: restoredSelection, options: restoredOptions };
 }
 
@@ -2451,6 +2695,7 @@ export function buildAnalysisRequest(
   selection: AnalysisSelection,
   options: AnalysisOptions,
   equations?: readonly EquationDef[],
+  pairOverride?: readonly (readonly [string, string])[],
 ): AnalysisRequest {
   const restored = restoreSourceState(def, selection, options);
   selection = restored.selection;
@@ -3087,10 +3332,41 @@ export function buildAnalysisRequest(
           values: alignedNumbers(column, column.values.length),
         };
       });
+      const pairMode = options.ttestMatrixPairMode ?? "all";
+      const explicitPairs =
+        pairOverride ?? options.ttestMatrixPairs ?? options.pairs;
+      const pairs: TtestMatrixPair[] | null =
+        explicitPairs !== undefined
+          ? explicitPairs.map(([a, b]) => [a, b])
+          : pairMode === "all"
+            ? null
+            : ttestMatrixPairsFor(columns, pairMode);
+      if (pairs !== null && pairs.length === 0) {
+        throw new Error(
+          "No column pairs match the selected pairing mode. Choose different columns or use All pairs.",
+        );
+      }
+      if (
+        explicitPairs === undefined &&
+        pairMode === "consecutive" &&
+        valueColumns.length % 2 === 1
+      ) {
+        warnings.push(
+          "The last selected column has no consecutive partner and is omitted from the t-test matrix.",
+        );
+      }
       return {
         method: def.id,
         params: {
           columns,
+          // Only non-default designs need to be persisted; the R method's
+          // default is the same all-pairs family.
+          ...(pairs !== null
+            ? {
+                ...(pairMode !== "all" ? { pairMode } : {}),
+                pairs,
+              }
+            : {}),
           welch: options.welch,
           ciWidth: options.ciWidth,
           ...pAdjOption(options, def),

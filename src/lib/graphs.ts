@@ -86,6 +86,15 @@ declare module "./model" {
     /** Optional legend heading (Plotly legend.title). Empty hides it. */
     title?: string;
   }
+
+  interface ErrorBarStyle {
+    /**
+     * Per-series error-column overrides, keyed by value-column id.
+     * Missing key = auto-match by title; empty string = explicitly no error
+     * column. Optional so graphs saved before the picker keep loading.
+     */
+    columnIds?: Record<string, string>;
+  }
 }
 
 export interface PlotGroupExtent {
@@ -256,6 +265,24 @@ function asOptionalRenderMode(value: unknown): RenderMode | undefined {
 }
 
 /**
+ * Parse per-series error-column overrides. Keys are value-column ids; values
+ * are the chosen error-column id, or an empty string for "no error column".
+ * Malformed entries are dropped so old or hand-edited files stay safe.
+ */
+function parseErrorColumnIds(value: unknown): Record<string, string> | undefined {
+  if (!isRecord(value)) {
+    return undefined;
+  }
+  const entries: [string, string][] = [];
+  for (const [seriesId, columnId] of Object.entries(value)) {
+    if (seriesId !== "" && typeof columnId === "string") {
+      entries.push([seriesId, columnId]);
+    }
+  }
+  return entries.length > 0 ? Object.fromEntries(entries) : undefined;
+}
+
+/**
  * Parse the optional secondary-axis blob defensively. Unknown series ids are
  * kept here (they are filtered against the table when traces are built), but
  * malformed ids/ranges are dropped so old or hand-edited files stay safe.
@@ -344,6 +371,7 @@ export function resolveGraphStyle(spec: GraphSpec): GraphStyle {
     (!hasStyle || !("source" in errorBars))
       ? "results"
       : "none";
+  const errorColumnIds = parseErrorColumnIds(errorBars.columnIds);
 
   const resolved: GraphStyle = {
     xAxis: mergeAxis(raw.xAxis, defaults.xAxis),
@@ -385,6 +413,7 @@ export function resolveGraphStyle(spec: GraphSpec): GraphStyle {
         ["sd", "sem", "ci95"],
         defaults.errorBars.mode,
       ),
+      ...(errorColumnIds !== undefined ? { columnIds: errorColumnIds } : {}),
     },
     legend: {
       show: asBoolean(legend.show, defaults.legend.show),
@@ -894,6 +923,30 @@ export function findErrorColumn(
     return contains;
   }
   return candidates.length === 1 ? candidates[0] : undefined;
+}
+
+/**
+ * Resolve the error column for one series, honoring the per-series override
+ * stored in the graph style. A missing override falls back to the title-based
+ * auto-match; an empty-string override explicitly disables error bars.
+ */
+export function errorColumnForSeries(
+  table: SheetData,
+  series: Pick<Column, "id" | "title">,
+  style: GraphStyle,
+): Column | undefined {
+  const overrides = style.errorBars.columnIds;
+  if (
+    overrides !== undefined &&
+    Object.prototype.hasOwnProperty.call(overrides, series.id)
+  ) {
+    const columnId = overrides[series.id];
+    if (columnId === "") {
+      return undefined;
+    }
+    return table.columns.find((column) => column.id === columnId);
+  }
+  return findErrorColumn(table, series.title);
 }
 
 function columnErrorAmount(column: Column | undefined): ErrorAmount | null {
@@ -1548,7 +1601,7 @@ function buildScatter(
 
       let errorAmounts: (ErrorAmount | null)[] | null = null;
       if (style.errorBars.source === "column") {
-        const sdColumn = findErrorColumn(table, yColumn.title);
+        const sdColumn = errorColumnForSeries(table, yColumn, style);
         errorAmounts = points.map((point) => rowErrorAmount(sdColumn, point.row));
       } else if (style.errorBars.source === "results") {
         const stat = groupStatFor(groupStats, [yColumn.title], index);
@@ -1684,7 +1737,7 @@ function buildBar(
     if (style.errorBars.source === "results") {
       amount = errorFromStat(stat, style.errorBars.mode);
     } else if (style.errorBars.source === "column") {
-      amount = columnErrorAmount(findErrorColumn(table, column.title));
+      amount = columnErrorAmount(errorColumnForSeries(table, column, style));
     }
     const color = colorAt(style.series.palette, index);
     const center = traces.length;
@@ -1800,16 +1853,33 @@ function buildRowLabelBar(
       style.errorBars.source === "results"
         ? groupStatFor(groupStats, [column.title], seriesIndex)
         : null;
-    let amount: ErrorAmount | null = null;
-    if (style.errorBars.source === "results") {
-      amount = errorFromStat(stat, style.errorBars.mode);
-    } else if (style.errorBars.source === "column") {
-      amount = columnErrorAmount(findErrorColumn(table, column.title));
-    }
+    const resultAmount =
+      style.errorBars.source === "results"
+        ? errorFromStat(stat, style.errorBars.mode)
+        : null;
+    // Row-label bars have one bar per row, so a matched SD/SEM column must
+    // contribute its value at that row. Averaging the whole error column
+    // (the old behavior) gave every row the same bracket.
+    const errorColumn =
+      style.errorBars.source === "column"
+        ? errorColumnForSeries(table, column, style)
+        : undefined;
 
     const values = rowIndices.map((row) => {
       const raw = column.values[row];
       return typeof raw === "number" && Number.isFinite(raw) ? raw : null;
+    });
+    const amounts = values.map((value, row) => {
+      if (value === null) {
+        return null;
+      }
+      if (style.errorBars.source === "results") {
+        return resultAmount;
+      }
+      if (style.errorBars.source === "column") {
+        return rowErrorAmount(errorColumn, row);
+      }
+      return null;
     });
     traces.push(
       withSecondaryAxis(
@@ -1824,10 +1894,7 @@ function buildRowLabelBar(
             opacity: style.series.markerOpacity,
             line: { color: "#333333", width: 0.5 },
           },
-          error_y: errorBarTrace(
-            values.map((value) => (value === null ? null : amount)),
-            color,
-          ),
+          error_y: errorBarTrace(amounts, color),
         },
         [column.id],
         secondaryIds,
@@ -1838,9 +1905,10 @@ function buildRowLabelBar(
       if (value === null) {
         return;
       }
+      const rowAmount = amounts[row];
       seen[row] = true;
-      tops[row] = Math.max(tops[row], value + (amount?.upper ?? 0));
-      bottoms[row] = Math.min(bottoms[row], value - (amount?.lower ?? 0));
+      tops[row] = Math.max(tops[row], value + (rowAmount?.upper ?? 0));
+      bottoms[row] = Math.min(bottoms[row], value - (rowAmount?.lower ?? 0));
       if (showPoints) {
         pointX.push(
           row + offset + jitterOffset(row, seriesIndex, barWidth * 0.6),
@@ -1964,7 +2032,7 @@ function buildGroupedBar(
         );
         amount = errorFromStat(stat, style.errorBars.mode);
       } else if (style.errorBars.source === "column") {
-        amount = columnErrorAmount(findErrorColumn(table, column.title));
+        amount = columnErrorAmount(errorColumnForSeries(table, column, style));
       }
       amounts.push(amount);
       if (groupMean !== null) {
@@ -2058,6 +2126,10 @@ function buildPaired(
   const mode = resolvePairedMode(spec);
   const pairs: { a: number; b: number }[] = [];
   let names: [string, string];
+  let errorColumns: [Column | undefined, Column | undefined] = [
+    undefined,
+    undefined,
+  ];
 
   if (mode === "columns") {
     const first = findColumn(table, spec.yColumnIds[0] ?? null);
@@ -2069,6 +2141,10 @@ function buildPaired(
       };
     }
     names = [first.title, second.title];
+    errorColumns = [
+      errorColumnForSeries(table, first, style),
+      errorColumnForSeries(table, second, style),
+    ];
     const length = Math.max(first.values.length, second.values.length);
     for (let row = 0; row < length; row += 1) {
       const a = first.values[row];
@@ -2104,6 +2180,8 @@ function buildPaired(
       };
     }
     names = [levels[0], levels[1]];
+    const pairedErrorColumn = errorColumnForSeries(table, valueColumn, style);
+    errorColumns = [pairedErrorColumn, pairedErrorColumn];
     const series = levels.map((level) => {
       const values: number[] = [];
       const length = Math.max(groupColumn.values.length, valueColumn.values.length);
@@ -2149,8 +2227,8 @@ function buildPaired(
       style.errorBars.mode,
     );
   } else if (style.errorBars.source === "column") {
-    amountA = columnErrorAmount(findErrorColumn(table, names[0]));
-    amountB = columnErrorAmount(findErrorColumn(table, names[1]));
+    amountA = columnErrorAmount(errorColumns[0]);
+    amountB = columnErrorAmount(errorColumns[1]);
   }
 
   const color = colorAt(style.series.palette, 0);

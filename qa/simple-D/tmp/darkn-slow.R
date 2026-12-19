@@ -518,17 +518,28 @@ register_method("wilcoxonSigned", function(params) {
   }
   tails <- tails_param(params, ctx)
   exact <- optional_logical_param(params$exact, "exact", ctx)
+  level <- ci_param(params, ctx)
+  mu <- scalar_numeric_param(params$mu, "mu", ctx, default = 0)
 
+  # The method contract exposes a CI width and location shift. Ask
+  # stats::wilcox.test for its distribution-free confidence interval on the
+  # Hodges-Lehmann pseudomedian of the paired differences instead of silently
+  # discarding those options.
   test <- tryCatch(
     suppressWarnings(stats::wilcox.test(
-      pair$x, pair$y, paired = TRUE, alternative = "two.sided", exact = exact
+      pair$x, pair$y, paired = TRUE, mu = mu, alternative = "two.sided",
+      exact = exact, conf.int = TRUE, conf.level = level
     )),
     error = function(err) method_error(ctx, conditionMessage(err))
   )
+  ci <- test$conf.int
   result <- list(
     v = sc(unname(test$statistic)),
     p = sc(one_or_two_sided_p(unname(test$p.value), tails)),
-    nPairs = sc(as.integer(pair$n))
+    nPairs = sc(as.integer(pair$n)),
+    estimate = sc(if (is.null(test$estimate)) NA_real_ else unname(test$estimate)),
+    ciLow = sc(if (!is.null(ci) && length(ci) >= 2L) unname(ci[1L]) else NA_real_),
+    ciHigh = sc(if (!is.null(ci) && length(ci) >= 2L) unname(ci[2L]) else NA_real_)
   )
   if (!is.null(exact)) result$exact <- sc(exact)
   result

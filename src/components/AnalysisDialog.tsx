@@ -12,15 +12,18 @@ import {
   numericArrayFields,
   pAdjValue,
   pairedFieldValues,
+  ttestMatrixFamilySize,
   type AnalysisOptions,
   type AnalysisRequest,
   type AnalysisSelection,
   type ChainedAnalysisSelection,
   type MethodDef,
   type ResultArrayField,
+  type TtestMatrixPairMode,
 } from "../lib/analysis";
 import {
   createId,
+  type Column,
   type EquationDef,
   type SheetData,
   type SheetResults,
@@ -476,6 +479,16 @@ export function AnalysisDialog({
   const [error, setError] = useState<string | null>(null);
 
   const columns = table.columns;
+  const ttestMatrixPairMode: TtestMatrixPairMode =
+    options.ttestMatrixPairMode ?? "all";
+  const ttestMatrixColumns = selection.many
+    .map((id) => columns.find((column) => column.id === id))
+    .filter((column): column is Column => column !== undefined)
+    .map((column) => ({ name: column.title }));
+  const ttestMatrixFamily =
+    def.id === "ttestMatrix"
+      ? ttestMatrixFamilySize(ttestMatrixColumns, ttestMatrixPairMode)
+      : 0;
 
   const availableMethods = useMemo(
     () =>
@@ -977,12 +990,50 @@ export function AnalysisDialog({
         )}
 
         {sourceMode === "columns" && def.mode === "many" && (
-          <ColumnChecklist
-            label={def.roleLabels[0]}
-            columns={columns}
-            selected={selection.many}
-            onChange={(many) => setSelection({ ...selection, many })}
-          />
+          <>
+            <ColumnChecklist
+              label={def.roleLabels[0]}
+              columns={columns}
+              selected={selection.many}
+              onChange={(many) => setSelection({ ...selection, many })}
+            />
+            {def.id === "ttestMatrix" && (
+              <label className="field">
+                <span className="field-label">Pairing</span>
+                <select
+                  value={ttestMatrixPairMode}
+                  onChange={(event) =>
+                    setOptions({
+                      ...options,
+                      ttestMatrixPairMode:
+                        event.target.value === "consecutive"
+                          ? "consecutive"
+                          : event.target.value === "suffix"
+                            ? "suffix"
+                            : "all",
+                    })
+                  }
+                >
+                  <option value="all">All pairs</option>
+                  <option value="consecutive">
+                    Pair consecutive columns
+                  </option>
+                  <option value="suffix">Pair by name suffix</option>
+                </select>
+                <span className="field-hint">
+                  Family size: {ttestMatrixFamily}{" "}
+                  {ttestMatrixFamily === 1 ? "comparison" : "comparisons"}
+                  {ttestMatrixPairMode === "consecutive" &&
+                    ttestMatrixColumns.length % 2 === 1 &&
+                    ttestMatrixColumns.length > 0 &&
+                    " (the last selected column is unpaired)"}
+                  {ttestMatrixPairMode === "suffix" &&
+                    ttestMatrixFamily === 0 &&
+                    " — no names share a gene/block; try All pairs or consecutive"}
+                </span>
+              </label>
+            )}
+          </>
         )}
 
         {sourceMode === "columns" && def.mode === "repeated" && (

@@ -63,6 +63,9 @@ const GRAPH_TYPE_OPTIONS: GraphType[] = [
 
 const SURVIVAL_GRAPH_TYPE_OPTION: GraphType[] = ["survival"];
 
+const ERROR_COLUMN_AUTO = "__auto__";
+const ERROR_COLUMN_NONE = "__none__";
+
 function formatNumber(value: number | null): string {
   return value === null ? "" : String(value);
 }
@@ -840,13 +843,111 @@ export function StylePanel({
     );
   };
 
-  const errorMatches = spec.yColumnIds
-    .map((id) => table.columns.find((column) => column.id === id))
-    .filter((column) => column !== undefined)
-    .map((column) => {
-      const match = findErrorColumn(table, column.title);
-      return `${column.title} → ${match?.title ?? "no match"}`;
-    });
+  const errorColumnSeries = ((): Column[] => {
+    if (spec.graphType === "paired") {
+      const ids =
+        resolvePairedMode(spec) === "columns"
+          ? spec.yColumnIds.slice(0, 2)
+          : spec.yColumnIds.slice(0, 1);
+      return ids
+        .map((id) => table.columns.find((column) => column.id === id))
+        .filter((column): column is Column => column !== undefined);
+    }
+    const selected = spec.yColumnIds
+      .map((id) => table.columns.find((column) => column.id === id))
+      .filter(
+        (column): column is Column =>
+          column !== undefined && column.kind !== "label",
+      );
+    if (selected.length > 0) {
+      return selected;
+    }
+    return spec.graphType === "groupedBar" ? yColumns : [];
+  })();
+
+  const setErrorColumn = (seriesId: string, value: string) => {
+    const next = { ...(style.errorBars.columnIds ?? {}) };
+    if (value === ERROR_COLUMN_AUTO) {
+      delete next[seriesId];
+    } else if (value === ERROR_COLUMN_NONE) {
+      next[seriesId] = "";
+    } else {
+      next[seriesId] = value;
+    }
+    const errorBars = { ...style.errorBars };
+    if (Object.keys(next).length > 0) {
+      errorBars.columnIds = next;
+    } else {
+      delete errorBars.columnIds;
+    }
+    patchStyle({ errorBars });
+  };
+
+  const errorColumnControls = errorColumnSeries.map((column) => {
+    const overrides = style.errorBars.columnIds;
+    const hasOverride =
+      overrides !== undefined &&
+      Object.prototype.hasOwnProperty.call(overrides, column.id);
+    const override = hasOverride ? overrides[column.id] : undefined;
+    const autoMatch = findErrorColumn(table, column.title);
+    const selectValue = !hasOverride
+      ? ERROR_COLUMN_AUTO
+      : override === ""
+        ? ERROR_COLUMN_NONE
+        : override;
+    const selectedColumn =
+      hasOverride && override !== ""
+        ? table.columns.find((candidate) => candidate.id === override)
+        : undefined;
+    const numericColumns = table.columns.filter(
+      (candidate) =>
+        candidate.id !== column.id &&
+        candidate.kind !== "label" &&
+        candidate.values.some(
+          (value) => typeof value === "number" && Number.isFinite(value),
+        ),
+    );
+    const selectedIsListed =
+      hasOverride &&
+      override !== "" &&
+      numericColumns.some((candidate) => candidate.id === override);
+    return (
+      <label className="style-field" key={column.id}>
+        <span className="style-field-label">{column.title}</span>
+        <select
+          aria-label={`Error column for ${column.title}`}
+          value={selectValue}
+          onChange={(event) => setErrorColumn(column.id, event.target.value)}
+        >
+          <option value={ERROR_COLUMN_AUTO}>
+            Auto: {autoMatch?.title ?? "no match"}
+          </option>
+          <option value={ERROR_COLUMN_NONE}>None</option>
+          {hasOverride && override !== "" && !selectedIsListed && (
+            <option value={override}>
+              {selectedColumn?.title ?? "Missing column"}
+            </option>
+          )}
+          {numericColumns.map((candidate) => (
+            <option key={candidate.id} value={candidate.id}>
+              {candidate.title}
+            </option>
+          ))}
+        </select>
+        {!hasOverride && autoMatch === undefined && (
+          <span className="field-hint">no error column matched</span>
+        )}
+        {hasOverride && override === "" && (
+          <span className="field-hint">
+            Error bars disabled for this series
+          </span>
+        )}
+        {hasOverride && override !== "" && selectedColumn === undefined && (
+          <span className="field-hint">Selected error column is missing</span>
+        )}
+      </label>
+    );
+  });
 
   const annotations = Array.isArray(spec.annotations) ? spec.annotations : [];
 
@@ -1370,15 +1471,14 @@ export function StylePanel({
         {errorSource === "column" && (
           <>
             <p className="style-hint">
-              Matches "&lt;series&gt; SD", "SD &lt;series&gt;" or a single SD
-              column by title.
+              Auto matches "&lt;series&gt; SD", "SD &lt;series&gt;" or a single
+              SD column by title. Choose a column per series to override the
+              match, or None to suppress the bracket.
             </p>
-            {errorMatches.length > 0 && (
-              <ul className="style-match-list">
-                {errorMatches.map((match) => (
-                  <li key={match}>{match}</li>
-                ))}
-              </ul>
+            {errorColumnControls.length > 0 ? (
+              errorColumnControls
+            ) : (
+              <p className="style-hint">No value series selected.</p>
             )}
           </>
         )}
