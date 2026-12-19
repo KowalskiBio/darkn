@@ -89,16 +89,16 @@ Verdicts: PENDING -> FAIL -> FIXED / GAP-DOCUMENTED / PASS. Updated continuously
 | S083 | simple | E. Graphs & layouts | Violin with n=2 per group | PASS | findings-simple-E.md |
 | S084 | simple | E. Graphs & layouts | Survival graph with zero events | FIXED | findings-simple-E.md |
 | S085 | simple | E. Graphs & layouts | 2x2 layout with one missing graph -> export | PASS | findings-simple-E.md |
-| S086 | simple | F. Persistence & cross-surface | Full round-trip: all sheet types + equations + templates applied | PENDING | — |
-| S087 | simple | F. Persistence & cross-surface | Browser save -> browser load (server-side naming) | PENDING | — |
-| S088 | simple | F. Persistence & cross-surface | Desktop-saved file reloaded through the web app | PENDING | — |
-| S089 | simple | F. Persistence & cross-surface | The original pre-annotations checkpoint project loads unbroken | PENDING | — |
-| S090 | simple | F. Persistence & cross-surface | Project whose results reference a deleted table | PENDING | — |
-| S091 | simple | F. Persistence & cross-surface | Crash simulation -> autosave recovery banner | PENDING | — |
-| S092 | simple | F. Persistence & cross-surface | Hand-crafted project with duplicate sheet ids | PENDING | — |
-| S093 | simple | F. Persistence & cross-surface | 50-sheet project — navigation and load time | PENDING | — |
-| S094 | simple | F. Persistence & cross-surface | Unicode/quotes/emoji in sheet and column titles -> full pipeline | PENDING | — |
-| S095 | simple | F. Persistence & cross-surface | HTML report export from a 30-sheet project | PENDING | — |
+| S086 | simple | F. Persistence & cross-surface | Full round-trip: all sheet types + equations + templates applied | FIXED | findings-simple-F.md |
+| S087 | simple | F. Persistence & cross-surface | Browser save -> browser load (server-side naming) | FIXED | findings-simple-F.md |
+| S088 | simple | F. Persistence & cross-surface | Desktop-saved file reloaded through the web app | FIXED | findings-simple-F.md |
+| S089 | simple | F. Persistence & cross-surface | The original pre-annotations checkpoint project loads unbroken | PASS | findings-simple-F.md |
+| S090 | simple | F. Persistence & cross-surface | Project whose results reference a deleted table | PASS | findings-simple-F.md |
+| S091 | simple | F. Persistence & cross-surface | Crash simulation -> autosave recovery banner | PASS | findings-simple-F.md |
+| S092 | simple | F. Persistence & cross-surface | Hand-crafted project with duplicate sheet ids | FIXED | findings-simple-F.md |
+| S093 | simple | F. Persistence & cross-surface | 50-sheet project — navigation and load time | PASS | findings-simple-F.md |
+| S094 | simple | F. Persistence & cross-surface | Unicode/quotes/emoji in sheet and column titles -> full pipeline | PASS | findings-simple-F.md |
+| S095 | simple | F. Persistence & cross-surface | HTML report export from a 30-sheet project | GAP-DOCUMENTED | findings-simple-F.md |
 | S096 | simple | G. Concurrency & environment | Two browser tabs against one server (shared R process) | PENDING | — |
 | S097 | simple | G. Concurrency & environment | Server restart mid-session -> frontend recovery | PENDING | — |
 | S098 | simple | G. Concurrency & environment | Narrow-window rendering of the graph view | PENDING | — |

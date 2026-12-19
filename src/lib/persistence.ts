@@ -37,7 +37,7 @@ import {
   type SheetResults,
   type TableKind,
 } from "./model";
-import { resolveGraphStyle } from "./graphs";
+import { resolveGraphStyle, type YErrorMode } from "./graphs";
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -297,6 +297,15 @@ function optionalString(value: unknown): string | null {
   return typeof value === "string" && value.length > 0 ? value : null;
 }
 
+function parseYError(value: unknown): YErrorMode | undefined {
+  return value === "none" ||
+    value === "sd" ||
+    value === "sem" ||
+    value === "ci95"
+    ? value
+    : undefined;
+}
+
 export function parseGraphSpec(value: unknown): GraphSpec {
   const fallback = createEmptyGraphSpec("scatter");
   if (!isRecord(value)) {
@@ -311,6 +320,7 @@ export function parseGraphSpec(value: unknown): GraphSpec {
       : undefined;
   const linkedResultId = optionalString(value.linkedResultId);
   const annotations = parseGraphAnnotations(value.annotations);
+  const yError = parseYError(value.yError);
   const style =
     value.style === undefined
       ? undefined
@@ -319,6 +329,13 @@ export function parseGraphSpec(value: unknown): GraphSpec {
           linkedResultId,
           style: value.style as GraphSpec["style"],
         });
+  // `yError` predates the style block as a top-level graph option and remains
+  // authoritative. Keep the style mirror in sync when a style block exists;
+  // style-less legacy graphs must stay style-less (the direct field is enough
+  // for resolveYError and for the next save).
+  if (style !== undefined && yError !== undefined) {
+    style.yError = yError;
+  }
   return {
     graphType: parseGraphType(value.graphType),
     xColumnId: optionalString(value.xColumnId),
@@ -329,6 +346,7 @@ export function parseGraphSpec(value: unknown): GraphSpec {
     linkedResultId,
     survival: value.survival ?? null,
     ...(style !== undefined ? { style } : {}),
+    ...(yError !== undefined ? { yError } : {}),
     ...(pairedMode !== undefined ? { pairedMode } : {}),
     ...(annotations !== undefined ? { annotations } : {}),
   };
@@ -396,9 +414,20 @@ export function parseProject(value: unknown): Project {
   if (!isRecord(value)) {
     throw new Error("Project file is not a JSON object.");
   }
-  const sheets = asArray(value.sheets)
-    .map(parseSheet)
-    .filter((sheet): sheet is Sheet => sheet !== null);
+  const sheets: Sheet[] = [];
+  const seenSheetIds = new Set<string>();
+  for (const rawSheet of asArray(value.sheets)) {
+    const sheet = parseSheet(rawSheet);
+    if (sheet === null || seenSheetIds.has(sheet.id)) {
+      continue;
+    }
+    // Sheet ids are the identity used by editing, refresh and layout refs.
+    // Duplicate ids make those operations ambiguous, so keep the first
+    // occurrence and drop later duplicates, matching the loader's
+    // tolerate-and-drop policy for malformed entries.
+    seenSheetIds.add(sheet.id);
+    sheets.push(sheet);
+  }
   return {
     version: asNumber(value.version) ?? 1,
     id: asString(value.id) ?? createId(),
@@ -528,7 +557,8 @@ function serializeSheet(sheet: Sheet): WireSheet {
         }),
         rows: deriveRows(sheet.columns),
       };
-    case "Results":
+    case "Results": {
+      const source = sheet.analysis.source;
       return {
         type: "Results",
         id: sheet.id,
@@ -537,10 +567,15 @@ function serializeSheet(sheet: Sheet): WireSheet {
           method: sheet.analysis.method,
           table_id: sheet.analysis.tableId,
           params: sheet.analysis.params,
-          source: sheet.analysis.source ?? null,
+          // Rust models this as `Option<Value>` with
+          // `skip_serializing_if = "Option::is_none"`; `null` deserializes to
+          // `None`, so omit it here too instead of writing a wire field that
+          // the backend would silently drop.
+          ...(source !== null && source !== undefined ? { source } : {}),
         },
         output: sheet.output,
       };
+    }
     case "Graph":
       return {
         type: "Graph",

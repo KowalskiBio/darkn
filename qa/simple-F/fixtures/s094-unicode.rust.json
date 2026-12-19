@@ -1,0 +1,728 @@
+{
+  "version": 1,
+  "id": "proj-batch-f",
+  "name": "Projekt „Über” 100% 🧪 — ±SD",
+  "created_at": "2026-12-19T01:02:03.000Z",
+  "sheets": [
+    {
+      "type": "Data",
+      "id": "tab-dose",
+      "title": "Ångström ± \"quotes\" & <tags> 🧪🧬 👩‍🔬 עברית",
+      "kind": "xy",
+      "columns": [
+        {
+          "id": "col-x",
+          "title": "µg/mL\t\"conc\" \n temp² ±SD — ΔΔCt",
+          "kind": "x",
+          "values": [
+            0.0,
+            0.5,
+            2.0,
+            null,
+            8.0,
+            32.0,
+            "nd",
+            128.0,
+            512.0,
+            1024.0
+          ]
+        },
+        {
+          "id": "col-y-log10",
+          "title": "Ω ✔ ‱ ⌘",
+          "kind": "y",
+          "values": [
+            null,
+            -0.30103,
+            0.30103,
+            null,
+            0.90309,
+            1.50515,
+            null,
+            2.10721,
+            2.70927,
+            3.0103
+          ],
+          "derived_from": {
+            "column_id": "col-x",
+            "transform": "log10"
+          }
+        },
+        {
+          "id": "col-y-ln",
+          "title": "Response (ln)",
+          "kind": "y",
+          "values": [
+            null,
+            -0.693147,
+            0.693147,
+            null,
+            2.07944,
+            3.46574,
+            null,
+            4.85203,
+            6.23832,
+            6.93147
+          ],
+          "derived_from": {
+            "column_id": "col-x",
+            "transform": "ln"
+          }
+        },
+        {
+          "id": "col-y-plain",
+          "title": "Response",
+          "kind": "y",
+          "values": [
+            1.0,
+            2.5,
+            null,
+            "NA",
+            4.0,
+            5.125,
+            6.0,
+            7.0,
+            8.0,
+            9.0
+          ]
+        },
+        {
+          "id": "col-y-z",
+          "title": "Response (z)",
+          "kind": "y",
+          "values": [
+            -1.2247,
+            -0.61237,
+            null,
+            null,
+            0.0,
+            0.40825,
+            0.61237,
+            0.8165,
+            1.02062,
+            1.22474
+          ],
+          "derived_from": {
+            "column_id": "col-y-plain",
+            "transform": "zscore"
+          }
+        },
+        {
+          "id": "col-y-pct",
+          "title": "Response (% of max)",
+          "kind": "y",
+          "values": [
+            11.1111,
+            27.7778,
+            null,
+            null,
+            44.4444,
+            56.9444,
+            66.6667,
+            77.7778,
+            88.8889,
+            100.0
+          ],
+          "derived_from": {
+            "column_id": "col-y-plain",
+            "transform": "percentOfMax"
+          }
+        },
+        {
+          "id": "col-y-second",
+          "title": "Response (right axis)",
+          "kind": "y",
+          "values": [
+            10.0,
+            20.0,
+            30.0,
+            40.0,
+            50.0,
+            60.0,
+            70.0,
+            80.0,
+            90.0,
+            100.0
+          ]
+        },
+        {
+          "id": "col-label",
+          "title": "Group",
+          "kind": "label",
+          "values": [
+            "A",
+            "A",
+            "A",
+            "B",
+            "B",
+            "B",
+            "C",
+            "C",
+            "C",
+            "C"
+          ]
+        }
+      ],
+      "rows": [
+        [
+          0.0,
+          null,
+          null,
+          1.0,
+          -1.2247,
+          11.1111,
+          10.0,
+          "A"
+        ],
+        [
+          0.5,
+          -0.30103,
+          -0.693147,
+          2.5,
+          -0.61237,
+          27.7778,
+          20.0,
+          "A"
+        ],
+        [
+          2.0,
+          0.30103,
+          0.693147,
+          null,
+          null,
+          null,
+          30.0,
+          "A"
+        ],
+        [
+          null,
+          null,
+          null,
+          "NA",
+          null,
+          null,
+          40.0,
+          "B"
+        ],
+        [
+          8.0,
+          0.90309,
+          2.07944,
+          4.0,
+          0.0,
+          44.4444,
+          50.0,
+          "B"
+        ],
+        [
+          32.0,
+          1.50515,
+          3.46574,
+          5.125,
+          0.40825,
+          56.9444,
+          60.0,
+          "B"
+        ],
+        [
+          "nd",
+          null,
+          null,
+          6.0,
+          0.61237,
+          66.6667,
+          70.0,
+          "C"
+        ],
+        [
+          128.0,
+          2.10721,
+          4.85203,
+          7.0,
+          0.8165,
+          77.7778,
+          80.0,
+          "C"
+        ],
+        [
+          512.0,
+          2.70927,
+          6.23832,
+          8.0,
+          1.02062,
+          88.8889,
+          90.0,
+          "C"
+        ],
+        [
+          1024.0,
+          3.0103,
+          6.93147,
+          9.0,
+          1.22474,
+          100.0,
+          100.0,
+          "C"
+        ]
+      ]
+    },
+    {
+      "type": "Data",
+      "id": "tab-groups",
+      "title": "Groups",
+      "kind": "column",
+      "columns": [
+        {
+          "id": "col-g1",
+          "title": "Vehicle",
+          "kind": "y",
+          "values": [
+            10.1,
+            11.8,
+            null,
+            "12,4",
+            10.9
+          ]
+        },
+        {
+          "id": "col-g2",
+          "title": "Treated",
+          "kind": "y",
+          "values": [
+            12.3,
+            14.5,
+            13.1,
+            null,
+            11.8
+          ]
+        },
+        {
+          "id": "col-g3",
+          "title": "Batch",
+          "kind": "label",
+          "values": [
+            "b1",
+            "b1",
+            "b2",
+            "b2",
+            "b3"
+          ]
+        }
+      ],
+      "rows": [
+        [
+          10.1,
+          12.3,
+          "b1"
+        ],
+        [
+          11.8,
+          14.5,
+          "b1"
+        ],
+        [
+          null,
+          13.1,
+          "b2"
+        ],
+        [
+          "12,4",
+          null,
+          "b2"
+        ],
+        [
+          10.9,
+          11.8,
+          "b3"
+        ]
+      ]
+    },
+    {
+      "type": "Data",
+      "id": "tab-multi",
+      "title": "Multi-variable",
+      "kind": "multiVariable",
+      "columns": [
+        {
+          "id": "col-m1",
+          "title": "Variable 1",
+          "kind": "y",
+          "values": [
+            1.0,
+            2.0,
+            3.0
+          ]
+        },
+        {
+          "id": "col-m2",
+          "title": "Variable 2",
+          "kind": "y",
+          "values": [
+            4.0,
+            null,
+            6.0
+          ]
+        }
+      ],
+      "rows": [
+        [
+          1.0,
+          4.0
+        ],
+        [
+          2.0,
+          null
+        ],
+        [
+          3.0,
+          6.0
+        ]
+      ]
+    },
+    {
+      "type": "Results",
+      "id": "res-main",
+      "title": "Descriptive ± SD",
+      "analysis": {
+        "method": "describe",
+        "table_id": "tab-dose",
+        "params": {
+          "ciWidth": 95,
+          "labels": [
+            "µg/mL",
+            "±SD"
+          ],
+          "mu": 0,
+          "nested": {
+            "flag": true,
+            "note": "He said \"hi\" & <left>"
+          },
+          "tails": 2,
+          "weights": [
+            1.5,
+            null,
+            2.5
+          ]
+        },
+        "source": {
+          "dataHash": "sha256-deadbeef",
+          "options": {
+            "ciWidth": 95,
+            "correlationMethod": "spearman",
+            "customEquation": "Vmax * x / (Km + x)",
+            "customEquationId": "eq-1",
+            "customStarts": {
+              "Km": 2.5,
+              "Vmax": 100
+            },
+            "errorRatio": 1,
+            "exact": true,
+            "expectedType": "counts",
+            "interaction": true,
+            "mu": 0,
+            "nlregModel": "fourPL",
+            "nlregModelExtended": "twoSiteBinding",
+            "pAdj": "holm",
+            "q": 0.05,
+            "tails": 2,
+            "welch": true
+          },
+          "selection": {
+            "group": "col-g3",
+            "many": [
+              "col-y-plain",
+              "col-y-log10",
+              "col-y-ln"
+            ],
+            "primary": "col-y-plain",
+            "secondary": "col-y-log10",
+            "status": "col-label",
+            "subject": "col-subject",
+            "tertiary": "col-y-ln",
+            "time": "col-x"
+          }
+        }
+      },
+      "output": {
+        "mean": 12.34,
+        "n": 10,
+        "note": "Quote \" and backslash \\ and emoji 🧪",
+        "sd": 3.21,
+        "table": [
+          {
+            "group": "A",
+            "p": 0.0123
+          },
+          {
+            "group": "B",
+            "p": null
+          }
+        ]
+      }
+    },
+    {
+      "type": "Results",
+      "id": "res-chain",
+      "title": "Normality of residuals",
+      "analysis": {
+        "method": "normality",
+        "table_id": "tab-dose",
+        "params": {
+          "alpha": 0.05
+        },
+        "source": {
+          "dataHash": "sha256-chain",
+          "options": {
+            "ciWidth": 95,
+            "correlationMethod": "pearson",
+            "exact": true,
+            "interaction": true,
+            "mu": 0,
+            "nlregModel": "fourPL",
+            "pAdj": "holm",
+            "tails": 2,
+            "welch": false
+          },
+          "selection": {
+            "group": "darkn-chain-v1:{\"parentId\":\"res-main\",\"paths\":[\"fitted\",\"residuals\"]}",
+            "many": [],
+            "primary": null,
+            "secondary": null,
+            "status": null,
+            "subject": null,
+            "tertiary": null,
+            "time": null
+          }
+        }
+      },
+      "output": {
+        "p": 0.42,
+        "path": [
+          "fitted",
+          "residuals"
+        ],
+        "statistic": 0.97
+      }
+    },
+    {
+      "type": "Results",
+      "id": "res-legacy",
+      "title": "Legacy (no source, no params)",
+      "analysis": {
+        "method": "unknown-method",
+        "table_id": "",
+        "params": null
+      },
+      "output": null
+    },
+    {
+      "type": "Graph",
+      "id": "graph-main",
+      "title": "Paired dose–response",
+      "table_id": "tab-dose",
+      "spec": {
+        "annotations": [
+          {
+            "axis": "paper",
+            "color": "#CC0000",
+            "kind": "text",
+            "size": 14,
+            "text": "p ≤ 0.01 ✓",
+            "x": 0.2,
+            "y": 0.8
+          },
+          {
+            "axis": "xy",
+            "color": "#0000FF",
+            "kind": "line",
+            "size": 2.5,
+            "x": 1,
+            "x2": 3,
+            "y": 2,
+            "y2": 4
+          },
+          {
+            "axis": "xy",
+            "kind": "arrow",
+            "x": -1.5,
+            "x2": 2.5,
+            "y": 0,
+            "y2": 8.75
+          },
+          {
+            "axis": "paper",
+            "color": "rgba(0,0,0,0.15)",
+            "kind": "rect",
+            "size": 3,
+            "x": 0,
+            "x2": 1.25,
+            "y": 0
+          }
+        ],
+        "graphType": "paired",
+        "groupColumnId": "col-g3",
+        "linkedResultId": "res-main",
+        "pairedMode": "label",
+        "statusColumnId": "col-label",
+        "style": {
+          "background": "lightGray",
+          "errorBars": {
+            "mode": "ci95",
+            "source": "column"
+          },
+          "font": {
+            "baseSize": 13,
+            "family": "georgia",
+            "titleSize": 17
+          },
+          "legend": {
+            "fontSize": 10.5,
+            "position": "inside",
+            "show": false,
+            "title": "Legend heading"
+          },
+          "renderMode": "webgl",
+          "secondaryAxis": {
+            "log": true,
+            "range": {
+              "max": 40,
+              "min": 0.25
+            },
+            "seriesIds": [
+              "col-y-second"
+            ],
+            "title": "Right axis"
+          },
+          "series": {
+            "barGap": 0.3,
+            "lineWidth": 2.25,
+            "markerOpacity": 0.75,
+            "markerSize": 8.5,
+            "palette": "classic"
+          },
+          "showPoints": true,
+          "significance": {
+            "show": true,
+            "showNs": true
+          },
+          "title": {
+            "show": true,
+            "subtitle": "4PL fit ± 95% CI",
+            "text": "Dose–response"
+          },
+          "xAxis": {
+            "autoRange": false,
+            "max": 1200.5,
+            "min": -0.5,
+            "minorTicks": true,
+            "scale": "log10",
+            "showGrid": true,
+            "showLine": true,
+            "tickFontSize": 11.5,
+            "tickInterval": 1,
+            "title": "Dose (µg/mL)"
+          },
+          "yAxis": {
+            "autoRange": true,
+            "max": 99.5,
+            "min": null,
+            "minorTicks": false,
+            "scale": "linear",
+            "showGrid": true,
+            "showLine": false,
+            "tickFontSize": 12,
+            "tickInterval": null,
+            "title": "Response ± SD"
+          },
+          "yError": "ci95"
+        },
+        "survival": {
+          "curves": [
+            {
+              "name": "control",
+              "survival": [
+                1,
+                0.5,
+                0.25
+              ]
+            }
+          ],
+          "times": [
+            1,
+            2,
+            3
+          ]
+        },
+        "timeColumnId": "col-x",
+        "xColumnId": "col-x",
+        "yColumnIds": [
+          "col-y-plain",
+          "col-y-second"
+        ],
+        "yError": "ci95"
+      }
+    },
+    {
+      "type": "Graph",
+      "id": "graph-legacy",
+      "title": "Legacy scatter",
+      "table_id": "tab-dose",
+      "spec": {
+        "annotations": [
+          {
+            "kind": "text",
+            "text": "n.s.",
+            "x": 0.5,
+            "y": 0.5
+          }
+        ],
+        "graphType": "scatter",
+        "groupColumnId": null,
+        "linkedResultId": null,
+        "statusColumnId": null,
+        "survival": null,
+        "timeColumnId": null,
+        "xColumnId": "col-x",
+        "yColumnIds": [
+          "col-y-plain"
+        ],
+        "yError": "sd"
+      }
+    },
+    {
+      "type": "Layout",
+      "id": "layout-main",
+      "title": "Figure 1",
+      "rows": 2,
+      "cols": 3,
+      "cells": [
+        {
+          "graph_id": "graph-main"
+        },
+        {
+          "graph_id": null
+        },
+        {
+          "graph_id": "graph-legacy"
+        },
+        {
+          "graph_id": "graph-main"
+        },
+        {
+          "graph_id": null
+        },
+        {
+          "graph_id": "graph-main"
+        }
+      ]
+    }
+  ],
+  "equations": [
+    {
+      "id": "eq-µ",
+      "name": "Michaelis–Menten ⚗ (µM)",
+      "equation": "Vmax * x / (Km + x)",
+      "createdAt": "2026-12-01T10:00:00.000Z"
+    }
+  ]
+}

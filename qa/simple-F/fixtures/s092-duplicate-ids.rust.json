@@ -1,0 +1,115 @@
+{
+  "version": 1,
+  "id": "proj-dup",
+  "name": "Duplicate ids",
+  "created_at": "2026-12-19T00:00:00.000Z",
+  "sheets": [
+    {
+      "type": "Data",
+      "id": "dup-1",
+      "title": "First occurrence",
+      "kind": "column",
+      "columns": [
+        {
+          "id": "c1",
+          "title": "A",
+          "kind": "y",
+          "values": [
+            1.0,
+            2.0,
+            3.0
+          ]
+        }
+      ],
+      "rows": [
+        [
+          1.0
+        ],
+        [
+          2.0
+        ],
+        [
+          3.0
+        ]
+      ]
+    },
+    {
+      "type": "Data",
+      "id": "dup-1",
+      "title": "Second occurrence",
+      "kind": "column",
+      "columns": [
+        {
+          "id": "c1",
+          "title": "A",
+          "kind": "y",
+          "values": [
+            9.0,
+            9.0,
+            9.0
+          ]
+        }
+      ],
+      "rows": [
+        [
+          9.0
+        ],
+        [
+          9.0
+        ],
+        [
+          9.0
+        ]
+      ]
+    },
+    {
+      "type": "Results",
+      "id": "res-unique",
+      "title": "Result",
+      "analysis": {
+        "method": "describe",
+        "table_id": "dup-1",
+        "params": {}
+      },
+      "output": {
+        "n": 3
+      }
+    },
+    {
+      "type": "Graph",
+      "id": "dup-2",
+      "title": "First graph",
+      "table_id": "dup-1",
+      "spec": {
+        "graphType": "scatter",
+        "groupColumnId": null,
+        "linkedResultId": null,
+        "statusColumnId": null,
+        "survival": null,
+        "timeColumnId": null,
+        "xColumnId": null,
+        "yColumnIds": [
+          "c1"
+        ]
+      }
+    },
+    {
+      "type": "Graph",
+      "id": "dup-2",
+      "title": "Second graph",
+      "table_id": "dup-1",
+      "spec": {
+        "graphType": "bar",
+        "groupColumnId": null,
+        "linkedResultId": null,
+        "statusColumnId": null,
+        "survival": null,
+        "timeColumnId": null,
+        "xColumnId": null,
+        "yColumnIds": [
+          "c1"
+        ]
+      }
+    }
+  ]
+}

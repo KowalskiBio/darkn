@@ -4219,11 +4219,15 @@ register_method("ttestMatrix", function(params) {
       method_error(ctx, sprintf("column %d must have 'name' and 'values'", i))
     }
     col_names[i] <- string_param(col$name, sprintf("columns[[%d]]$name", i), ctx)
+    # A high-throughput screen (e.g. 24 genes x two conditions) routinely has
+    # a failed assay or a constant column after Ct rounding. Keep such columns
+    # in the design and report their comparisons as NA instead of aborting the
+    # whole matrix; valid comparisons still get the requested adjustment.
     col_values[[i]] <- clean_numeric(
       as_numeric_input(col$values, sprintf("columns[[%d]]$values", i), ctx),
       sprintf("columns[[%d]]$values", i),
       ctx,
-      min_length = 2L
+      min_length = 0L
     )
   }
   if (anyDuplicated(col_names)) {
@@ -4260,18 +4264,41 @@ register_method("ttestMatrix", function(params) {
   rows <- lapply(pair_list, function(pair) {
     a <- col_values[[pair[1L]]]
     b <- col_values[[pair[2L]]]
+    labels <- list(
+      group1 = sc(col_names[pair[2L]]),
+      group2 = sc(col_names[pair[1L]])
+    )
+    failed <- function(detail) {
+      c(labels, list(
+        meanDiff = na_sc(),
+        ciLow = na_sc(),
+        ciHigh = na_sc(),
+        t = na_sc(),
+        df = na_sc(),
+        p = na_sc(),
+        pAdj = na_sc(),
+        error = sc(detail)
+      ))
+    }
+    if (length(a) < 2L || length(b) < 2L) {
+      return(failed(sprintf(
+        "requires at least 2 non-missing values per column (got %d and %d)",
+        length(a), length(b)
+      )))
+    }
     test <- tryCatch(
       stats::t.test(a, b, var.equal = !welch, alternative = "two.sided",
                     conf.level = level),
-      error = function(err) method_error(ctx, sprintf(
-        "columns '%s' and '%s': %s", col_names[pair[1L]], col_names[pair[2L]],
-        conditionMessage(err)
-      ))
+      error = function(err) err
     )
+    if (inherits(test, "error")) {
+      return(failed(sprintf(
+        "columns '%s' and '%s': %s", col_names[pair[1L]], col_names[pair[2L]],
+        conditionMessage(test)
+      )))
+    }
     ci <- as.numeric(test$conf.int)
-    list(
-      group1 = sc(col_names[pair[2L]]),
-      group2 = sc(col_names[pair[1L]]),
+    c(labels, list(
       meanDiff = sc(mean(a) - mean(b)),
       ciLow = sc(ci[1L]),
       ciHigh = sc(ci[2L]),
@@ -4279,23 +4306,36 @@ register_method("ttestMatrix", function(params) {
       df = sc(unname(test$parameter)),
       p = sc(unname(test$p.value)),
       pAdj = sc(unname(test$p.value))
-    )
+    ))
   })
+  n_failed <- 0L
   if (length(rows) > 0L) {
     raw_p <- vapply(rows, function(row) as.numeric(row$p), numeric(1))
+    n_failed <- sum(vapply(rows, function(row) !is.null(row$error), logical(1)))
     adjusted <- stats::p.adjust(raw_p, method = p_adjust_method(p_adj))
     for (j in seq_along(rows)) rows[[j]]$pAdj <- sc(adjusted[j])
   }
 
+  note <- paste(
+    "pAdj is a stats::p.adjust family; Tukey's HSD has no",
+    "t-test-matrix equivalent."
+  )
+  if (n_failed > 0L) {
+    note <- paste(
+      note,
+      sprintf(
+        "%d comparison(s) could not be computed and are reported as NA.",
+        n_failed
+      )
+    )
+  }
   list(
     comparisons = rows,
     pAdj = sc(p_adj),
     welch = sc(welch),
     nComparisons = sc(as.integer(length(rows))),
-    note = sc(paste(
-      "pAdj is a stats::p.adjust family; Tukey's HSD has no",
-      "t-test-matrix equivalent."
-    ))
+    nFailed = sc(as.integer(n_failed)),
+    note = sc(note)
   )
 })
 
@@ -4443,15 +4483,19 @@ register_method("grubbs", function(params) {
   critical <- ((n - 1) / sqrt(n)) * sqrt(t_crit^2 / (n - 2 + t_crit^2))
 
   # The G statistic maps to an externally studentized t value; the reported
-  # p value is the Bonferroni-adjusted two-sided tail (n x single-point p),
-  # which is coherent with the critical value: p < alpha <=> G > critical.
+  # p value is the Bonferroni-adjusted tail (n x single-point p), which is
+  # coherent with the critical value: p < alpha <=> G > critical. A two-sided
+  # test splits alpha across both tails (2n); a one-sided test uses one tail
+  # (n). Using 2n for the one-sided case made p disagree with the critical
+  # value (p = 2*alpha at the one-sided critical point).
   denom <- (n - 1)^2 - n * g_value^2
   t_stat <- if (denom > 0) {
     g_value * sqrt(n * (n - 2) / denom)
   } else {
     Inf
   }
-  p_value <- min(1, 2 * n * stats::pt(-t_stat, df = n - 2))
+  tail_multiplier <- if (two_sided) 2 * n else n
+  p_value <- min(1, tail_multiplier * stats::pt(-t_stat, df = n - 2))
 
   list(
     g = sc(g_value),
