@@ -146,16 +146,16 @@ Verdicts: PENDING -> FAIL -> FIXED / GAP-DOCUMENTED / PASS. Updated continuously
 | C040 | complex | Dose-response & pharmacology | Chou-Talalay combination index: single-drug fractional effects from two 4PL fits; | GAP-DOCUMENTED | findings-complex-4.md |
 | C041 | complex | Dose-response & pharmacology | Time-kill curves: log10 CFU vs hours per antibiotic; kill-rate slopes; ANOVA on | PASS | findings-complex-4.md |
 | C042 | complex | Dose-response & pharmacology | Therapeutic index: ED50 and TD50 from two 4PL fits; derive the ratio; note the | GAP-DOCUMENTED | findings-complex-4.md |
-| C043 | complex | Microbiology & growth | Bacterial growth curves: OD600 every 15 min; log2 transform; growth rate from | PENDING | — |
-| C044 | complex | Microbiology & growth | Media comparison: growth curves in 4 media x triplicate; per-curve growth | PENDING | — |
-| C045 | complex | Microbiology & growth | Strain competition: ratio of two strains across serial passages; ln(ratio) vs | PENDING | — |
-| C046 | complex | Microbiology & growth | Mammalian proliferation: 6-day counts for 3 cell lines; exponential fit per | PENDING | — |
-| C047 | complex | Microbiology & growth | Scratch wound closure: percent confluence over time per genotype; migration | PENDING | — |
-| C048 | complex | Microbiology & growth | Biofilm assay: crystal-violet OD per strain; ANOVA + Levene homogeneity; fall | PENDING | — |
-| C049 | complex | Microbiology & growth | MIC determination: 2-fold dilution series with binary growth outcomes; logistic | PENDING | — |
-| C050 | complex | Microbiology & growth | Bactericidal validation: paired plating counts before/after treatment; | PENDING | — |
-| C051 | complex | Microbiology & growth | Quorum sensing: luminescence normalized to OD; peak timing per condition; | PENDING | — |
-| C052 | complex | Microbiology & growth | Checkerboard interaction panel: fractional inhibitory concentration indices from | PENDING | — |
+| C043 | complex | Microbiology & growth | Bacterial growth curves: OD600 every 15 min; log2 transform; growth rate from | PASS | findings-complex-5.md |
+| C044 | complex | Microbiology & growth | Media comparison: growth curves in 4 media x triplicate; per-curve growth | PASS | findings-complex-5.md |
+| C045 | complex | Microbiology & growth | Strain competition: ratio of two strains across serial passages; ln(ratio) vs | PASS | findings-complex-5.md |
+| C046 | complex | Microbiology & growth | Mammalian proliferation: 6-day counts for 3 cell lines; exponential fit per | PASS | findings-complex-5.md |
+| C047 | complex | Microbiology & growth | Scratch wound closure: percent confluence over time per genotype; migration | PASS | findings-complex-5.md |
+| C048 | complex | Microbiology & growth | Biofilm assay: crystal-violet OD per strain; ANOVA + Levene homogeneity; fall | PASS | findings-complex-5.md |
+| C049 | complex | Microbiology & growth | MIC determination: 2-fold dilution series with binary growth outcomes; logistic | PASS | findings-complex-5.md |
+| C050 | complex | Microbiology & growth | Bactericidal validation: paired plating counts before/after treatment; | PASS (R CI defect fixed this batch) | findings-complex-5.md |
+| C051 | complex | Microbiology & growth | Quorum sensing: luminescence normalized to OD; peak timing per condition; | PASS | findings-complex-5.md |
+| C052 | complex | Microbiology & growth | Checkerboard interaction panel: fractional inhibitory concentration indices from | PASS | findings-complex-5.md |
 | C053 | complex | Cell biology & flow cytometry | Flow percent-positive: proportions across conditions; arcsin-square-root derived | GAP-DOCUMENTED | findings-complex-6.md |
 | C054 | complex | Cell biology & flow cytometry | Cell-cycle distribution: G1/S/G2-M fractions per condition; goodness-of-fit | PASS | findings-complex-6.md |
 | C055 | complex | Cell biology & flow cytometry | Apoptosis quadrants: live/early/late/dead counts per condition; collapse to | PASS | findings-complex-6.md |

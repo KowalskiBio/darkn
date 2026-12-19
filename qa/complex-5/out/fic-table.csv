@@ -1,0 +1,6 @@
+DrugA_mgL,DrugB_mgL,FIC_A,FIC_B,FICI,Classification
+0,0.5,0,1,1,additive
+0.125,0.25,0.125,0.5,0.625,additive
+0.25,0.125,0.25,0.25,0.5,synergy
+0.5,0.0625,0.5,0.125,0.625,additive
+1,0,1,0,1,additive

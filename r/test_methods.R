@@ -195,11 +195,18 @@ run_test("ttestPaired", {
 run_test("wilcoxonSigned", {
   a <- c(5.1, 4.9, 5.4, 5.0, 5.2, 6.0)
   b <- c(4.8, 4.7, 5.1, 5.2, 5.0, 5.9)
-  ref <- suppressWarnings(wilcox.test(a, b, paired = TRUE))
-  res <- dispatch("wilcoxonSigned", list(a = a, b = b, tails = 2))
+  ref <- suppressWarnings(wilcox.test(
+    a, b, paired = TRUE, mu = 0.1, conf.int = TRUE, conf.level = 0.80
+  ))
+  res <- dispatch("wilcoxonSigned", list(
+    a = a, b = b, tails = 2, ciWidth = 80, mu = 0.1
+  ))
   assert_close(res$v, unname(ref$statistic), "V")
   assert_close(res$p, ref$p.value, "p")
   assert_close(res$nPairs, length(a), "nPairs")
+  assert_close(res$estimate, unname(ref$estimate), "pseudomedian estimate")
+  assert_close(c(res$ciLow, res$ciHigh), unname(ref$conf.int),
+               "paired-difference CI")
 })
 
 # anovaOne -------------------------------------------------------------------
