@@ -99,11 +99,11 @@ Verdicts: PENDING -> FAIL -> FIXED / GAP-DOCUMENTED / PASS. Updated continuously
 | S093 | simple | F. Persistence & cross-surface | 50-sheet project — navigation and load time | PASS | findings-simple-F.md |
 | S094 | simple | F. Persistence & cross-surface | Unicode/quotes/emoji in sheet and column titles -> full pipeline | PASS | findings-simple-F.md |
 | S095 | simple | F. Persistence & cross-surface | HTML report export from a 30-sheet project | GAP-DOCUMENTED | findings-simple-F.md |
-| S096 | simple | G. Concurrency & environment | Two browser tabs against one server (shared R process) | PENDING | — |
-| S097 | simple | G. Concurrency & environment | Server restart mid-session -> frontend recovery | PENDING | — |
-| S098 | simple | G. Concurrency & environment | Narrow-window rendering of the graph view | PENDING | — |
-| S099 | simple | G. Concurrency & environment | Rapid dialog open/close while an R call is pending | PENDING | — |
-| S100 | simple | G. Concurrency & environment | Save during an in-flight analysis, then crash | PENDING | — |
+| S096 | simple | G. Concurrency & environment | Two browser tabs against one server (shared R process) | PASS | findings-simple-G.md |
+| S097 | simple | G. Concurrency & environment | Server restart mid-session -> frontend recovery | PASS | findings-simple-G.md |
+| S098 | simple | G. Concurrency & environment | Narrow-window rendering of the graph view | GAP-DOCUMENTED | findings-simple-G.md |
+| S099 | simple | G. Concurrency & environment | Rapid dialog open/close while an R call is pending | PASS | findings-simple-G.md |
+| S100 | simple | G. Concurrency & environment | Save during an in-flight analysis, then crash | PASS | findings-simple-G.md |
 | C001 | complex | qPCR & gene expression | Delta-delta Ct full pipeline: import a Ct matrix (6 genes x control/treatment x 3 | PENDING | — |
 | C002 | complex | qPCR & gene expression | Primer efficiency study: 5-point 10-fold dilution series per primer pair; Ct vs | PENDING | — |
 | C003 | complex | qPCR & gene expression | Technical-triplicate QC: three Ct values per sample-gene; derive per-row CV%; | PENDING | — |

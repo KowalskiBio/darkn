@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "id": "5d198264-ebd3-475f-9fce-a2b67d134bd2",
+  "name": "midflight-save",
+  "created_at": "2026-12-19T00:50:18.516232+00:00",
+  "sheets": [
+    {
+      "type": "Data",
+      "id": "8a78adef-10bf-4aa5-a249-74512ba1543f",
+      "title": "Table 1",
+      "kind": "column",
+      "columns": [],
+      "rows": []
+    }
+  ]
+}
