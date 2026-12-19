@@ -1,0 +1,7 @@
+Step,TotalProtein_mg,Activity_U,SpecificActivity_precomputed,FoldEnrichment_precomputed,YieldPct_precomputed
+Lysate,1000,500,0.5,1,100
+Clarified,800,480,0.6,1.2,96
+Ammonium_sulfate,400,420,1.05,2.1,84
+Ion_exchange,120,360,3,6,72
+Size_exclusion,35,250,7.142857,14.285714,50
+Final,20,210,10.5,21,42

@@ -114,20 +114,20 @@ Verdicts: PENDING -> FAIL -> FIXED / GAP-DOCUMENTED / PASS. Updated continuously
 | C008 | complex | qPCR & gene expression | Volcano-style summary: derive per-gene log2 fold change and -log10(p) from a | GAP-DOCUMENTED | findings-complex-1.md |
 | C009 | complex | qPCR & gene expression | Droplet digital PCR: positive-partition counts per lane; concentration estimates | PASS | findings-complex-1.md |
 | C010 | complex | qPCR & gene expression | ChIP-qPCR: percent input = 2^(Ct_input - Ct_IP) x dilution via derived columns; | PASS | findings-complex-1.md |
-| C011 | complex | Western blots & protein quantification | Densitometry pipeline: background-subtracted band intensities; normalize to | PENDING | — |
-| C012 | complex | Western blots & protein quantification | Phospho/total ratio: paired phospho and total bands; ratio per sample; paired | PENDING | — |
-| C013 | complex | Western blots & protein quantification | Phosphorylation time course: 6 timepoints of densitometry; repeated-measures | PENDING | — |
-| C014 | complex | Western blots & protein quantification | Pulse-chase half-life: band intensity vs chase hours; exponential-decay nlreg; | PENDING | — |
-| C015 | complex | Western blots & protein quantification | Protein quantitation: BCA/Bradford standards, linear fit, unknown interpolation — | PENDING | — |
-| C016 | complex | Western blots & protein quantification | Purification table: per-step total protein and activity; derive specific activity, | PENDING | — |
-| C017 | complex | Western blots & protein quantification | Co-immunoprecipitation: pulldown/input ratios across 3 conditions; ANOVA with | PENDING | — |
-| C018 | complex | Western blots & protein quantification | Multiplex cytokine panel: 6 analytes, each its own 4PL standard curve on its own | PENDING | — |
-| C019 | complex | ELISA & immunoassays | Sandwich ELISA: 8 standards in duplicate; CV% filter on replicates; 4PL fit; | PENDING | — |
-| C020 | complex | ELISA & immunoassays | Parallel-line potency: test and reference standard curves; ANCOVA slope | PENDING | — |
-| C021 | complex | ELISA & immunoassays | Spike recovery: 3 spike levels into 2 sample matrices; recovery percentage | PENDING | — |
-| C022 | complex | ELISA & immunoassays | Lot-to-lot bridging: 30 patient samples on two antibody lots; paired t-test + | PENDING | — |
-| C023 | complex | ELISA & immunoassays | Dilution linearity: serial dilutions of high samples; observed/expected recovery; | PENDING | — |
-| C024 | complex | ELISA & immunoassays | Calibration bridging: 6 calibrator levels old vs new formulation; Deming | PENDING | — |
+| C011 | complex | Western blots & protein quantification | Densitometry pipeline: background-subtracted band intensities; normalize to | PASS | findings-complex-2.md |
+| C012 | complex | Western blots & protein quantification | Phospho/total ratio: paired phospho and total bands; ratio per sample; paired | PASS | findings-complex-2.md |
+| C013 | complex | Western blots & protein quantification | Phosphorylation time course: 6 timepoints of densitometry; repeated-measures | PASS | findings-complex-2.md |
+| C014 | complex | Western blots & protein quantification | Pulse-chase half-life: band intensity vs chase hours; exponential-decay nlreg; | PASS | findings-complex-2.md |
+| C015 | complex | Western blots & protein quantification | Protein quantitation: BCA/Bradford standards, linear fit, unknown interpolation — | PASS | findings-complex-2.md |
+| C016 | complex | Western blots & protein quantification | Purification table: per-step total protein and activity; derive specific activity, | PASS | findings-complex-2.md |
+| C017 | complex | Western blots & protein quantification | Co-immunoprecipitation: pulldown/input ratios across 3 conditions; ANOVA with | PASS | findings-complex-2.md |
+| C018 | complex | Western blots & protein quantification | Multiplex cytokine panel: 6 analytes, each its own 4PL standard curve on its own | PASS | findings-complex-2.md |
+| C019 | complex | ELISA & immunoassays | Sandwich ELISA: 8 standards in duplicate; CV% filter on replicates; 4PL fit; | PASS | findings-complex-2.md |
+| C020 | complex | ELISA & immunoassays | Parallel-line potency: test and reference standard curves; ANCOVA slope | PASS | findings-complex-2.md |
+| C021 | complex | ELISA & immunoassays | Spike recovery: 3 spike levels into 2 sample matrices; recovery percentage | PASS | findings-complex-2.md |
+| C022 | complex | ELISA & immunoassays | Lot-to-lot bridging: 30 patient samples on two antibody lots; paired t-test + | PASS | findings-complex-2.md |
+| C023 | complex | ELISA & immunoassays | Dilution linearity: serial dilutions of high samples; observed/expected recovery; | PASS | findings-complex-2.md |
+| C024 | complex | ELISA & immunoassays | Calibration bridging: 6 calibrator levels old vs new formulation; Deming | PASS | findings-complex-2.md |
 | C025 | complex | Enzyme kinetics | Textbook Michaelis-Menten: 10 substrate concentrations in triplicate; | PASS | findings-complex-3.md |
 | C026 | complex | Enzyme kinetics | Substrate inhibition: rates decrease at high [S]; custom equation | PASS | findings-complex-3.md |
 | C027 | complex | Enzyme kinetics | Lineweaver-Burk linearization: derive 1/v and 1/[S] columns; linear regression; | GAP-DOCUMENTED (in-app derived step impossible; precomputed workaround used) | findings-complex-3.md |
