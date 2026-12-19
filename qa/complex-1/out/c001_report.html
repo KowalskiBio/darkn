@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>C001 Delta-Delta Ct report — darkn report</title>
+<style>
+:root { color-scheme: light; }
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  padding: 32px;
+  background: #ffffff;
+  color: #1f2328;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  line-height: 1.45;
+}
+.report { max-width: 960px; margin: 0 auto; }
+.report-header { margin-bottom: 24px; padding-bottom: 12px; border-bottom: 2px solid #1f2328; }
+.report-header h1 { margin: 0 0 4px; font-size: 26px; }
+.report-meta { margin: 0 0 12px; color: #57606a; font-size: 13px; }
+.report-sheet { margin: 0 0 32px; }
+.report-sheet h2 { margin: 0 0 4px; padding-bottom: 4px; border-bottom: 1px solid #d0d7de; font-size: 20px; }
+.report-sheet h3 { margin: 18px 0 6px; color: #57606a; font-size: 13px; letter-spacing: 0.04em; text-transform: uppercase; }
+.report-result-section { margin: 0 0 12px; }
+.report-result-section h3 { margin: 12px 0 4px; color: #1f2328; font-size: 14px; letter-spacing: normal; text-transform: none; }
+.report-table { width: 100%; margin: 4px 0 8px; border-collapse: collapse; font-size: 13px; }
+.report-table th, .report-table td { padding: 4px 8px; border: 1px solid #d0d7de; text-align: left; vertical-align: top; overflow-wrap: anywhere; white-space: pre-wrap; }
+.report-table thead th, .report-table tbody th { background: #f6f8fa; font-weight: 600; }
+.report-table-wrap { overflow-x: auto; }
+.report-more, .report-note, .report-empty { color: #57606a; font-size: 13px; font-style: italic; }
+@media print {
+  body { padding: 0; font-size: 11pt; }
+  .report { max-width: none; }
+  .report-sheet { margin-bottom: 20px; }
+  .report-table { font-size: 9pt; }
+  .report-table-wrap { overflow: visible; }
+  thead { display: table-header-group; }
+  h2, h3 { break-after: avoid; }
+  table, tr { break-inside: avoid; }
+}
+</style>
+</head>
+<body>
+<main class="report">
+<header class="report-header">
+<h1>C001 Delta-Delta Ct report</h1>
+<p class="report-meta">Generated 2026-12-19T00:00:00.000Z · 6 sheets</p>
+</header>
+<section class="report-sheet">
+<h2>Table 1</h2>
+<p class="report-meta">Data · Column · 0 rows × 1 column</p>
+<h3>Columns</h3>
+<table class="report-table report-columns"><thead><tr><th scope="col">Name</th><th scope="col">Kind</th></tr></thead><tbody><tr><th scope="row">Group 1</th><td>Y</td></tr></tbody></table>
+<h3>Data preview</h3>
+<p class="report-empty">No data rows.</p>
+</section>
+<section class="report-sheet">
+<h2>c001_ct_matrix</h2>
+<p class="report-meta">Data · Multi-variable · 6 rows × 9 columns</p>
+<h3>Columns</h3>
+<table class="report-table report-columns"><thead><tr><th scope="col">Name</th><th scope="col">Kind</th></tr></thead><tbody><tr><th scope="row">Sample</th><td>Label</td></tr><tr><th scope="row">Condition</th><td>Label</td></tr><tr><th scope="row">GAPDH</th><td>Y</td></tr><tr><th scope="row">IL6</th><td>Y</td></tr><tr><th scope="row">TNF</th><td>Y</td></tr><tr><th scope="row">CXCL8</th><td>Y</td></tr><tr><th scope="row">MMP9</th><td>Y</td></tr><tr><th scope="row">VEGFA</th><td>Y</td></tr><tr><th scope="row">IFNG</th><td>Y</td></tr></tbody></table>
+<h3>Data preview</h3>
+<div class="report-table-wrap"><table class="report-table"><thead><tr><th scope="col">Sample</th><th scope="col">Condition</th><th scope="col">GAPDH</th><th scope="col">IL6</th><th scope="col">TNF</th><th scope="col">CXCL8</th><th scope="col">MMP9</th><th scope="col">VEGFA</th><th scope="col">IFNG</th></tr></thead><tbody><tr><td>C1</td><td>Control</td><td>18.21</td><td>24.11</td><td>25.01</td><td>22.41</td><td>27.31</td><td>23.51</td><td>28.41</td></tr><tr><td>C2</td><td>Control</td><td>18.35</td><td>24.37</td><td>25.27</td><td>22.7</td><td>27.57</td><td>23.77</td><td>28.7</td></tr><tr><td>C3</td><td>Control</td><td>18.12</td><td>23.96</td><td>24.83</td><td>22.23</td><td>27.14</td><td>23.33</td><td>28.23</td></tr><tr><td>T1</td><td>Treatment</td><td>18.28</td><td>21.1</td><td>23.7</td><td>20.43</td><td>28.33</td><td>23.28</td><td>24.43</td></tr><tr><td>T2</td><td>Treatment</td><td>18.41</td><td>21.36</td><td>23.96</td><td>20.69</td><td>28.59</td><td>23.53</td><td>24.69</td></tr><tr><td>T3</td><td>Treatment</td><td>18.19</td><td>20.95</td><td>23.52</td><td>20.26</td><td>28.18</td><td>23.1</td><td>24.26</td></tr></tbody></table></div>
+</section>
+<section class="report-sheet">
+<h2>c001_dct_gene_condition</h2>
+<p class="report-meta">Data · Column · 6 rows × 13 columns</p>
+<h3>Columns</h3>
+<table class="report-table report-columns"><thead><tr><th scope="col">Name</th><th scope="col">Kind</th></tr></thead><tbody><tr><th scope="row">Sample</th><td>Label</td></tr><tr><th scope="row">IL6_Control_dCt</th><td>Y</td></tr><tr><th scope="row">IL6_Treatment_dCt</th><td>Y</td></tr><tr><th scope="row">TNF_Control_dCt</th><td>Y</td></tr><tr><th scope="row">TNF_Treatment_dCt</th><td>Y</td></tr><tr><th scope="row">CXCL8_Control_dCt</th><td>Y</td></tr><tr><th scope="row">CXCL8_Treatment_dCt</th><td>Y</td></tr><tr><th scope="row">MMP9_Control_dCt</th><td>Y</td></tr><tr><th scope="row">MMP9_Treatment_dCt</th><td>Y</td></tr><tr><th scope="row">VEGFA_Control_dCt</th><td>Y</td></tr><tr><th scope="row">VEGFA_Treatment_dCt</th><td>Y</td></tr><tr><th scope="row">IFNG_Control_dCt</th><td>Y</td></tr><tr><th scope="row">IFNG_Treatment_dCt</th><td>Y</td></tr></tbody></table>
+<h3>Data preview</h3>
+<div class="report-table-wrap"><table class="report-table"><thead><tr><th scope="col">Sample</th><th scope="col">IL6_Control_dCt</th><th scope="col">IL6_Treatment_dCt</th><th scope="col">TNF_Control_dCt</th><th scope="col">TNF_Treatment_dCt</th><th scope="col">CXCL8_Control_dCt</th><th scope="col">CXCL8_Treatment_dCt</th><th scope="col">MMP9_Control_dCt</th><th scope="col">MMP9_Treatment_dCt</th><th scope="col">VEGFA_Control_dCt</th><th scope="col">VEGFA_Treatment_dCt</th><th scope="col">IFNG_Control_dCt</th><th scope="col">IFNG_Treatment_dCt</th></tr></thead><tbody><tr><td>C1</td><td>5.9</td><td></td><td>6.8</td><td></td><td>4.2</td><td></td><td>9.1</td><td></td><td>5.3</td><td></td><td>10.2</td><td></td></tr><tr><td>T1</td><td></td><td>2.82</td><td></td><td>5.42</td><td></td><td>2.15</td><td></td><td>10.05</td><td></td><td>5</td><td></td><td>6.15</td></tr><tr><td>C2</td><td>6.02</td><td></td><td>6.92</td><td></td><td>4.35</td><td></td><td>9.22</td><td></td><td>5.42</td><td></td><td>10.35</td><td></td></tr><tr><td>T2</td><td></td><td>2.95</td><td></td><td>5.55</td><td></td><td>2.28</td><td></td><td>10.18</td><td></td><td>5.12</td><td></td><td>6.28</td></tr><tr><td>C3</td><td>5.84</td><td></td><td>6.71</td><td></td><td>4.11</td><td></td><td>9.02</td><td></td><td>5.21</td><td></td><td>10.11</td><td></td></tr><tr><td>T3</td><td></td><td>2.76</td><td></td><td>5.33</td><td></td><td>2.07</td><td></td><td>9.99</td><td></td><td>4.91</td><td></td><td>6.07</td></tr></tbody></table></div>
+</section>
+<section class="report-sheet">
+<h2>C001 per-gene t-test matrix (BH)</h2>
+<p class="report-meta">Results · Pairwise t-test matrix</p>
+<h3>Parameters</h3>
+<table class="report-table report-params"><tbody><tr><th scope="row">columns</th><td>IL6_Control_dCt, IL6_Treatment_dCt, TNF_Control_dCt, TNF_Treatment_dCt, CXCL8_Control_dCt, CXCL8_Treatment_dCt, MMP9_Control_dCt, MMP9_Treatment_dCt, VEGFA_Control_dCt, VEGFA_Treatment_dCt, IFNG_Control_dCt, IFNG_Treatment_dCt</td></tr><tr><th scope="row">welch</th><td>true</td></tr><tr><th scope="row">ciWidth</th><td>95</td></tr><tr><th scope="row">pAdj</th><td>bh</td></tr></tbody></table>
+<h3>Output</h3>
+<section class="report-result-section"><h3>comparisons</h3><table class="report-table"><thead><tr><th scope="col">group1</th><th scope="col">group2</th><th scope="col">meanDiff</th><th scope="col">ciLow</th><th scope="col">ciHigh</th><th scope="col">t</th><th scope="col">df</th><th scope="col">p</th><th scope="col">pAdj</th></tr></thead><tbody><tr><td>IL6_Treatment_dCt</td><td>IL6_Control_dCt</td><td>3.07666666666667</td><td>2.862318381322</td><td>3.29101495201133</td><td>39.9047698177249</td><td>3.98661494641103</td><td>0.00000243998437508805</td><td>0.00000731995312526416</td></tr><tr><td>TNF_Treatment_dCt</td><td>TNF_Control_dCt</td><td>1.37666666666667</td><td>1.13157923482877</td><td>1.62175409850457</td><td>15.6099327352811</td><td>3.99058547589768</td><td>0.0000999137410830984</td><td>0.000149870611624648</td></tr><tr><td>CXCL8_Treatment_dCt</td><td>CXCL8_Control_dCt</td><td>2.05333333333333</td><td>1.79336253389413</td><td>2.31330413277254</td><td>22.0846699729679</td><td>3.92977763350106</td><td>0.0000286814122173653</td><td>0.0000573628244347306</td></tr><tr><td>MMP9_Treatment_dCt</td><td>MMP9_Control_dCt</td><td>-0.960000000000001</td><td>-1.1843396976741</td><td>-0.735660302325899</td><td>-11.8870321451471</td><td>3.9948871047216</td><td>0.000288926229557852</td><td>0.000346711475469423</td></tr><tr><td>VEGFA_Treatment_dCt</td><td>VEGFA_Control_dCt</td><td>0.3</td><td>0.0611611611900019</td><td>0.538838838809998</td><td>3.48742916231458</td><td>4</td><td>0.025181519361254</td><td>0.025181519361254</td></tr><tr><td>IFNG_Treatment_dCt</td><td>IFNG_Control_dCt</td><td>4.05333333333333</td><td>3.79336253389412</td><td>4.31330413277254</td><td>43.5957121544301</td><td>3.92977763350105</td><td>0.00000200059036084794</td><td>0.00000731995312526416</td></tr></tbody></table></section><section class="report-result-section"><table class="report-table"><tbody><tr><th scope="row">pAdj</th><td>bh</td></tr><tr><th scope="row">welch</th><td>true</td></tr><tr><th scope="row">nComparisons</th><td>6</td></tr><tr><th scope="row">nFailed</th><td>0</td></tr><tr><th scope="row">note</th><td>pAdj is a stats::p.adjust family; Tukey&#39;s HSD has no t-test-matrix equivalent.</td></tr></tbody></table></section>
+</section>
+<section class="report-sheet">
+<h2>c001_summary_precomputed</h2>
+<p class="report-meta">Data · Column · 1 row × 12 columns</p>
+<h3>Columns</h3>
+<table class="report-table report-columns"><thead><tr><th scope="col">Name</th><th scope="col">Kind</th></tr></thead><tbody><tr><th scope="row">IL6_Mean</th><td>Y</td></tr><tr><th scope="row">IL6_Mean_SD</th><td>Y</td></tr><tr><th scope="row">TNF_Mean</th><td>Y</td></tr><tr><th scope="row">TNF_Mean_SD</th><td>Y</td></tr><tr><th scope="row">CXCL8_Mean</th><td>Y</td></tr><tr><th scope="row">CXCL8_Mean_SD</th><td>Y</td></tr><tr><th scope="row">MMP9_Mean</th><td>Y</td></tr><tr><th scope="row">MMP9_Mean_SD</th><td>Y</td></tr><tr><th scope="row">VEGFA_Mean</th><td>Y</td></tr><tr><th scope="row">VEGFA_Mean_SD</th><td>Y</td></tr><tr><th scope="row">IFNG_Mean</th><td>Y</td></tr><tr><th scope="row">IFNG_Mean_SD</th><td>Y</td></tr></tbody></table>
+<h3>Data preview</h3>
+<div class="report-table-wrap"><table class="report-table"><thead><tr><th scope="col">IL6_Mean</th><th scope="col">IL6_Mean_SD</th><th scope="col">TNF_Mean</th><th scope="col">TNF_Mean_SD</th><th scope="col">CXCL8_Mean</th><th scope="col">CXCL8_Mean_SD</th><th scope="col">MMP9_Mean</th><th scope="col">MMP9_Mean_SD</th><th scope="col">VEGFA_Mean</th><th scope="col">VEGFA_Mean_SD</th><th scope="col">IFNG_Mean</th><th scope="col">IFNG_Mean_SD</th></tr></thead><tbody><tr><td>4.72531</td><td>4.095056</td><td>1.801758</td><td>0.886433</td><td>2.580203</td><td>1.739829</td><td>0.758222</td><td>0.271077</td><td>1.117549</td><td>0.146316</td><td>8.817304</td><td>8.595203</td></tr></tbody></table></div>
+</section>
+<section class="report-sheet">
+<h2>C001 fold-change summary</h2>
+<p class="report-meta">Graph · Bar</p>
+<p class="report-note">See the interactive graph in darkn.</p>
+</section>
+</main>
+</body>
+</html>

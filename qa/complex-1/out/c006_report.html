@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>C006 NTC QC — darkn report</title>
+<style>
+:root { color-scheme: light; }
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  padding: 32px;
+  background: #ffffff;
+  color: #1f2328;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  line-height: 1.45;
+}
+.report { max-width: 960px; margin: 0 auto; }
+.report-header { margin-bottom: 24px; padding-bottom: 12px; border-bottom: 2px solid #1f2328; }
+.report-header h1 { margin: 0 0 4px; font-size: 26px; }
+.report-meta { margin: 0 0 12px; color: #57606a; font-size: 13px; }
+.report-sheet { margin: 0 0 32px; }
+.report-sheet h2 { margin: 0 0 4px; padding-bottom: 4px; border-bottom: 1px solid #d0d7de; font-size: 20px; }
+.report-sheet h3 { margin: 18px 0 6px; color: #57606a; font-size: 13px; letter-spacing: 0.04em; text-transform: uppercase; }
+.report-result-section { margin: 0 0 12px; }
+.report-result-section h3 { margin: 12px 0 4px; color: #1f2328; font-size: 14px; letter-spacing: normal; text-transform: none; }
+.report-table { width: 100%; margin: 4px 0 8px; border-collapse: collapse; font-size: 13px; }
+.report-table th, .report-table td { padding: 4px 8px; border: 1px solid #d0d7de; text-align: left; vertical-align: top; overflow-wrap: anywhere; white-space: pre-wrap; }
+.report-table thead th, .report-table tbody th { background: #f6f8fa; font-weight: 600; }
+.report-table-wrap { overflow-x: auto; }
+.report-more, .report-note, .report-empty { color: #57606a; font-size: 13px; font-style: italic; }
+@media print {
+  body { padding: 0; font-size: 11pt; }
+  .report { max-width: none; }
+  .report-sheet { margin-bottom: 20px; }
+  .report-table { font-size: 9pt; }
+  .report-table-wrap { overflow: visible; }
+  thead { display: table-header-group; }
+  h2, h3 { break-after: avoid; }
+  table, tr { break-inside: avoid; }
+}
+</style>
+</head>
+<body>
+<main class="report">
+<header class="report-header">
+<h1>C006 NTC QC</h1>
+<p class="report-meta">Generated 2026-12-19T00:00:00.000Z · 3 sheets</p>
+</header>
+<section class="report-sheet">
+<h2>Table 1</h2>
+<p class="report-meta">Data · Column · 0 rows × 1 column</p>
+<h3>Columns</h3>
+<table class="report-table report-columns"><thead><tr><th scope="col">Name</th><th scope="col">Kind</th></tr></thead><tbody><tr><th scope="row">Group 1</th><td>Y</td></tr></tbody></table>
+<h3>Data preview</h3>
+<p class="report-empty">No data rows.</p>
+</section>
+<section class="report-sheet">
+<h2>c006_ntc</h2>
+<p class="report-meta">Data · Multi-variable · 12 rows × 4 columns</p>
+<h3>Columns</h3>
+<table class="report-table report-columns"><thead><tr><th scope="col">Name</th><th scope="col">Kind</th></tr></thead><tbody><tr><th scope="row">NTC_Well</th><td>Label</td></tr><tr><th scope="row">NTC_Ct</th><td>Y</td></tr><tr><th scope="row">Sample_Well</th><td>Label</td></tr><tr><th scope="row">Sample_Ct</th><td>Y</td></tr></tbody></table>
+<h3>Data preview</h3>
+<div class="report-table-wrap"><table class="report-table"><thead><tr><th scope="col">NTC_Well</th><th scope="col">NTC_Ct</th><th scope="col">Sample_Well</th><th scope="col">Sample_Ct</th></tr></thead><tbody><tr><td>NTC01</td><td>40</td><td>S01</td><td>22.4</td></tr><tr><td>NTC02</td><td>40</td><td>S02</td><td>23.1</td></tr><tr><td>NTC03</td><td>33.42</td><td>S03</td><td>24.8</td></tr><tr><td>NTC04</td><td>40</td><td>S04</td><td>25.2</td></tr><tr><td>NTC05</td><td>40</td><td>S05</td><td>22.9</td></tr><tr><td>NTC06</td><td>40</td><td>S06</td><td>26.4</td></tr><tr><td>NTC07</td><td>40</td><td>S07</td><td>23.7</td></tr><tr><td>NTC08</td><td>39.1</td><td>S08</td><td>24.1</td></tr><tr><td></td><td></td><td>S09</td><td>25.8</td></tr><tr><td></td><td></td><td>S10</td><td>22.6</td></tr><tr><td></td><td></td><td>S11</td><td>23.3</td></tr><tr><td></td><td></td><td>S12</td><td>24.9</td></tr></tbody></table></div>
+</section>
+<section class="report-sheet">
+<h2>CONTAMINATION RISK: NTC03 amplifies at Ct 33.42 (&lt;35)</h2>
+<p class="report-meta">Results · Mann–Whitney U test</p>
+<h3>Parameters</h3>
+<table class="report-table report-params"><tbody><tr><th scope="row">a</th><td>40, 40, 33.42, 40, 40, 40, 40, 39.1</td></tr><tr><th scope="row">b</th><td>12 values</td></tr><tr><th scope="row">tails</th><td>2</td></tr><tr><th scope="row">ciWidth</th><td>95</td></tr></tbody></table>
+<h3>Output</h3>
+<section class="report-result-section"><table class="report-table"><tbody><tr><th scope="row">u</th><td>96</td></tr><tr><th scope="row">w</th><td>132</td></tr><tr><th scope="row">p</th><td>0.0000158767960631856</td></tr><tr><th scope="row">nA</th><td>8</td></tr><tr><th scope="row">nB</th><td>12</td></tr></tbody></table></section>
+</section>
+</main>
+</body>
+</html>

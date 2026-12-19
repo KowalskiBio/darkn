@@ -2592,6 +2592,73 @@ run_test("batch C roc degenerate marker", {
   assert_true(length(res$curve) == 1L, "single curve point")
 })
 
+run_test("batch 1 Grubbs one-sided tail", {
+  # The one-sided p value must use the n tail that matches its critical value;
+  # the two-sided default keeps the 2n tail.
+  x <- c(199.31, 199.53, 200.19, 200.82, 201.93, 201.95, 202.18, 245.57)
+  n <- length(x)
+  g <- max(abs(x - mean(x))) / sd(x)
+  denom <- (n - 1)^2 - n * g^2
+  tstat <- g * sqrt(n * (n - 2) / denom)
+  two <- dispatch("grubbs", list(values = x))
+  one <- dispatch("grubbs", list(values = x, twoSided = FALSE))
+  assert_close(two$p, min(1, 2 * n * pt(-tstat, n - 2)), "two-sided p")
+  assert_close(one$p, min(1, n * pt(-tstat, n - 2)), "one-sided p")
+  assert_close(one$p, two$p / 2, "one-sided is half two-sided")
+  assert_true(one$isOutlier, "one-sided outlier flag")
+
+  # At the one-sided critical value the Bonferroni tail must equal alpha;
+  # this is the identity the previous 2n tail violated.
+  alpha <- 0.05
+  t_crit_one <- qt(1 - alpha / n, n - 2)
+  t_crit_two <- qt(1 - alpha / (2 * n), n - 2)
+  assert_close(n * pt(-t_crit_one, n - 2), alpha,
+               "one-sided critical tail is alpha")
+  assert_close(2 * n * pt(-t_crit_two, n - 2), alpha,
+               "two-sided critical tail is alpha")
+})
+
+run_test("batch 1 ttestMatrix failed and constant columns", {
+  columns <- list(
+    list(name = "A", values = c(5.1, 4.9, 5.4)),
+    list(name = "B", values = c(4.2, 4.5, 4.0)),
+    list(name = "ONE", values = c(5.0, NA, NA)),
+    list(name = "CONST", values = c(5, 5, 5))
+  )
+  res <- dispatch("ttestMatrix", list(columns = columns, pAdj = "bh"))
+  assert_close(res$nComparisons, 6, "all pairs remain in the design")
+  assert_close(res$nFailed, 3, "one-nonmissing pairs reported as NA")
+  valid <- Filter(function(row) is.null(row$error), res$comparisons)
+  failed <- Filter(function(row) !is.null(row$error), res$comparisons)
+  assert_true(length(valid) == 3L, "three valid comparisons")
+  assert_true(length(failed) == 3L, "three failed comparisons")
+  ref <- t.test(c(5.1, 4.9, 5.4), c(4.2, 4.5, 4.0))
+  ab <- Filter(function(row) {
+    identical(as.character(row$group1), "B") &&
+      identical(as.character(row$group2), "A")
+  }, res$comparisons)[[1L]]
+  assert_close(ab$p, ref$p.value, "valid comparison p")
+  valid_p <- vapply(valid, function(row) row$p, numeric(1))
+  valid_adj <- vapply(valid, function(row) row$pAdj, numeric(1))
+  assert_close(valid_adj, p.adjust(valid_p, "BH"), "BH over finite comparisons only")
+  assert_true(all(vapply(failed, function(row) is.na(row$p), logical(1))),
+              "failed comparison p values are NA")
+  assert_true(any(grepl("non-missing", vapply(failed, function(row) row$error, character(1)))),
+              "failed comparison explains the cause")
+
+  # Two constant columns make t.test itself fail; that must be a row-level
+  # failure, not an abort of the whole matrix.
+  constant <- dispatch("ttestMatrix", list(columns = list(
+    list(name = "C1", values = c(5, 5, 5)),
+    list(name = "C2", values = c(5, 5, 5))
+  )))
+  assert_close(constant$nComparisons, 1, "constant pair remains in design")
+  assert_close(constant$nFailed, 1, "constant pair reported as NA")
+  assert_true(is.na(constant$comparisons[[1L]]$p), "constant pair p is NA")
+  assert_true(grepl("essentially constant", constant$comparisons[[1L]]$error),
+              "constant pair reports the t.test error")
+})
+
 cat(sprintf("\n%d passed, %d failed\n", passes, failures))
 if (failures > 0L) quit(status = 1L)
 quit(status = 0L)

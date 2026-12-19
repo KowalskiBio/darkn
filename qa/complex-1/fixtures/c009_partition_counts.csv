@@ -1,0 +1,9 @@
+Lane,Condition,PositivePartitions,TotalPartitions,DropletVolume_uL
+C1,Control,120,12000,0.001
+T1,Treatment,520,12200,0.001
+C2,Control,135,12500,0.001
+T2,Treatment,480,11900,0.001
+C3,Control,118,11800,0.001
+T3,Treatment,555,12600,0.001
+C4,Control,142,13000,0.001
+T4,Treatment,505,12100,0.001

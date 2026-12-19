@@ -104,16 +104,16 @@ Verdicts: PENDING -> FAIL -> FIXED / GAP-DOCUMENTED / PASS. Updated continuously
 | S098 | simple | G. Concurrency & environment | Narrow-window rendering of the graph view | GAP-DOCUMENTED | findings-simple-G.md |
 | S099 | simple | G. Concurrency & environment | Rapid dialog open/close while an R call is pending | PASS | findings-simple-G.md |
 | S100 | simple | G. Concurrency & environment | Save during an in-flight analysis, then crash | PASS | findings-simple-G.md |
-| C001 | complex | qPCR & gene expression | Delta-delta Ct full pipeline: import a Ct matrix (6 genes x control/treatment x 3 | PENDING | — |
-| C002 | complex | qPCR & gene expression | Primer efficiency study: 5-point 10-fold dilution series per primer pair; Ct vs | PENDING | — |
-| C003 | complex | qPCR & gene expression | Technical-triplicate QC: three Ct values per sample-gene; derive per-row CV%; | PENDING | — |
-| C004 | complex | qPCR & gene expression | Induction time course: 0/1/3/6/12/24 h, n=4 per timepoint; repeated-measures | PENDING | — |
-| C005 | complex | qPCR & gene expression | Reference-gene validation: 3 candidate housekeepers across 5 conditions; | PENDING | — |
-| C006 | complex | qPCR & gene expression | No-template-control QC: NTC Ct distribution vs sample Ct; Mann-Whitney; flag any | PENDING | — |
-| C007 | complex | qPCR & gene expression | 24-gene expression screen: multiple t-test matrix across all genes with BH | PENDING | — |
-| C008 | complex | qPCR & gene expression | Volcano-style summary: derive per-gene log2 fold change and -log10(p) from a | PENDING | — |
-| C009 | complex | qPCR & gene expression | Droplet digital PCR: positive-partition counts per lane; concentration estimates | PENDING | — |
-| C010 | complex | qPCR & gene expression | ChIP-qPCR: percent input = 2^(Ct_input - Ct_IP) x dilution via derived columns; | PENDING | — |
+| C001 | complex | qPCR & gene expression | Delta-delta Ct full pipeline: import a Ct matrix (6 genes x control/treatment x 3 | GAP-DOCUMENTED | findings-complex-1.md |
+| C002 | complex | qPCR & gene expression | Primer efficiency study: 5-point 10-fold dilution series per primer pair; Ct vs | PASS | findings-complex-1.md |
+| C003 | complex | qPCR & gene expression | Technical-triplicate QC: three Ct values per sample-gene; derive per-row CV%; | GAP-DOCUMENTED | findings-complex-1.md |
+| C004 | complex | qPCR & gene expression | Induction time course: 0/1/3/6/12/24 h, n=4 per timepoint; repeated-measures | GAP-DOCUMENTED | findings-complex-1.md |
+| C005 | complex | qPCR & gene expression | Reference-gene validation: 3 candidate housekeepers across 5 conditions; | PASS | findings-complex-1.md |
+| C006 | complex | qPCR & gene expression | No-template-control QC: NTC Ct distribution vs sample Ct; Mann-Whitney; flag any | PASS | findings-complex-1.md |
+| C007 | complex | qPCR & gene expression | 24-gene expression screen: multiple t-test matrix across all genes with BH | GAP-DOCUMENTED | findings-complex-1.md |
+| C008 | complex | qPCR & gene expression | Volcano-style summary: derive per-gene log2 fold change and -log10(p) from a | GAP-DOCUMENTED | findings-complex-1.md |
+| C009 | complex | qPCR & gene expression | Droplet digital PCR: positive-partition counts per lane; concentration estimates | PASS | findings-complex-1.md |
+| C010 | complex | qPCR & gene expression | ChIP-qPCR: percent input = 2^(Ct_input - Ct_IP) x dilution via derived columns; | PASS | findings-complex-1.md |
 | C011 | complex | Western blots & protein quantification | Densitometry pipeline: background-subtracted band intensities; normalize to | PENDING | — |
 | C012 | complex | Western blots & protein quantification | Phospho/total ratio: paired phospho and total bands; ratio per sample; paired | PENDING | — |
 | C013 | complex | Western blots & protein quantification | Phosphorylation time course: 6 timepoints of densitometry; repeated-measures | PENDING | — |
