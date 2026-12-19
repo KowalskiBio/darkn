@@ -138,14 +138,14 @@ Verdicts: PENDING -> FAIL -> FIXED / GAP-DOCUMENTED / PASS. Updated continuously
 | C032 | complex | Enzyme kinetics | pH-rate profile: activity vs pH; bell-shaped fit; optimal pH with CI. | PASS | findings-complex-3.md |
 | C033 | complex | Enzyme kinetics | Progress curves to initial rates: 6 early timepoints per substrate on separate | GAP-DOCUMENTED (in-app derived step impossible; precomputed workaround used) | findings-complex-3.md |
 | C034 | complex | Enzyme kinetics | Single-turnover kcat/KM: kobs from exponential-decay fits per enzyme | PASS | findings-complex-3.md |
-| C035 | complex | Dose-response & pharmacology | Cytotoxicity IC50: 10 doses x 8 replicates; blank-correct; normalize to vehicle | PENDING | — |
-| C036 | complex | Dose-response & pharmacology | Two-compound comparison: independent 4PL fits; compare log(IC50) replicates; | PENDING | — |
-| C037 | complex | Dose-response & pharmacology | Partial vs full agonist: compare the Emax (top) parameters across fits; discuss | PENDING | — |
-| C038 | complex | Dose-response & pharmacology | Hormetic bell-shaped response: gaussian fit; peak-dose position with CI. | PENDING | — |
-| C039 | complex | Dose-response & pharmacology | MTT viability pipeline: subtract blanks; normalize to vehicle; 4PL; generate the | PENDING | — |
-| C040 | complex | Dose-response & pharmacology | Chou-Talalay combination index: single-drug fractional effects from two 4PL fits; | PENDING | — |
-| C041 | complex | Dose-response & pharmacology | Time-kill curves: log10 CFU vs hours per antibiotic; kill-rate slopes; ANOVA on | PENDING | — |
-| C042 | complex | Dose-response & pharmacology | Therapeutic index: ED50 and TD50 from two 4PL fits; derive the ratio; note the | PENDING | — |
+| C035 | complex | Dose-response & pharmacology | Cytotoxicity IC50: 10 doses x 8 replicates; blank-correct; normalize to vehicle | GAP-DOCUMENTED | findings-complex-4.md |
+| C036 | complex | Dose-response & pharmacology | Two-compound comparison: independent 4PL fits; compare log(IC50) replicates; | PASS | findings-complex-4.md |
+| C037 | complex | Dose-response & pharmacology | Partial vs full agonist: compare the Emax (top) parameters across fits; discuss | PASS | findings-complex-4.md |
+| C038 | complex | Dose-response & pharmacology | Hormetic bell-shaped response: gaussian fit; peak-dose position with CI. | PASS | findings-complex-4.md |
+| C039 | complex | Dose-response & pharmacology | MTT viability pipeline: subtract blanks; normalize to vehicle; 4PL; generate the | GAP-DOCUMENTED | findings-complex-4.md |
+| C040 | complex | Dose-response & pharmacology | Chou-Talalay combination index: single-drug fractional effects from two 4PL fits; | GAP-DOCUMENTED | findings-complex-4.md |
+| C041 | complex | Dose-response & pharmacology | Time-kill curves: log10 CFU vs hours per antibiotic; kill-rate slopes; ANOVA on | PASS | findings-complex-4.md |
+| C042 | complex | Dose-response & pharmacology | Therapeutic index: ED50 and TD50 from two 4PL fits; derive the ratio; note the | GAP-DOCUMENTED | findings-complex-4.md |
 | C043 | complex | Microbiology & growth | Bacterial growth curves: OD600 every 15 min; log2 transform; growth rate from | PENDING | — |
 | C044 | complex | Microbiology & growth | Media comparison: growth curves in 4 media x triplicate; per-curve growth | PENDING | — |
 | C045 | complex | Microbiology & growth | Strain competition: ratio of two strains across serial passages; ln(ratio) vs | PENDING | — |

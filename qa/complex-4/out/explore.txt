@@ -1,0 +1,246 @@
+status 0 
+
+### c035 
+A : 100.0213 se 0.2848954 CI 99.45552 100.5926 
+B : 4.899616 se 0.3420128 CI 4.212553 5.57567 
+xmid : -0.5561121 se 0.006910127 CI -0.569843 -0.5423357 
+scal : 0.3676423 se 0.006264883 CI 0.355269 0.3803446 
+NOTE The four-parameter logistic was fitted on the log10(dose) scale (the raw-dose start failed or the doses include zero); 'xmid' and 'scal' are on the log10(dose) scale and EC50 = 10^xmid. 
+r2 0.9989578 
+
+### c035_custom 
+Bottom : 4.899616 se 0.3420128 CI 4.212553 5.57567 
+Top : 100.0213 se 0.2848954 CI 99.45552 100.5926 
+logIC50 : -0.5561121 se 0.006910127 CI -0.569843 -0.5423357 
+Hill : 1.181296 se 0.02013012 CI 1.141847 1.22244 
+r2 0.9989578 
+
+### c036a_e1 
+A : 100.4533 se 0.4962215 CI 99.43818 101.4868 
+B : 3.636493 se 0.6433575 CI 2.288421 4.9412 
+xmid : -0.46761 se 0.01239335 CI -0.4929563 -0.4420634 
+scal : 0.372208 se 0.01109532 CI 0.3497009 0.3958891 
+NOTE The four-parameter logistic was fitted on the log10(dose) scale (the raw-dose start failed or the doses include zero); 'xmid' and 'scal' are on the log10(dose) scale and EC50 = 10^xmid. 
+r2 0.9988884 
+
+### c036a_e2 
+A : 100.326 se 0.4613229 CI 99.38741 101.2796 
+B : 4.851492 se 0.5920374 CI 3.614109 6.052893 
+xmid : -0.4786227 se 0.01160094 CI -0.5024211 -0.4546367 
+scal : 0.3705657 se 0.01040087 CI 0.3497224 0.3923763 
+NOTE The four-parameter logistic was fitted on the log10(dose) scale (the raw-dose start failed or the doses include zero); 'xmid' and 'scal' are on the log10(dose) scale and EC50 = 10^xmid. 
+r2 0.9990181 
+
+### c036a_e3 
+A : 99.7543 se 0.4494945 CI 98.83089 100.6938 
+B : 3.703852 se 0.5806306 CI 2.497048 4.875361 
+xmid : -0.4778897 se 0.01137202 CI -0.5011017 -0.4545408 
+scal : 0.3809308 se 0.01022375 CI 0.3601876 0.4026289 
+NOTE The four-parameter logistic was fitted on the log10(dose) scale (the raw-dose start failed or the doses include zero); 'xmid' and 'scal' are on the log10(dose) scale and EC50 = 10^xmid. 
+r2 0.9990926 
+
+### c036a_e4 
+A : 101.2452 se 0.3782868 CI 100.4706 102.0308 
+B : 4.593684 se 0.4816879 CI 3.591515 5.571308 
+xmid : -0.4955774 se 0.009445698 CI -0.5149127 -0.4761349 
+scal : 0.382364 se 0.008518693 CI 0.3650833 0.4002989 
+NOTE The four-parameter logistic was fitted on the log10(dose) scale (the raw-dose start failed or the doses include zero); 'xmid' and 'scal' are on the log10(dose) scale and EC50 = 10^xmid. 
+r2 0.9993753 
+
+### c036a_e5 
+A : 100.1272 se 0.3367421 CI 99.44443 100.8176 
+B : 4.474468 se 0.4395035 CI 3.56508 5.364596 
+xmid : -0.4615844 se 0.00856317 CI -0.4792088 -0.4438576 
+scal : 0.374882 se 0.007664357 CI 0.3597701 0.3905064 
+NOTE The four-parameter logistic was fitted on the log10(dose) scale (the raw-dose start failed or the doses include zero); 'xmid' and 'scal' are on the log10(dose) scale and EC50 = 10^xmid. 
+r2 0.9994748 
+
+### c036a_all 
+A : 100.3766 se 0.1960559 CI 99.99016 100.7656 
+B : 4.25365 se 0.2529265 CI 3.751225 4.749959 
+xmid : -0.4761794 se 0.004933918 CI -0.4859119 -0.4664181 
+scal : 0.3761408 se 0.004428445 CI 0.3674749 0.384971 
+NOTE The four-parameter logistic was fitted on the log10(dose) scale (the raw-dose start failed or the doses include zero); 'xmid' and 'scal' are on the log10(dose) scale and EC50 = 10^xmid. 
+r2 0.9990237 
+
+### c036b_e1 
+A : 101.2541 se 0.3546624 CI 100.5306 101.986 
+B : 4.439245 se 0.4688832 CI 3.46334 5.393283 
+xmid : -0.4382417 se 0.008893712 CI -0.4564936 -0.4198764 
+scal : 0.3638134 se 0.007900441 CI 0.3479024 0.3802994 
+NOTE The four-parameter logistic was fitted on the log10(dose) scale (the raw-dose start failed or the doses include zero); 'xmid' and 'scal' are on the log10(dose) scale and EC50 = 10^xmid. 
+r2 0.9994115 
+
+### c036b_e2 
+A : 101.6202 se 0.4693449 CI 100.6642 102.5888 
+B : 5.136262 se 0.6095593 CI 3.866121 6.374808 
+xmid : -0.4376064 se 0.01135896 CI -0.4609108 -0.4141136 
+scal : 0.3325891 se 0.01000408 CI 0.3125815 0.3534968 
+NOTE The four-parameter logistic was fitted on the log10(dose) scale (the raw-dose start failed or the doses include zero); 'xmid' and 'scal' are on the log10(dose) scale and EC50 = 10^xmid. 
+r2 0.9989171 
+
+### c036b_e3 
+A : 99.63365 se 0.4539804 CI 98.71156 100.5695 
+B : 4.578641 se 0.6099186 CI 3.303935 5.815684 
+xmid : -0.4185094 se 0.01169779 CI -0.4425421 -0.3942707 
+scal : 0.3635155 se 0.0103518 CI 0.3429267 0.3851237 
+NOTE The four-parameter logistic was fitted on the log10(dose) scale (the raw-dose start failed or the doses include zero); 'xmid' and 'scal' are on the log10(dose) scale and EC50 = 10^xmid. 
+r2 0.9989843 
+
+### c036b_e4 
+A : 98.56398 se 0.443216 CI 97.65869 99.48274 
+B : 4.255821 se 0.5906584 CI 3.017989 5.457652 
+xmid : -0.4253959 se 0.01142098 CI -0.4487873 -0.4018117 
+scal : 0.3596568 se 0.01010706 CI 0.3391639 0.3811107 
+NOTE The four-parameter logistic was fitted on the log10(dose) scale (the raw-dose start failed or the doses include zero); 'xmid' and 'scal' are on the log10(dose) scale and EC50 = 10^xmid. 
+r2 0.9990163 
+
+### c036b_e5 
+A : 98.23789 se 0.5240605 CI 97.167 99.3265 
+B : 3.43407 se 0.6828673 CI 2.019827 4.806161 
+xmid : -0.4460061 se 0.01315058 CI -0.4728886 -0.4189363 
+scal : 0.3501123 se 0.01165417 CI 0.3269611 0.3744601 
+NOTE The four-parameter logistic was fitted on the log10(dose) scale (the raw-dose start failed or the doses include zero); 'xmid' and 'scal' are on the log10(dose) scale and EC50 = 10^xmid. 
+r2 0.9986432 
+
+### c036b_all 
+A : 99.85549 se 0.2632751 CI 99.33791 100.3772 
+B : 4.385825 se 0.3472886 CI 3.694306 5.066698 
+xmid : -0.4333923 se 0.006627621 CI -0.4464732 -0.4202552 
+scal : 0.3535986 se 0.005863508 CI 0.3421991 0.3652904 
+NOTE The four-parameter logistic was fitted on the log10(dose) scale (the raw-dose start failed or the doses include zero); 'xmid' and 'scal' are on the log10(dose) scale and EC50 = 10^xmid. 
+r2 0.9980956 
+
+### c037_full 
+A : 4.942363 se 0.3285779 CI 4.27623 5.600918 
+B : 99.36777 se 0.4978366 CI 98.36834 100.3964 
+xmid : -0.299733 se 0.009281377 CI -0.3185855 -0.2807206 
+scal : 0.3893927 se 0.008166481 CI 0.3732722 0.4061511 
+NOTE The four-parameter logistic was fitted on the log10(dose) scale (the raw-dose start failed or the doses include zero); 'xmid' and 'scal' are on the log10(dose) scale and EC50 = 10^xmid. 
+r2 0.99921 
+
+### c037_partial 
+A : 8.58687 se 0.4067999 CI 7.746705 9.395826 
+B : 56.92039 se 0.802312 CI 55.37699 58.66597 
+xmid : -0.1071039 se 0.02724307 CI -0.1613244 -0.04994685 
+scal : 0.4565425 se 0.02410254 CI 0.4101941 0.5084133 
+NOTE The four-parameter logistic was fitted on the log10(dose) scale (the raw-dose start failed or the doses include zero); 'xmid' and 'scal' are on the log10(dose) scale and EC50 = 10^xmid. 
+r2 0.9950917 
+
+### c038 
+A : 149.058 se 0.5771954 CI 147.9049 150.2128 
+mu : 6.999852 se 0.026294 CI 6.946995 7.053248 
+sigma : 4.030822 se 0.02338042 CI 3.983869 4.078378 
+r2 0.9980516 
+
+### c039 
+A : 101.2298 se 0.4298193 CI 100.3808 102.0928 
+B : 6.733599 se 0.6431602 CI 5.42511 7.992367 
+xmid : -0.3379436 se 0.0122766 CI -0.3624761 -0.313147 
+scal : 0.4145248 se 0.01095878 CI 0.3934774 0.4366323 
+NOTE The four-parameter logistic was fitted on the log10(dose) scale (the raw-dose start failed or the doses include zero); 'xmid' and 'scal' are on the log10(dose) scale and EC50 = 10^xmid. 
+r2 0.9980387 
+
+### c040a 
+A : 100.1134 se 0.222536 CI 99.66438 100.5664 
+B : 3.778361 se 0.2603064 CI 3.248484 4.301234 
+xmid : -0.6006645 se 0.005374839 CI -0.6115555 -0.5897495 
+scal : 0.3951229 se 0.00492454 CI 0.3852998 0.4051502 
+NOTE The four-parameter logistic was fitted on the log10(dose) scale (the raw-dose start failed or the doses include zero); 'xmid' and 'scal' are on the log10(dose) scale and EC50 = 10^xmid. 
+r2 0.9997286 
+
+### c040b 
+A : 100.0195 se 0.2272494 CI 99.55936 100.4821 
+B : 4.768015 se 0.3796811 CI 3.987202 5.534181 
+xmid : -0.09507107 se 0.006147668 CI -0.1075205 -0.08257527 
+scal : 0.3184565 se 0.005343755 CI 0.307652 0.3295517 
+NOTE The four-parameter logistic was fitted on the log10(dose) scale (the raw-dose start failed or the doses include zero); 'xmid' and 'scal' are on the log10(dose) scale and EC50 = 10^xmid. 
+r2 0.9995308 
+
+### c042efficacy 
+A : 4.599319 se 0.4541271 CI 3.677704 5.506741 
+B : 99.90711 se 0.4027795 CI 99.09351 100.7316 
+xmid : 0.07309441 se 0.009195855 CI 0.05443096 0.09172851 
+scal : 0.338794 se 0.008300596 CI 0.3223976 0.3557597 
+NOTE The four-parameter logistic was fitted on the log10(dose) scale (the raw-dose start failed or the doses include zero); 'xmid' and 'scal' are on the log10(dose) scale and EC50 = 10^xmid. 
+r2 0.9990119 
+
+### c042toxicity 
+A : 8.288458 se 0.2322131 CI 7.815416 8.759248 
+B : 100.1612 se 0.6095257 CI 98.93709 101.4445 
+xmid : 1.384993 se 0.007690614 CI 1.369502 1.400905 
+scal : 0.2881014 se 0.006725174 CI 0.274435 0.3023768 
+NOTE The four-parameter logistic was fitted on the log10(dose) scale (the raw-dose start failed or the doses include zero); 'xmid' and 'scal' are on the log10(dose) scale and EC50 = 10^xmid. 
+r2 0.999177 
+
+### c041_Control_rep1 
+slope 0.08199708 CI 
+r2 0.9791053 
+
+### c041_Control_rep2 
+slope 0.08510603 CI 
+r2 0.9900918 
+
+### c041_Control_rep3 
+slope 0.08613191 CI 
+r2 0.9708095 
+
+### c041_Control_rep4 
+slope 0.08350609 CI 
+r2 0.9882166 
+
+### c041_DrugA_rep1 
+slope 0.01973915 CI 
+r2 0.7703513 
+
+### c041_DrugA_rep2 
+slope 0.02223939 CI 
+r2 0.771014 
+
+### c041_DrugA_rep3 
+slope -0.005844563 CI 
+r2 0.292621 
+
+### c041_DrugA_rep4 
+slope 0.008647641 CI 
+r2 0.4809549 
+
+### c041_DrugB_rep1 
+slope -0.3037408 CI 
+r2 0.999418 
+
+### c041_DrugB_rep2 
+slope -0.3144799 CI 
+r2 0.9994729 
+
+### c041_DrugB_rep3 
+slope -0.3101831 CI 
+r2 0.9987988 
+
+### c041_DrugB_rep4 
+slope -0.3035745 CI 
+r2 0.9990616 
+
+### c041_DrugC_rep1 
+slope -0.4442116 CI 
+r2 0.999429 
+
+### c041_DrugC_rep2 
+slope -0.4430653 CI 
+r2 0.9998103 
+
+### c041_DrugC_rep3 
+slope -0.4705322 CI 
+r2 0.9998997 
+
+### c041_DrugC_rep4 
+slope -0.4934582 CI 
+r2 0.9996747 
+
+C041 base slopes
+Control_rep1 Control_rep2 Control_rep3 Control_rep4   DrugA_rep1   DrugA_rep2 
+ 0.081997076  0.085106034  0.086131911  0.083506093  0.019739149  0.022239393 
+  DrugA_rep3   DrugA_rep4   DrugB_rep1   DrugB_rep2   DrugB_rep3   DrugB_rep4 
+-0.005844563  0.008647641 -0.303740793 -0.314479925 -0.310183125 -0.303574466 
+  DrugC_rep1   DrugC_rep2   DrugC_rep3   DrugC_rep4 
+-0.444211551 -0.443065325 -0.470532189 -0.493458239 

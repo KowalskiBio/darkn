@@ -1,0 +1,6 @@
+suppressWarnings(suppressMessages(library(jsonlite)))
+d<-read.csv('qa/complex-4/fixtures/c041_time_kill_cfu.csv',check.names=FALSE)
+groups<-split(2:17,rep(1:4,each=4)); slopes<-lapply(groups,function(js)sapply(js,function(j)unname(coef(lm(log10(d[[j]])~d[[1]]))[2])))
+req<-list(id=1,method='anovaOne',params=list(groups=lapply(seq_along(slopes),function(i)list(name=c('Control','DrugA','DrugB','DrugC')[i],values=slopes[[i]])),ciWidth=95,pAdj='tukey'))
+i<-tempfile();o<-tempfile();e<-tempfile();writeLines(toJSON(req,auto_unbox=TRUE,digits=NA),i);s<-system2('Rscript','r/darkn.R',stdin=i,stdout=o,stderr=e);cat('status',s,'\n');if(s)cat(readLines(e),sep='\n');r<-fromJSON(readLines(o)[1],simplifyVector=FALSE);str(r,max.level=4)
+cat('base anova\n'); df<-data.frame(y=unlist(slopes),g=rep(c('Control','DrugA','DrugB','DrugC'),each=4));print(summary(aov(y~g,df)));print(TukeyHSD(aov(y~g,df)))

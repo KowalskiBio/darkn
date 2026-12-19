@@ -1,0 +1,185 @@
+status 0 
+List of 3
+ $ id    : int 1
+ $ ok    : logi TRUE
+ $ result:List of 9
+  ..$ f          : num 1394
+  ..$ df1        : int 3
+  ..$ df2        : int 12
+  ..$ p          : num 1.61e-15
+  ..$ pAdj       : chr "tukey"
+  ..$ table      :List of 3
+  .. ..$ :List of 6
+  .. .. ..$ source: chr "Between groups"
+  .. .. ..$ df    : int 3
+  .. .. ..$ ss    : num 0.809
+  .. .. ..$ ms    : num 0.27
+  .. .. ..$ f     : num 1394
+  .. .. ..$ p     : num 1.61e-15
+  .. ..$ :List of 6
+  .. .. ..$ source: chr "Within groups"
+  .. .. ..$ df    : int 12
+  .. .. ..$ ss    : num 0.00232
+  .. .. ..$ ms    : num 0.000193
+  .. .. ..$ f     : NULL
+  .. .. ..$ p     : NULL
+  .. ..$ :List of 6
+  .. .. ..$ source: chr "Total"
+  .. .. ..$ df    : int 15
+  .. .. ..$ ss    : num 0.811
+  .. .. ..$ ms    : NULL
+  .. .. ..$ f     : NULL
+  .. .. ..$ p     : NULL
+  ..$ tukey      :List of 6
+  .. ..$ :List of 6
+  .. .. ..$ group1: chr "DrugA"
+  .. .. ..$ group2: chr "Control"
+  .. .. ..$ diff  : num -0.073
+  .. .. ..$ ciLow : num -0.102
+  .. .. ..$ ciHigh: num -0.0438
+  .. .. ..$ pAdj  : num 4.14e-05
+  .. ..$ :List of 6
+  .. .. ..$ group1: chr "DrugB"
+  .. .. ..$ group2: chr "Control"
+  .. .. ..$ diff  : num -0.392
+  .. .. ..$ ciLow : num -0.421
+  .. .. ..$ ciHigh: num -0.363
+  .. .. ..$ pAdj  : num 4.42e-13
+  .. ..$ :List of 6
+  .. .. ..$ group1: chr "DrugC"
+  .. .. ..$ group2: chr "Control"
+  .. .. ..$ diff  : num -0.547
+  .. .. ..$ ciLow : num -0.576
+  .. .. ..$ ciHigh: num -0.518
+  .. .. ..$ pAdj  : num 3.45e-14
+  .. ..$ :List of 6
+  .. .. ..$ group1: chr "DrugB"
+  .. .. ..$ group2: chr "DrugA"
+  .. .. ..$ diff  : num -0.319
+  .. .. ..$ ciLow : num -0.348
+  .. .. ..$ ciHigh: num -0.29
+  .. .. ..$ pAdj  : num 1.9e-12
+  .. ..$ :List of 6
+  .. .. ..$ group1: chr "DrugC"
+  .. .. ..$ group2: chr "DrugA"
+  .. .. ..$ diff  : num -0.474
+  .. .. ..$ ciLow : num -0.503
+  .. .. ..$ ciHigh: num -0.445
+  .. .. ..$ pAdj  : num 8.23e-14
+  .. ..$ :List of 6
+  .. .. ..$ group1: chr "DrugC"
+  .. .. ..$ group2: chr "DrugB"
+  .. .. ..$ diff  : num -0.155
+  .. .. ..$ ciLow : num -0.184
+  .. .. ..$ ciHigh: num -0.126
+  .. .. ..$ pAdj  : num 1.18e-08
+  ..$ groupStats :List of 4
+  .. ..$ :List of 4
+  .. .. ..$ name: chr "Control"
+  .. .. ..$ n   : int 4
+  .. .. ..$ mean: num 0.0842
+  .. .. ..$ sd  : num 0.00182
+  .. ..$ :List of 4
+  .. .. ..$ name: chr "DrugA"
+  .. .. ..$ n   : int 4
+  .. .. ..$ mean: num 0.0112
+  .. .. ..$ sd  : num 0.0128
+  .. ..$ :List of 4
+  .. .. ..$ name: chr "DrugB"
+  .. .. ..$ n   : int 4
+  .. .. ..$ mean: num -0.308
+  .. .. ..$ sd  : num 0.00531
+  .. ..$ :List of 4
+  .. .. ..$ name: chr "DrugC"
+  .. .. ..$ n   : int 4
+  .. .. ..$ mean: num -0.463
+  .. .. ..$ sd  : num 0.024
+  ..$ diagnostics:List of 4
+  .. ..$ fitted   :List of 16
+  .. .. ..$ : num 0.0842
+  .. .. ..$ : num 0.0842
+  .. .. ..$ : num 0.0842
+  .. .. ..$ : num 0.0842
+  .. .. ..$ : num 0.0112
+  .. .. ..$ : num 0.0112
+  .. .. ..$ : num 0.0112
+  .. .. ..$ : num 0.0112
+  .. .. ..$ : num -0.308
+  .. .. ..$ : num -0.308
+  .. .. ..$ : num -0.308
+  .. .. ..$ : num -0.308
+  .. .. ..$ : num -0.463
+  .. .. ..$ : num -0.463
+  .. .. ..$ : num -0.463
+  .. .. ..$ : num -0.463
+  .. ..$ residuals:List of 16
+  .. .. ..$ : num -0.00219
+  .. .. ..$ : num 0.000921
+  .. .. ..$ : num 0.00195
+  .. .. ..$ : num -0.000679
+  .. .. ..$ : num 0.00854
+  .. .. ..$ : num 0.011
+  .. .. ..$ : num -0.017
+  .. .. ..$ : num -0.00255
+  .. .. ..$ : num 0.00425
+  .. .. ..$ : num -0.00649
+  .. .. ..$ : num -0.00219
+  .. .. ..$ : num 0.00442
+  .. .. ..$ : num 0.0186
+  .. .. ..$ : num 0.0198
+  .. .. ..$ : num -0.00772
+  .. .. ..$ : num -0.0306
+  .. ..$ stdResids:List of 16
+  .. .. ..$ : num -0.182
+  .. .. ..$ : num 0.0765
+  .. .. ..$ : num 0.162
+  .. .. ..$ : num -0.0564
+  .. .. ..$ : num 0.709
+  .. .. ..$ : num 0.917
+  .. .. ..$ : num -1.41
+  .. .. ..$ : num -0.212
+  .. .. ..$ : num 0.353
+  .. .. ..$ : num -0.538
+  .. .. ..$ : num -0.182
+  .. .. ..$ : num 0.367
+  .. .. ..$ : num 1.54
+  .. .. ..$ : num 1.64
+  .. .. ..$ : num -0.641
+  .. .. ..$ : num -2.54
+  .. ..$ cooksD   :List of 16
+  .. .. ..$ : num 0.00275
+  .. .. ..$ : num 0.000487
+  .. .. ..$ : num 0.00218
+  .. .. ..$ : num 0.000265
+  .. .. ..$ : num 0.0419
+  .. .. ..$ : num 0.0701
+  .. .. ..$ : num 0.167
+  .. .. ..$ : num 0.00373
+  .. .. ..$ : num 0.0104
+  .. .. ..$ : num 0.0242
+  .. .. ..$ : num 0.00275
+  .. .. ..$ : num 0.0112
+  .. .. ..$ : num 0.199
+  .. .. ..$ : num 0.224
+  .. .. ..$ : num 0.0342
+  .. .. ..$ : num 0.539
+base anova
+            Df Sum Sq Mean Sq F value   Pr(>F)    
+g            3 0.8089 0.26963    1394 1.61e-15 ***
+Residuals   12 0.0023 0.00019                     
+---
+Signif. codes:  0 ‘***’ 0.001 ‘**’ 0.01 ‘*’ 0.05 ‘.’ 0.1 ‘ ’ 1
+  Tukey multiple comparisons of means
+    95% family-wise confidence level
+
+Fit: aov(formula = y ~ g, data = df)
+
+$g
+                     diff        lwr        upr    p adj
+DrugA-Control -0.07298987 -0.1021854 -0.0437943 4.14e-05
+DrugB-Control -0.39217986 -0.4213754 -0.3629843 0.00e+00
+DrugC-Control -0.54700210 -0.5761977 -0.5178065 0.00e+00
+DrugB-DrugA   -0.31918998 -0.3483856 -0.2899944 0.00e+00
+DrugC-DrugA   -0.47401223 -0.5032078 -0.4448167 0.00e+00
+DrugC-DrugB   -0.15482225 -0.1840178 -0.1256267 0.00e+00
+
