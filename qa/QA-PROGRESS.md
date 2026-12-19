@@ -174,14 +174,14 @@ Verdicts: PENDING -> FAIL -> FIXED / GAP-DOCUMENTED / PASS. Updated continuously
 | C068 | complex | Signaling, imaging & physiology | Immunofluorescence quantification: per-cell mean intensities nested within | PASS | findings-complex-7.md |
 | C069 | complex | Signaling, imaging & physiology | Motility tracking: median speeds per genotype; Mann-Whitney (non-normal | PASS | findings-complex-7.md |
 | C070 | complex | Signaling, imaging & physiology | Synaptic event analysis: inter-event intervals (heavily skewed); log transform; | PASS | findings-complex-7.md |
-| C071 | complex | Omics & multi-factor designs | RNA-seq subset validation: normalized counts for 20 genes x 2 conditions; | PENDING | — |
-| C072 | complex | Omics & multi-factor designs | Targeted metabolomics: peak areas; normalize to an internal standard via | PENDING | — |
-| C073 | complex | Omics & multi-factor designs | Lipidomics PCA: 12 samples x 40 lipid species; PCA with unit scaling; variance | PENDING | — |
-| C074 | complex | Omics & multi-factor designs | Proteomics label-free: raw intensities; log2 transform; multiple t-test matrix | PENDING | — |
-| C075 | complex | Omics & multi-factor designs | Phosphoproteomics time course: 6 timepoints x 4 replicates per site; repeated | PENDING | — |
-| C076 | complex | Omics & multi-factor designs | 16S relative abundance: phylum-level proportions across treatments; | PENDING | — |
-| C077 | complex | Omics & multi-factor designs | Cross-platform validation: 12 genes measured by microarray and qPCR; log2 fold | PENDING | — |
-| C078 | complex | Omics & multi-factor designs | Flow panel screening: 8 markers x 2 groups; multiple t-test matrix with Holm; | PENDING | — |
+| C071 | complex | Omics & multi-factor designs | RNA-seq subset validation: normalized counts for 20 genes x 2 conditions; | PASS | findings-complex-8.md |
+| C072 | complex | Omics & multi-factor designs | Targeted metabolomics: peak areas; normalize to an internal standard via | PASS | findings-complex-8.md |
+| C073 | complex | Omics & multi-factor designs | Lipidomics PCA: 12 samples x 40 lipid species; PCA with unit scaling; variance | GAP-DOCUMENTED | findings-complex-8.md |
+| C074 | complex | Omics & multi-factor designs | Proteomics label-free: raw intensities; log2 transform; multiple t-test matrix | PASS | findings-complex-8.md |
+| C075 | complex | Omics & multi-factor designs | Phosphoproteomics time course: 6 timepoints x 4 replicates per site; repeated | PASS | findings-complex-8.md |
+| C076 | complex | Omics & multi-factor designs | 16S relative abundance: phylum-level proportions across treatments; | PASS | findings-complex-8.md |
+| C077 | complex | Omics & multi-factor designs | Cross-platform validation: 12 genes measured by microarray and qPCR; log2 fold | PASS | findings-complex-8.md |
+| C078 | complex | Omics & multi-factor designs | Flow panel screening: 8 markers x 2 groups; multiple t-test matrix with Holm; | GAP-DOCUMENTED | findings-complex-8.md |
 | C079 | complex | Stability, validation & QC | Freeze-thaw stability: aliquots through 0-3 cycles; repeated-measures ANOVA + | PENDING | — |
 | C080 | complex | Stability, validation & QC | Bench stability: samples held 0/2/4/8 h; exponential decay fit; percent | PENDING | — |
 | C081 | complex | Stability, validation & QC | Dilution linearity: 5 serial dilutions; observed/expected recovery; linear | PENDING | — |

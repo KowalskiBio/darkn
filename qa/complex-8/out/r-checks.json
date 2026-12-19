@@ -1,0 +1,8 @@
+{
+  "requests": 37,
+  "checks": 249,
+  "passed": 249,
+  "failed": 0,
+  "log": "qa/complex-8/out/batch8-r-checks.log",
+  "completedAt": "2026-12-19T01:48:14Z"
+}

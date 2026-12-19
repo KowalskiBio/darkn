@@ -1,0 +1,203 @@
+{
+  "batch": "complex-8",
+  "workflows": "C071-C078",
+  "generatedAt": "2026-12-19T01:48:15.302Z",
+  "c073ParseTimings": {
+    "lipid12x40": {
+      "parseMs": 0.234209000000007,
+      "buildMs": 0.25345799999999485,
+      "rows": 12,
+      "columns": 42
+    },
+    "lipidStress240x120": {
+      "parseMs": 4.573999999999998,
+      "buildMs": 9.50291700000001,
+      "rows": 240,
+      "columns": 122
+    }
+  },
+  "c071Family": {
+    "suffix": 20,
+    "consecutive": 20,
+    "all": 780,
+    "g02PAdjSuffix": 0.00241564894054882,
+    "g02PAdjAll": 0.000768027601061126
+  },
+  "c071Annotation": {
+    "observedHits": 7,
+    "publishedHits": 9,
+    "agreements": 18
+  },
+  "c072Anova": {
+    "rawOneWayF": 5.63770311127722,
+    "rawOneWayP": 0.0109685587449555,
+    "normalizedOneWayF": 0.670770811982724,
+    "normalizedOneWayP": 0.521932876107141,
+    "twoWayBatchP": 0.147723822262941,
+    "twoWayGroupP": 0.00000191103281273024,
+    "twoWayInteractionP": 0.557729237552436
+  },
+  "c073Pca": {
+    "propVar": [
+      0.446603537938112,
+      0.286067120241631,
+      0.198032004519644,
+      0.0196180147568893,
+      0.0137721099027639,
+      0.0121566437638033,
+      0.00920566365750195,
+      0.00616620965025334,
+      0.003713068305941,
+      0.00313994760691791,
+      0.00152567965654242,
+      3.76066090001616e-32
+    ],
+    "cumVar": [
+      0.446603537938112,
+      0.732670658179743,
+      0.930702662699387,
+      0.950320677456276,
+      0.96409278735904,
+      0.976249431122843,
+      0.985455094780345,
+      0.991621304430599,
+      0.99533437273654,
+      0.998474320343458,
+      1,
+      1
+    ],
+    "scoreRows": 12,
+    "loadingRows": 40
+  },
+  "c073ScoresWorkaround": {
+    "manualScoreRows": 12,
+    "materializedColumns": 3,
+    "manualSampleMappings": 12,
+    "elapsedMs": 0.39741700000013225,
+    "pcaChainable": false,
+    "directGraphError": "The X column for this graph no longer exists."
+  },
+  "c074Family": {
+    "suffix": 24,
+    "all": 1128,
+    "p02PAdjSuffix": 0.000508942364235112,
+    "p02PAdjAll": 0.0000571572069750305
+  },
+  "c074Ranked": {
+    "rows": 24,
+    "topPositive": {
+      "protein": "P14",
+      "log2FC": 2.524920488532622,
+      "pAdj": 0.000642033278961218,
+      "negLogP": 3.1924424602572508
+    },
+    "topNegative": {
+      "protein": "P06",
+      "log2FC": -1.912829616524375,
+      "pAdj": 0.000508942364235112,
+      "negLogP": 3.2933313970579836
+    }
+  },
+  "c075Comparison": {
+    "S01": {
+      "repeatedP": 1.69170076879465e-12,
+      "mixedP": 1.691700413e-12,
+      "repeatedF": 161.865576600346,
+      "mixedF": 161.866
+    },
+    "S02": {
+      "repeatedP": 1.20957983922333e-9,
+      "mixedP": 1.20957983245666e-9,
+      "repeatedF": 65.3170464324324,
+      "mixedF": 65.317
+    },
+    "S03": {
+      "repeatedP": 1.45893262250713e-10,
+      "mixedP": 1.45893261751745e-10,
+      "repeatedF": 87.7549025394616,
+      "mixedF": 87.755
+    },
+    "S04": {
+      "repeatedP": 7.16468685968426e-11,
+      "mixedP": 7.16468685732684e-11,
+      "repeatedF": 96.8356108455148,
+      "mixedF": 96.836
+    },
+    "S05": {
+      "repeatedP": 2.61990805134115e-9,
+      "mixedP": 2.61990804807494e-9,
+      "repeatedF": 58.5731466844087,
+      "mixedF": 58.573
+    },
+    "S06": {
+      "repeatedP": 0.865144662661862,
+      "mixedP": 0.86514466235077,
+      "repeatedF": 0.364150196022758,
+      "mixedF": 0.364
+    },
+    "S07": {
+      "repeatedP": 0.221495649158745,
+      "mixedP": 0.22149564680507,
+      "repeatedF": 1.59469921783778,
+      "mixedF": 1.595
+    },
+    "S08": {
+      "repeatedP": 0.661755251935504,
+      "mixedP": 0.661755247197752,
+      "repeatedF": 0.656170913362379,
+      "mixedF": 0.656
+    }
+  },
+  "c076Gof_Control": {
+    "chiSq": 9.4301716347366,
+    "p": 0.0512020092741044,
+    "total": 101040
+  },
+  "c076Gof_Antibiotic": {
+    "chiSq": 154521.576513619,
+    "p": 0,
+    "total": 137560
+  },
+  "c076Gof_Probiotic": {
+    "chiSq": 9612.21058453302,
+    "p": 0,
+    "total": 123818
+  },
+  "c076Scale": {
+    "chiSq": 9.4301716347366,
+    "chiSqTimes10": 94.3017163473652,
+    "ratio": 9.999999999999915,
+    "p": 0.0512020092741044,
+    "pTimes10": 1.60415566735954e-19,
+    "weightsForwarded": false
+  },
+  "c077Agreement": {
+    "pairedP": 0.0815166290288764,
+    "demingSlope": 1.04752310758837,
+    "demingIntercept": 0.0932790305396707,
+    "pbSlope": 1.021293919313,
+    "pbIntercept": 0.114285371759551,
+    "baBias": -0.105555833333333,
+    "baLoaLow": -0.479343151223313,
+    "baLoaHigh": 0.268231484556647
+  },
+  "c078Holm": {
+    "comparisons": 8,
+    "cd8PAdj": 0.00000776691944101718,
+    "cd8MeanDiff": -1.39436366948873
+  },
+  "c078Graph": {
+    "groupedBarSeries": 8,
+    "heatmapSupported": false
+  },
+  "rRequests": 37,
+  "completedAt": "2026-12-19T01:48:18.711Z",
+  "rIndependent": {
+    "requests": 37,
+    "checks": 249,
+    "passed": 249,
+    "failed": 0,
+    "log": "qa/complex-8/out/batch8-r-checks.log",
+    "completedAt": "2026-12-19T01:48:14Z"
+  }
+}

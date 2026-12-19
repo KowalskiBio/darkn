@@ -226,7 +226,7 @@ const files = new Map();
 }
 
 /* ------------------------------- C075 ---------------------------------- */
-// Phosphoproteomics: 8 sites x 6 subjects x 6 time points. Sites S01-S03 are
+// Phosphoproteomics: 8 sites x 4 subjects x 6 time points. Sites S01-S03 are
 // transient, S04-S05 sustained, and S06-S08 null. Subject random intercepts
 // make the repeated-measures and mixed-model comparison meaningful.
 {
@@ -237,14 +237,14 @@ const files = new Map();
   const profiles = {
     transient: [0, 1.8, 2.8, 2.0, 0.8, 0.1],
     sustained: [0, 0.8, 1.5, 2.2, 2.5, 2.6],
-    null: [0, 0.1, -0.1, 0.2, 0, 0.1],
+    null: [0, 0, 0, 0, 0, 0],
   };
   for (const site of sites) {
     const siteIndex = Number(site.slice(1));
     const kind = siteIndex <= 3 ? "transient" : siteIndex <= 5 ? "sustained" : "null";
-    for (let subject = 1; subject <= 6; subject += 1) {
+    for (let subject = 1; subject <= 4; subject += 1) {
       const subjectEffect = normal(random) * 0.48;
-      const amplitude = 0.85 + (subject / 6) * 0.3 + normal(random) * 0.05;
+      const amplitude = 0.85 + (subject / 4) * 0.3 + normal(random) * 0.05;
       times.forEach((time, timeIndex) => {
         const signal =
           12.5 +
