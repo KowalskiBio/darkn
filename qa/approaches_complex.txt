@@ -1,0 +1,238 @@
+darkn QA campaign — 100 complex biochemical & molecular-biology workflows (end-to-end)
+Each is a realistic lab scenario: experiment -> data -> import -> analysis chain ->
+graph -> interpretation/export. Designed to stress real scientific use, not just code.
+
+## qPCR & gene expression
+1. Delta-delta Ct full pipeline: import a Ct matrix (6 genes x control/treatment x 3
+   biological replicates), derive Delta Ct against a housekeeping gene, log-transform,
+   derive fold change 2^-ddCt, run per-gene unpaired t-tests plus a multiple-t matrix
+   with BH correction, publish a bar graph with error brackets, export the report.
+2. Primer efficiency study: 5-point 10-fold dilution series per primer pair; Ct vs
+   log10(dilution) linear regression; efficiency = 10^(-1/slope) - 1; gate 90-110%
+   using the slope CI; flag failing pairs in the results table.
+3. Technical-triplicate QC: three Ct values per sample-gene; derive per-row CV%;
+   Grubbs outlier scan across triplicates; mark flagged wells; document exclusions.
+4. Induction time course: 0/1/3/6/12/24 h, n=4 per timepoint; repeated-measures
+   ANOVA with Dunnett posthoc vs t=0; line graph with per-timepoint error bars.
+5. Reference-gene validation: 3 candidate housekeepers across 5 conditions;
+   Friedman test on Ct stability; pick the most stable; justify in the report.
+6. No-template-control QC: NTC Ct distribution vs sample Ct; Mann-Whitney; flag any
+   NTC amplifying below Ct 35; annotate contamination risk in the project.
+7. 24-gene expression screen: multiple t-test matrix across all genes with BH
+   adjustment; sort by adjusted p; export the hit list as CSV for downstream use.
+8. Volcano-style summary: derive per-gene log2 fold change and -log10(p) from a
+   completed t-test matrix; assemble a scatter (tests manual multi-sheet assembly).
+9. Droplet digital PCR: positive-partition counts per lane; concentration estimates
+   per condition; compare copy numbers between treatments with a t-test on log
+   concentrations (exposes whether Poisson guidance is needed).
+10. ChIP-qPCR: percent input = 2^(Ct_input - Ct_IP) x dilution via derived columns;
+    log-transform; condition comparison; bar graph of enrichment.
+
+## Western blots & protein quantification
+11. Densitometry pipeline: background-subtracted band intensities; normalize to
+    loading control; express as fold of control; unpaired t-test; bar chart + SEM.
+12. Phospho/total ratio: paired phospho and total bands; ratio per sample; paired
+    t-test; report as percent of control with significance brackets.
+13. Phosphorylation time course: 6 timepoints of densitometry; repeated-measures
+    ANOVA + Tukey; line graph with all comparisons shown.
+14. Pulse-chase half-life: band intensity vs chase hours; exponential-decay nlreg;
+    derive half-life ln2/k; check whether the CI propagates to the derived t1/2.
+15. Protein quantitation: BCA/Bradford standards, linear fit, unknown interpolation —
+    exercises the back-calculation gap and its cleanest workaround.
+16. Purification table: per-step total protein and activity; derive specific activity,
+    fold enrichment, and yield percentage; chain the ratios across 6 steps.
+17. Co-immunoprecipitation: pulldown/input ratios across 3 conditions; ANOVA with
+    significance brackets; box plot with points overlay.
+18. Multiplex cytokine panel: 6 analytes, each its own 4PL standard curve on its own
+    sheet; compare EC50s in a summary table; flag out-of-range samples.
+
+## ELISA & immunoassays
+19. Sandwich ELISA: 8 standards in duplicate; CV% filter on replicates; 4PL fit;
+    sample back-calculation; CV-qualified concentration table.
+20. Parallel-line potency: test and reference standard curves; ANCOVA slope
+    parallelism; relative potency with CI from the parallel-line model.
+21. Spike recovery: 3 spike levels into 2 sample matrices; recovery percentage
+    derived; one-sample t-test against 100%; flag matrix effects.
+22. Lot-to-lot bridging: 30 patient samples on two antibody lots; paired t-test +
+    Passing-Bablok + Bland-Altman (the full method-comparison trio on real bridging).
+23. Dilution linearity: serial dilutions of high samples; observed/expected recovery;
+    linear regression slope vs 1; identify the dilution-affected range.
+24. Calibration bridging: 6 calibrator levels old vs new formulation; Deming
+    regression; accept/reject against pre-set bias limits.
+
+## Enzyme kinetics
+25. Textbook Michaelis-Menten: 10 substrate concentrations in triplicate;
+    one-site-binding fit; Vmax and Km with CIs; residual and Q-Q diagnostics.
+26. Substrate inhibition: rates decrease at high [S]; custom equation
+    Vmax*x/(Km + x + x^2/Ki); recover Ki; overlay the fitted curve on raw data.
+27. Lineweaver-Burk linearization: derive 1/v and 1/[S] columns; linear regression;
+    compare the linearized estimates against the direct nonlinear fit (inconsistency
+    probe — do the two agree within CI?).
+28. Eadie-Hofstee: v vs v/[S] via derived columns; slope = -Km; same comparison as
+    27; verify which method the app nudges the user toward.
+29. Competitive inhibition series: rates at 5 inhibitor concentrations; Km(app) per
+    curve; Ki = Km(app) - Km via derived columns; t-test of Ki against zero.
+30. Allosteric sigmoid kinetics: allostericSigmoid fit; Hill coefficient h with CI;
+    interpret cooperativity against h=1.
+31. Thermal stability: residual activity vs temperature for two enzymes; gaussian
+    bell fit; Tm per enzyme; t-test between Tm replicates.
+32. pH-rate profile: activity vs pH; bell-shaped fit; optimal pH with CI.
+33. Progress curves to initial rates: 6 early timepoints per substrate on separate
+    sheets; slope of each via linear regression; assemble the v0 table manually —
+    a heavy multi-sheet workflow.
+34. Single-turnover kcat/KM: kobs from exponential-decay fits per enzyme
+    concentration; kobs vs [E] slope = kcat/KM; compare mutants.
+
+## Dose-response & pharmacology
+35. Cytotoxicity IC50: 10 doses x 8 replicates; blank-correct; normalize to vehicle
+    = 100%; 4PL fit; report IC50 with CI and the Hill slope.
+36. Two-compound comparison: independent 4PL fits; compare log(IC50) replicates;
+    CI-overlap reading plus a proper t-test on replicated logIC50s.
+37. Partial vs full agonist: compare the Emax (top) parameters across fits; discuss
+    whether the app surfaces top-parameter CIs clearly enough.
+38. Hormetic bell-shaped response: gaussian fit; peak-dose position with CI.
+39. MTT viability pipeline: subtract blanks; normalize to vehicle; 4PL; generate the
+    full figure set for a paper figure.
+40. Chou-Talalay combination index: single-drug fractional effects from two 4PL fits;
+    derive CI = D1/Dx1 + D2/Dx2 for each combo dose; CI-vs-Fa scatter — a deep
+    derived-column-chain workout.
+41. Time-kill curves: log10 CFU vs hours per antibiotic; kill-rate slopes; ANOVA on
+    slopes; bactericidal vs bacteriostatic classification.
+42. Therapeutic index: ED50 and TD50 from two 4PL fits; derive the ratio; note the
+    error-propagation story the app can and cannot tell.
+
+## Microbiology & growth
+43. Bacterial growth curves: OD600 every 15 min; log2 transform; growth rate from
+    the exponential window (probe how the app supports windowed slopes); doubling
+    time = ln2/mu derived.
+44. Media comparison: growth curves in 4 media x triplicate; per-curve growth
+    rates; one-way ANOVA on mu; ranked export.
+45. Strain competition: ratio of two strains across serial passages; ln(ratio) vs
+    passage linear regression; slope = selection coefficient with CI.
+46. Mammalian proliferation: 6-day counts for 3 cell lines; exponential fit per
+    line; doubling times; mixed model with line as fixed and batch as random.
+47. Scratch wound closure: percent confluence over time per genotype; migration
+    rate slopes; ANOVA; representative-curve figure.
+48. Biofilm assay: crystal-violet OD per strain; ANOVA + Levene homogeneity; fall
+    back to Welch ANOVA when variances differ — does the app suggest it?
+49. MIC determination: 2-fold dilution series with binary growth outcomes; logistic
+    regression of growth probability on log concentration.
+50. Bactericidal validation: paired plating counts before/after treatment;
+    Wilcoxon signed-rank; report as log10 reduction.
+51. Quorum sensing: luminescence normalized to OD; peak timing per condition;
+    derived peak-time comparison across inducer concentrations.
+52. Checkerboard interaction panel: fractional inhibitory concentration indices from
+    a two-drug grid; CI table and isobole-style scatter.
+
+## Cell biology & flow cytometry
+53. Flow percent-positive: proportions across conditions; arcsin-square-root derived
+    transform; t-test on transformed values; back-transform for the figure.
+54. Cell-cycle distribution: G1/S/G2-M fractions per condition; goodness-of-fit
+    against a control profile; pairwise comparisons of each phase.
+55. Apoptosis quadrants: live/early/late/dead counts per condition; collapse to
+    viable vs dead; Fisher exact; stacked summary table.
+56. Transfection optimization: GFP-positive fractions across 5 reagent conditions;
+    arcsin transform; ANOVA + Tukey; pick the winner.
+57. Colony formation: seeding density and colony counts; plating efficiency and
+    surviving fraction; log-transform; ANOVA across treatment lines.
+58. Wound assay pseudoreplication: multiple fields nested within wells; mixed
+    model with field as random intercept vs a naive ANOVA — do the conclusions
+    differ? (a pseudoreplication teaching workflow)
+59. Organoid growth: size over 14 days, 3 lines, 3 batches; mixed model; per-line
+    exponential growth rates with batch variance quantified.
+60. EdU proliferation index: percent EdU-positive nuclei; compare transformation
+    choices (raw vs arcsin vs logit via custom equation); consistency check.
+61. Transwell migration: counts per field per condition; nested mixed model;
+    report the intraclass correlation the naive analysis ignores.
+62. Drug washout recovery: signal recovery to baseline percentage after washout;
+    exponential-recovery fit; t1/2 of recovery per concentration.
+
+## Signaling, imaging & physiology
+63. Calcium imaging: peak dF/F0 per cell, cells nested within 3 coverslips per
+    animal; mixed model with coverslip as random intercept; report cell-level and
+    animal-level inference separately.
+64. Calcium dose-response: agonist log-dose vs peak response; 4PL; EC50 per
+    genotype; compare EC50s.
+65. FRAP: fluorescence recovery after bleaching; exponential recovery fit; mobile
+    fraction = plateau amplitude; t1/2 of recovery; compare conditions.
+66. Current-voltage relations: current vs command voltage from -80 to +80 mV;
+    slope conductance per condition; ANCOVA to compare slopes.
+67. Channel activation curves: conductance vs voltage; Boltzmann custom equation
+    fit; V1/2 and slope factor k per condition; paired t-test across cells.
+68. Immunofluorescence quantification: per-cell mean intensities nested within
+    images; mixed model vs naive ANOVA — quantify the pseudoreplication inflation.
+69. Motility tracking: median speeds per genotype; Mann-Whitney (non-normal
+    distributions) with effect-size reporting.
+70. Synaptic event analysis: inter-event intervals (heavily skewed); log transform;
+    t-test on log intervals; geometric means reported.
+
+## Omics & multi-factor designs
+71. RNA-seq subset validation: normalized counts for 20 genes x 2 conditions;
+    log2 transform; multiple t-test matrix with BH; compare against the published
+    differential list; annotate agreements in the results sheet.
+72. Targeted metabolomics: peak areas; normalize to an internal standard via
+    derived ratio; batch-effect ANOVA; PCA across the metabolite columns.
+73. Lipidomics PCA: 12 samples x 40 lipid species; PCA with unit scaling; variance
+    explained table; probe how scores reach a graph (gap check).
+74. Proteomics label-free: raw intensities; log2 transform; multiple t-test matrix
+    with BH; ranked fold-change export for annotation.
+75. Phosphoproteomics time course: 6 timepoints x 4 replicates per site; repeated
+    measures plus a mixed model with subject random effect; compare both.
+76. 16S relative abundance: phylum-level proportions across treatments;
+    goodness-of-fit per treatment against the control composition; contingency on
+    dominant phyla.
+77. Cross-platform validation: 12 genes measured by microarray and qPCR; log2 fold
+    changes on both; Deming + Passing-Bablok + Bland-Altman on fold changes.
+78. Flow panel screening: 8 markers x 2 groups; multiple t-test matrix with Holm;
+    heatmap-style summary via multi-series graph.
+
+## Stability, validation & QC
+79. Freeze-thaw stability: aliquots through 0-3 cycles; repeated-measures ANOVA +
+    Tukey; acceptance against pre-set degradation limits.
+80. Bench stability: samples held 0/2/4/8 h; exponential decay fit; percent
+    remaining with CI; flag the out-of-specification timepoint.
+81. Dilution linearity: 5 serial dilutions; observed/expected recovery; linear
+    regression slope vs 1; one-sample t-test on per-sample recoveries.
+82. Matrix effect: spikes into buffer vs serum; ANCOVA parallel-slope test; report
+    the recovery bias per matrix.
+83. Inter-day precision: 3 days x 3 operators x 2 concentration levels; two-way
+    ANOVA; decompose day/operator/interaction variance.
+84. LOD/LOQ estimation: 12 blanks plus low calibrators; mean + 3SD and mean + 10SD
+    thresholds via derived columns; detection rate audit.
+85. Outlier policy audit: 20 plates x triplicates; Grubbs sweep across every
+    triplicate; tally flagged wells; justify each exclusion in the report.
+86. Instrument comparison: 40 samples on two readers; Deming + Passing-Bablok +
+    Bland-Altman + correlation matrix — the complete method-comparison battery.
+87. Robustness mini-DoE: pH +/-0.2 and temperature +/-2 degrees in a 2x2 design;
+    two-way ANOVA interaction significance; robustness claim.
+88. Reference range establishment: 120 healthy donor values; Shapiro-Wilk; ROUT
+    outlier scan; descriptives with 95% CI; document the central-95% interval.
+
+## Assay development & reporting
+89. Model discrimination: same binding dataset fit as 4PL and as 5PL (custom
+    equation); compare R2, residual patterns, and parameter identifiability.
+90. Weighting comparison: unweighted vs 1/y^2-weighted standard curve (custom
+    equation with weights); show the residual-pattern improvement at the low end.
+91. Cross-species parallelism: dilution curves from 4 species; ANCOVA slope
+    homogeneity; which species can use the human assay directly.
+92. Potency assignment: parallel-line relative potency with 95% CI against an
+    in-house reference; acceptance against 80-125% limits.
+93. Kd panel: 6 ligands each fit to a one-site binding isotherm; assemble a
+    forest-style comparison graph from the results — exercises results-to-graph.
+94. Mutant turnover benchmark: kcat for 5 enzyme mutants; ANOVA + Tukey; ranked
+    export with significance annotations.
+95. Stability budget: exponential decay fits at 4 storage conditions; derive t90 =
+    ln(0.1)/(-k) per condition; build the shelf-life table.
+96. Cross-run normalization: 3 experimental runs normalized to one reference run;
+    ratio-derived normalization; mixed model to test the treatment effect with run
+    as random effect.
+97. Calibration drift audit: standards re-measured every 10 unknowns across a
+    400-sample run; response vs run-order regression; drift slope significance.
+98. Full study assembly: 12 sheets spanning qPCR, Western, ELISA and kinetics;
+    4-panel figure layouts; a single print-ready HTML report with all results.
+99. Teaching template pack: build 5 graph templates (bar, dose-response, survival,
+    scatter, residual diagnostics); apply them to a fresh project; verify one-click
+    restyling across all five graph types.
+100. Blinded analysis round: anonymize treatment labels at import; run the full
+     analysis; reveal labels by renaming columns at the end; verify every result
+     and graph followed the rename without manual re-wiring.

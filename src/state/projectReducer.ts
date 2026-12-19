@@ -526,8 +526,18 @@ export function projectReducer(
               return column;
             }
             const values = padValues(column.values, action.rowIndex + 1);
+            const unchanged = Object.is(values[action.rowIndex], action.value);
             values[action.rowIndex] = action.value;
-            return { ...column, values };
+            if (column.derivedFrom === undefined || unchanged) {
+              return { ...column, values };
+            }
+            // Typing into a live-linked cell is an explicit override: keep the
+            // entered value and drop the link (same as "Remove live link")
+            // instead of letting the recompute silently restore the derived
+            // value. Columns derived from this one still recompute below.
+            const next = { ...column, values };
+            delete next.derivedFrom;
+            return next;
           }),
         }),
       );

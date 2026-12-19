@@ -1,0 +1,117 @@
+darkn QA campaign — 100 simple workflows (protocol/logic-level stress tests)
+Each targets a specific failure mode. Execution: headless-first through real
+code paths (R runner, protocol server, reducer/parsers, serde round-trips).
+
+## A. Import & table creation
+1. CSV with semicolon delimiters (European locale)
+2. CSV with decimal commas (12,3) — silent-corruption trap
+3. CSV with quoted fields containing commas + embedded newlines
+4. CSV with BOM + CRLF line endings
+5. CSV with 10,000 rows — grid + analysis performance
+6. CSV with a single column only
+7. CSV that is header-only (zero data rows)
+8. Mixed numeric/text column (12, NA, 14)
+9. Missing-value zoo: empty, NA, NaN, - in one column
+10. XLSX multi-sheet workbook -> import sheet 2 only
+11. XLSX with a date column (UTC-shift verification)
+12. XLSX with merged cells
+13. XLSX with formulas (must import values, not formulas)
+14. XML with replicate subcolumns -> flattened
+15. XML with replicate subcolumns -> aggregated mean+/-SD
+16. XML with 3 tables -> import only the middle one
+17. Clipboard paste: tab-separated spreadsheet block
+18. Clipboard paste with trailing newline + interior blank rows
+19. Re-import the same file -> duplicate sheet titles
+20. Import with duplicate column titles -> downstream role pickers
+
+## B. Editing & table ops
+21. Type text into a numeric Y column
+22. Edit source cell -> derived recomputes -> linked results go stale -> refresh
+23. Derived log10 over values containing 0 and negatives
+24. Derived z-score on a constant column
+25. Chained derivation (derive from a derived column)
+26. Remove live link -> edit source -> derived must NOT move
+27. Delete a derived column's source column
+28. Add rows to a table that already feeds results
+29. Delete all rows from a table feeding results
+30. Rename a table that results/graphs reference
+31. Paste a block larger than the grid (row/column expansion)
+32. Undo a multi-cell paste — one step or many?
+33. Redo immediately after a recompute lands
+34. Duplicate a Results sheet, then edit the original's source
+35. Reorder sheets after building dependencies
+
+## C. Statistical edge cases
+36. Unpaired t-test with a 1-value group
+37. Unpaired t-test with 3 vs 20 subjects
+38. t-test where every value is identical (zero variance)
+39. Paired test with unequal lengths
+40. Wilcoxon with all ties
+41. One-way ANOVA with only 2 groups
+42. ANOVA with an empty group
+43. Two-way ANOVA unbalanced design
+44. Two-way with replication but missing cells
+45. Repeated-measures with a subject missing one timepoint
+46. Friedman with missing values
+47. Linear regression with n=2 (saturated, zero residual df)
+48. Regression with constant X
+49. Regression with a single leverage-1 outlier
+50. Degree-4 polynomial on exactly 5 points
+51. Weighted regression containing a zero weight
+52. 4PL on decreasing data (top/bottom swap)
+53. 4PL containing x=0 (log-domain trap)
+54. customFit with unidentifiable parameters
+55. Cox with everything censored
+56. Cox with simultaneous events
+57. Kaplan-Meier with a 1-subject group
+58. Contingency with a zero margin row/column
+59. Fisher exact on tiny counts (n<20)
+60. ROC where all values are identical
+
+## D. Results, chaining & recompute
+61. Chain normality on residuals -> then edit the source data -> re-snapshot?
+62. Chain fitted-vs-residuals, then change the fit's polynomial degree
+63. Delete the source Results sheet of a chained result
+64. Chain from a Results sheet whose arrays are all null
+65. Recompute storm: 10 rapid cell edits -> queue deduplication
+66. Undo across a recompute boundary — stale state consistent?
+67. Autosave firing while an R call is in flight
+68. Load an autosave produced by an older document version
+69. Three-deep chain A->B->C
+70. Kill the R process mid-computation on the VM -> recovery
+
+## E. Graphs & layouts
+71. Graph on an empty table
+72. Graph with exactly 1 point
+73. Scatter with 10k points -> WebGL switch
+74. Bar chart with row labels + missing values
+75. Replicate error bars where some X have n=1
+76. Significance brackets from linked ANOVA Tukey
+77. Brackets when only one comparison exists
+78. Log axis with negative values present
+79. Secondary axis with a single series
+80. Annotations placed, then the data is rescaled
+81. Apply a bar-chart template to a scatter graph
+82. Template applied, then the source table is edited
+83. Violin with n=2 per group
+84. Survival graph with zero events
+85. 2x2 layout with one missing graph -> export
+
+## F. Persistence & cross-surface
+86. Full round-trip: all sheet types + equations + templates applied
+87. Browser save -> browser load (server-side naming)
+88. Desktop-saved file reloaded through the web app
+89. The original pre-annotations checkpoint project loads unbroken
+90. Project whose results reference a deleted table
+91. Crash simulation -> autosave recovery banner
+92. Hand-crafted project with duplicate sheet ids
+93. 50-sheet project — navigation and load time
+94. Unicode/quotes/emoji in sheet and column titles -> full pipeline
+95. HTML report export from a 30-sheet project
+
+## G. Concurrency & environment
+96. Two browser tabs against one server (shared R process)
+97. Server restart mid-session -> frontend recovery
+98. Narrow-window rendering of the graph view
+99. Rapid dialog open/close while an R call is pending
+100. Save during an in-flight analysis, then crash
